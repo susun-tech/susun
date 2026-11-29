@@ -1,5 +1,6 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import type { DbType } from '@shared/types'
+import { HidePasswordIcon, ShowPasswordIcon } from '@renderer/components/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/shadcn/tooltip'
 import { cn } from '@renderer/lib/utils'
 
@@ -116,6 +117,34 @@ export function TextInput({
       className={`focus-ring h-7 w-full min-w-0 rounded-[5px] border border-line bg-surface px-2 text-ink placeholder:text-muted/70 ${className}`}
       {...props}
     />
+  )
+}
+
+// A password field with a button that shows or hides what was typed. It starts hidden; give it a
+// `key` that changes with what it holds, so another connection's password starts hidden again.
+export function PasswordInput({
+  className,
+  ...props
+}: Omit<ComponentProps<'input'>, 'type'>): React.JSX.Element {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative min-w-0">
+      <TextInput
+        type={shown ? 'text' : 'password'}
+        autoComplete="off"
+        className={cn('pr-7', className)}
+        {...props}
+      />
+      <IconButton
+        size="sm"
+        label={shown ? 'Hide password' : 'Show password'}
+        aria-pressed={shown}
+        className="absolute top-1/2 right-1 -translate-y-1/2"
+        onClick={() => setShown(!shown)}
+      >
+        {shown ? <HidePasswordIcon /> : <ShowPasswordIcon />}
+      </IconButton>
+    </div>
   )
 }
 

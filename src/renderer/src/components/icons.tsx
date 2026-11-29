@@ -8,6 +8,7 @@ import {
   Columns2,
   Database,
   Eye,
+  EyeOff,
   FileCode,
   Folder,
   FolderOpen,
@@ -60,6 +61,9 @@ export const ViewIcon = sized(Eye, SMALL)
 // An ER diagram's columns: in the primary key, in a foreign key.
 export const PrimaryKeyIcon = sized(KeyRound, TINY)
 export const ForeignKeyIcon = sized(Link2, TINY)
+
+export const ShowPasswordIcon = sized(Eye, SMALL)
+export const HidePasswordIcon = sized(EyeOff, SMALL)
 
 export const PlusIcon = sized(Plus, NORMAL)
 export const RefreshIcon = sized(RotateCw, NORMAL)

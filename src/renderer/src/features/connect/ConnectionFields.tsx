@@ -1,5 +1,5 @@
 import { DB_TYPES, SSL_MODES, type SslMode } from '@shared/types'
-import { Button, DbMark, Field, Segmented, TextInput } from '@renderer/components/ui'
+import { Button, DbMark, Field, PasswordInput, Segmented, TextInput } from '@renderer/components/ui'
 import { DB_LABELS, withType, type Draft } from './draft'
 
 const SSL_LABELS: Record<SslMode, string> = { off: 'Off', require: 'Require', verify: 'Verify' }
@@ -80,9 +80,8 @@ export function ConnectionFields({
               <TextInput value={draft.user} onChange={set('user')} />
             </Field>
             <Field label="Password" className="flex-1">
-              <TextInput
-                type="password"
-                autoComplete="off"
+              <PasswordInput
+                key={draft.id ?? 'new'}
                 value={draft.password}
                 onChange={set('password')}
               />

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import type { SavedConnection } from '@shared/types'
+import type { SavedAccount, SavedConnection } from '@shared/types'
 import {
+  AccountIcon,
   DisconnectedIcon,
   LinkIcon,
   PencilIcon,
@@ -14,6 +15,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -27,6 +30,7 @@ import {
   editConnection,
   reconnect,
   showAllConnections,
+  switchAccount,
   switchConnection
 } from '@renderer/features/workspace/connection'
 import { useSession, type Session } from '@renderer/store/session'
@@ -42,13 +46,16 @@ function recentConnections(saved: SavedConnection[], currentId?: string): SavedC
     .slice(0, RECENT)
 }
 
-// The bottom of the sidebar: the connection's name and type, or that it has been lost. Clicking it
-// opens a menu above it (shadcn's DropdownMenu) to disconnect, edit the connection, switch to
-// another saved one or, once lost, reconnect. A lost connection isn't an alarm, since a server may
+// The bottom of the sidebar: the connection's name and type (or, for one with several accounts, the
+// account's user name), or that it has been lost. Clicking it opens a menu above it (shadcn's
+// DropdownMenu) to disconnect, edit the connection, switch to another of its accounts or another
+// saved connection or, once lost, reconnect. A lost connection isn't an alarm, since a server may
 // close idle ones as a matter of course, and it reconnects when next used.
 export function ConnectionBar({ session }: { session: Session }): React.JSX.Element {
   // The other saved connections, read each time the menu opens.
   const [others, setOthers] = useState<SavedConnection[] | null>(null)
+  // This saved connection, for its accounts, read along with the others.
+  const [current, setCurrent] = useState<SavedConnection | null>(null)
   const [switchingTo, setSwitchingTo] = useState<string | null>(null)
   const [reconnecting, setReconnecting] = useState(false)
   const lost = useSession((s) => s.lost)
@@ -58,15 +65,28 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
     void reconnect().finally(() => setReconnecting(false))
   }
 
+  const onSwitchAccount = (account: SavedAccount): void => {
+    setSwitchingTo(`${session.name} as ${account.user || 'another account'}`)
+    void switchAccount(account).finally(() => setSwitchingTo(null))
+  }
+
   const loadOthers = (): void => {
     window.api.connections.list().then(
-      (saved) => setOthers(recentConnections(saved, session.savedId)),
+      (saved) => {
+        setOthers(recentConnections(saved, session.savedId))
+        setCurrent(saved.find((c) => c.id === session.savedId) ?? null)
+      },
       (err: Error) => {
         console.error('listing saved connections failed:', err.message)
         setOthers([])
       }
     )
   }
+
+  // With several accounts, which one it is matters more than the type, which its colour shows.
+  const accountUser =
+    session.config.type !== 'sqlite' && (session.accountCount ?? 0) > 1 ? session.config.user : ''
+  const accounts = current && current.accounts.length > 1 ? current.accounts : null
 
   return (
     <DropdownMenu onOpenChange={(open) => open && loadOthers()}>
@@ -88,8 +108,12 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
             <span className="min-w-0 flex-1 truncate font-semibold">
               {switchingTo ? `Connecting to ${switchingTo}…` : session.name}
             </span>
-            <span className="shrink-0 text-[12px] text-muted">
-              {reconnecting ? 'Reconnecting…' : lost ? 'Disconnected' : DB_LABELS[session.type]}
+            <span className="max-w-[45%] shrink-0 truncate text-[12px] text-muted">
+              {reconnecting
+                ? 'Reconnecting…'
+                : lost
+                  ? 'Disconnected'
+                  : accountUser || DB_LABELS[session.type]}
             </span>
           </button>
         }
@@ -109,6 +133,29 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
           <PencilIcon />
           Edit connection
         </DropdownMenuItem>
+        {accounts && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <AccountIcon />
+              Switch account
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent aria-label="Switch account">
+              <DropdownMenuRadioGroup value={session.accountId ?? null}>
+                {accounts.map((a) => (
+                  <DropdownMenuRadioItem
+                    key={a.id}
+                    value={a.id}
+                    closeOnClick
+                    disabled={switchingTo !== null}
+                    onClick={() => a.id !== session.accountId && onSwitchAccount(a)}
+                  >
+                    <span className="truncate">{a.user || 'No user name'}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
             <SwitchIcon />

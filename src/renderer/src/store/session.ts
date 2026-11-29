@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ConnectionConfig, DbType, SavedConnectionInput } from '@shared/types'
+import type { ConnectionConfig, DbType, SavedAccount, SavedConnection } from '@shared/types'
 import { useTabs } from './tabs'
 
 // The open connection. App shows the connect screen while there is none.
@@ -10,14 +10,22 @@ export interface Session {
   // e.g. "shop on db.example.com:5432", or the SQLite file name.
   detail: string
   config: ConnectionConfig
-  // The saved connection it is, if it is one.
+  // The saved connection it is, if it is one, its account connected as, and how many accounts it
+  // has (when more than one, the connection bar shows which it is).
   savedId?: string
+  accountId?: string
+  accountCount?: number
 }
+
+// What the connection form is filled in from: a saved connection, or (without an id) one that
+// isn't saved, as `config` says.
+export type ConnectionSource = Pick<SavedConnection, 'name' | 'config'> &
+  Partial<Pick<SavedConnection, 'id' | 'accounts' | 'accountId'>>
 
 // What the connect screen opens on after a connection closes: a connection's form (Edit
 // Connection, or a switch to it that failed), with the error if connecting failed.
 export interface ReturnTo {
-  connection: SavedConnectionInput
+  connection: ConnectionSource
   error?: string
 }
 
@@ -30,6 +38,8 @@ interface SessionState {
   reconnects: number
   open(session: Session): void
   close(returnTo?: ReturnTo): Promise<void>
+  // The connection now logs in as `account` (`api.db.switchAccount`).
+  accountSwitched(account: SavedAccount): void
   connectionChanged(connectionId: string, lost: boolean): void
 }
 
@@ -54,6 +64,18 @@ export const useSession = create<SessionState>()((set, get) => ({
     } catch (err) {
       console.error('disconnect failed:', (err as Error).message)
     }
+  },
+
+  accountSwitched: (account) => {
+    const { session, reconnects } = get()
+    if (!session || session.config.type === 'sqlite') return
+    const config = { ...session.config, user: account.user, password: account.password }
+    // Another account may see other tables, so what was loaded loads again.
+    set({
+      session: { ...session, config, accountId: account.id },
+      lost: false,
+      reconnects: reconnects + 1
+    })
   },
 
   connectionChanged: (connectionId, lost) => {

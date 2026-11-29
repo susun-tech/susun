@@ -32,11 +32,22 @@ export interface Api {
 // sessions run side by side, and each has its own transactions, temp tables and settings.
 export interface DbApi {
   // Opens a connection and returns its id. Closing or reloading the window closes it. `savedId` is
-  // the saved connection it is, if any, which marks it as just used, and files the connection's
-  // query files and history under it (rather than under its address).
-  connect(config: ConnectionConfig, savedId?: string): Promise<string>
+  // the saved connection it is, if any, which marks it (and `accountId`, its account connected as)
+  // as just used, and files the connection's query files and history under it (rather than under
+  // its address).
+  connect(config: ConnectionConfig, savedId?: string, accountId?: string): Promise<string>
   // Closes the connection and its sessions.
   disconnect(connectionId: string): Promise<void>
+  // Moves a server connection and all its sessions to another login. The connection's own session
+  // connects as it first, and if that fails this rejects and nothing changes. Then every other
+  // session closes its connection (stopping a running query) and reconnects as the new login when
+  // next used, as after a dropped connection: one that may have held state rejects its next call
+  // once, saying so. `accountId` is the saved account it is, if any, to connect as next time.
+  switchAccount(
+    connectionId: string,
+    login: { user: string; password: string },
+    accountId?: string
+  ): Promise<void>
   // Replaces the connection's own session's connection if it has been lost, which otherwise happens
   // when it is next used (`AppApi.onConnectionChanged` says when). Rejects if connecting fails.
   reconnect(connectionId: string): Promise<void>

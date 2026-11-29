@@ -24,8 +24,10 @@ function listen<C extends keyof AppEvents>(
 // Custom APIs for renderer
 const api: Api = {
   db: {
-    connect: (config, savedId) => invoke('db:connect', config, savedId),
+    connect: (config, savedId, accountId) => invoke('db:connect', config, savedId, accountId),
     disconnect: (connectionId) => invoke('db:disconnect', connectionId),
+    switchAccount: (connectionId, login, accountId) =>
+      invoke('db:switchAccount', connectionId, login, accountId),
     reconnect: (connectionId) => invoke('db:reconnect', connectionId),
     openSession: (connectionId) => invoke('db:openSession', connectionId),
     closeSession: (sessionId) => invoke('db:closeSession', sessionId),

@@ -27,6 +27,7 @@ import {
   Table2,
   Trash2,
   Unplug,
+  UserRound,
   X,
   type LucideIcon
 } from 'lucide-react'
@@ -76,6 +77,7 @@ export const DisconnectedIcon = sized(Unplug, NORMAL)
 export const PowerIcon = sized(Power, NORMAL)
 export const PencilIcon = sized(Pencil, NORMAL)
 export const SwitchIcon = sized(ArrowLeftRight, NORMAL)
+export const AccountIcon = sized(UserRound, NORMAL)
 export const FolderOpenIcon = sized(FolderOpen, NORMAL)
 export const TrashIcon = sized(Trash2, NORMAL)
 // A table's pages.

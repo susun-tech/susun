@@ -1,6 +1,24 @@
 import { DB_TYPES, SSL_MODES, type SslMode } from '@shared/types'
-import { Button, DbMark, Field, PasswordInput, Segmented, TextInput } from '@renderer/components/ui'
-import { DB_LABELS, withType, type Draft } from './draft'
+import { PlusIcon, TrashIcon } from '@renderer/components/icons'
+import {
+  Button,
+  DbMark,
+  Field,
+  IconButton,
+  PasswordInput,
+  Segmented,
+  TextInput
+} from '@renderer/components/ui'
+import {
+  DB_LABELS,
+  accountLabel,
+  addAccount,
+  currentAccount,
+  editAccount,
+  removeAccount,
+  withType,
+  type Draft
+} from './draft'
 
 const SSL_LABELS: Record<SslMode, string> = { off: 'Off', require: 'Require', verify: 'Verify' }
 
@@ -25,6 +43,7 @@ export function ConnectionFields({
     (key: keyof Draft) =>
     (e: React.ChangeEvent<HTMLInputElement>): void =>
       onChange({ ...draft, [key]: e.target.value })
+  const account = currentAccount(draft)
 
   const chooseFile = async (): Promise<void> => {
     const file = await window.api.dialog.openSqliteFile()
@@ -75,17 +94,55 @@ export function ConnectionFields({
               <TextInput value={draft.port} inputMode="numeric" onChange={set('port')} />
             </Field>
           </div>
-          <div className="flex gap-3">
-            <Field label="User" className="flex-1">
-              <TextInput value={draft.user} onChange={set('user')} />
-            </Field>
-            <Field label="Password" className="flex-1">
-              <PasswordInput
-                key={draft.id ?? 'new'}
-                value={draft.password}
-                onChange={set('password')}
-              />
-            </Field>
+          <div className="flex flex-col gap-2">
+            {draft.accounts.length > 1 && (
+              <div className="flex items-end gap-1">
+                <Segmented
+                  legend="Account"
+                  name="account"
+                  value={String(draft.account)}
+                  options={draft.accounts.map((a, i) => ({
+                    value: String(i),
+                    label: <span className="max-w-40 truncate">{accountLabel(a)}</span>
+                  }))}
+                  onChange={(i) => onChange({ ...draft, account: Number(i) })}
+                />
+                <IconButton label="Add an account" onClick={() => onChange(addAccount(draft))}>
+                  <PlusIcon />
+                </IconButton>
+                <IconButton
+                  label={`Remove ${accountLabel(account)}`}
+                  tooltip="Remove this account (when you save)"
+                  onClick={() => onChange(removeAccount(draft))}
+                >
+                  <TrashIcon />
+                </IconButton>
+              </div>
+            )}
+            <div className="flex gap-3">
+              <Field label="User" className="flex-1">
+                <TextInput
+                  value={account.user}
+                  onChange={(e) => onChange(editAccount(draft, { user: e.target.value }))}
+                />
+              </Field>
+              <Field label="Password" className="flex-1">
+                <PasswordInput
+                  key={`${draft.id ?? 'new'}/${draft.account}`}
+                  value={account.password}
+                  onChange={(e) => onChange(editAccount(draft, { password: e.target.value }))}
+                />
+              </Field>
+            </div>
+            {draft.accounts.length === 1 && (
+              <button
+                type="button"
+                className="focus-ring self-start rounded-[4px] text-[12px] text-muted hover:text-ink"
+                onClick={() => onChange(addAccount(draft))}
+              >
+                Add another account
+              </button>
+            )}
           </div>
           <Field label="Database">
             <TextInput

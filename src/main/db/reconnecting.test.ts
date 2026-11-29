@@ -256,6 +256,118 @@ describe('ReconnectingClient', () => {
     expect(clients[0].cancels).toBe(1)
   })
 
+  describe('switching account', () => {
+    // The other account's connections, and a factory that makes them.
+    function otherAccount(configure: (c: FakeClient) => void = () => {}): {
+      other: FakeClient[]
+      create: () => FakeClient
+    } {
+      const other: FakeClient[] = []
+      const create = (): FakeClient => {
+        const client = new FakeClient()
+        configure(client)
+        other.push(client)
+        return client
+      }
+      return { other, create }
+    }
+
+    it('switches now, closing the old connection once the new one is up', async () => {
+      const { session, clients, changes } = await setup()
+      const { other, create } = otherAccount()
+      await session.switchNow(create)
+      expect(other[0].connected).toBe(true)
+      expect(clients[0].disconnected).toBe(true)
+      await session.query('select 1')
+      expect(other[0].ran).toEqual(['select 1'])
+      clients[0].lose()
+      expect(changes).toEqual([])
+    })
+
+    it('reconnects as the new account after switching', async () => {
+      const { session } = await setup()
+      const { other, create } = otherAccount()
+      await session.switchNow(create)
+      other[0].lose()
+      await session.query('select 1')
+      expect(other).toHaveLength(2)
+      expect(other[1].ran).toEqual(['select 1'])
+    })
+
+    it('leaves the session as it was when the new account can’t connect', async () => {
+      const { session, clients } = await setup()
+      const { create } = otherAccount((c) => (c.connectError = new Error('password failed')))
+      await session.query('begin')
+      await expect(session.switchNow(create)).rejects.toThrow('password failed')
+      expect(clients[0].disconnected).toBe(false)
+      await session.query('commit')
+      expect(clients[0].ran).toEqual(['begin', 'commit'])
+      clients[0].lose()
+      await session.query('select 1').catch(() => {})
+      await session.query('select 1')
+      expect(clients[1].ran).toEqual(['select 1'])
+    })
+
+    it('switches later quietly when the session held no state', async () => {
+      const { session, clients } = await setup()
+      const { other, create } = otherAccount()
+      await session.query('select 1')
+      session.switchLater(create, 'cto')
+      expect(clients[0].disconnected).toBe(true)
+      expect(other).toHaveLength(0)
+      await session.query('select 2')
+      expect(other[0].ran).toEqual(['select 2'])
+    })
+
+    it('holds back the next statement once if the session may have held state', async () => {
+      const { session, clients } = await setup()
+      const { other, create } = otherAccount()
+      await session.query('begin')
+      session.switchLater(create, 'cto')
+      await expect(session.query('commit')).rejects.toThrow(
+        /switched to another account, so this wasn’t run[\s\S]*as cto/
+      )
+      expect(other).toHaveLength(0)
+      await session.query('commit')
+      expect(other[0].ran).toEqual(['commit'])
+      expect(clients[0].ran).toEqual(['begin'])
+    })
+
+    it('fails a statement running when the account switches', async () => {
+      const { session, clients } = await setup()
+      const { other, create } = otherAccount()
+      clients[0].hold = true
+      const running = session.query('update t set a = 1')
+      await Promise.resolve()
+      await Promise.resolve()
+      session.switchLater(create, 'cto')
+      clients[0].held!.reject(new Error('terminated'))
+      await expect(running).rejects.toThrow(
+        /switched to another account while this was running[\s\S]*next run is as cto/
+      )
+      await session.query('select 1')
+      expect(other[0].ran).toEqual(['select 1'])
+    })
+
+    it('uses the new account for a reconnect already under way', async () => {
+      let open = (): void => {}
+      const gate = new Promise<void>((resolve) => (open = resolve))
+      const { session, clients } = await setup(false, (c, before) => {
+        if (before === 1) c.connectGate = gate
+      })
+      const { other, create } = otherAccount()
+      clients[0].lose()
+      const reconnecting = session.query('select 1')
+      await Promise.resolve()
+      session.switchLater(create, 'cto')
+      open()
+      await reconnecting
+      expect(clients[1].disconnected).toBe(true)
+      expect(clients[1].ran).toEqual([])
+      expect(other[0].ran).toEqual(['select 1'])
+    })
+  })
+
   it('tells each time an in-memory database is lost, with no statements needed', async () => {
     const { session, clients } = await setup(true)
     clients[0].lose()

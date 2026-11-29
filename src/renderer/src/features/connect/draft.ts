@@ -1,4 +1,5 @@
 import type { ConnectionConfig, DbType, SavedConnectionInput, SslMode } from '@shared/types'
+import type { ConnectionSource } from '@renderer/store/session'
 
 export const DB_LABELS: Record<DbType, string> = {
   postgres: 'PostgreSQL',
@@ -8,16 +9,25 @@ export const DB_LABELS: Record<DbType, string> = {
 
 const DEFAULT_PORTS = { postgres: '5432', mysql: '3306' }
 
+// One of the form's logins. `id` is set once it is saved.
+export interface DraftAccount {
+  id?: string
+  user: string
+  password: string
+}
+
 // The connection form's state. Server and SQLite fields sit side by side so switching the type
-// back and forth keeps what was typed. `id` is set when editing a saved connection.
+// back and forth keeps what was typed. `id` is set when editing a saved connection. A server
+// connection has one or more accounts, and the User and Password fields edit the one at index
+// `account`, which is the one Connect connects as.
 export interface Draft {
   id?: string
   name: string
   type: DbType
   host: string
   port: string
-  user: string
-  password: string
+  accounts: DraftAccount[]
+  account: number
   database: string
   ssl: SslMode
   file: string
@@ -29,27 +39,83 @@ export function emptyDraft(): Draft {
     type: 'postgres',
     host: 'localhost',
     port: DEFAULT_PORTS.postgres,
-    user: '',
-    password: '',
+    accounts: [{ user: '', password: '' }],
+    account: 0,
     database: '',
     ssl: 'off',
     file: ''
   }
 }
 
-// A saved connection's form, or (without an id) a form filled in from a connection not saved.
-export function draftFromSaved({ id, name, config }: SavedConnectionInput): Draft {
+// A saved connection's form, on the account `accountId` (or the one with config's user), or
+// (without an id) a form filled in from a connection not saved.
+export function draftFromSaved({ id, name, config, accounts, accountId }: ConnectionSource): Draft {
   if (config.type === 'sqlite')
     return { ...emptyDraft(), id, name, type: 'sqlite', file: config.file }
-  // Connections saved before SSL modes existed have no `ssl`.
+  const { host, port, user, password, database, ssl } = config
+  const drafts: DraftAccount[] = accounts?.length
+    ? accounts.map((a) => ({ ...a }))
+    : [{ user, password }]
+  const byId = drafts.findIndex((a) => a.id !== undefined && a.id === accountId)
+  const account =
+    byId >= 0
+      ? byId
+      : Math.max(
+          0,
+          drafts.findIndex((a) => a.user === user)
+        )
   return {
     ...emptyDraft(),
-    ...config,
     id,
     name,
-    port: String(config.port),
-    ssl: config.ssl ?? 'off'
+    type: config.type,
+    host,
+    port: String(port),
+    accounts: drafts,
+    account,
+    database,
+    // Connections saved before SSL modes existed have no `ssl`.
+    ssl: ssl ?? 'off'
   }
+}
+
+// The account the User and Password fields edit.
+export function currentAccount(draft: Draft): DraftAccount {
+  return draft.accounts[draft.account]
+}
+
+export function editAccount(draft: Draft, change: Partial<DraftAccount>): Draft {
+  const accounts = draft.accounts.map((a, i) => (i === draft.account ? { ...a, ...change } : a))
+  return { ...draft, accounts }
+}
+
+// Adds an empty account and moves the fields to it.
+export function addAccount(draft: Draft): Draft {
+  const accounts = [...draft.accounts, { user: '', password: '' }]
+  return { ...draft, accounts, account: accounts.length - 1 }
+}
+
+// Removes the current account, unless it is the only one, and moves the fields to the one before
+// it (or the new first one).
+export function removeAccount(draft: Draft): Draft {
+  if (draft.accounts.length <= 1) return draft
+  const accounts = draft.accounts.filter((_, i) => i !== draft.account)
+  return { ...draft, accounts, account: Math.max(0, draft.account - 1) }
+}
+
+// What the account picker calls an account.
+export function accountLabel(account: DraftAccount): string {
+  return account.user.trim() || 'No user name'
+}
+
+// What Save sends. `config` is from toConfig.
+export function toSaveInput(
+  draft: Draft,
+  name: string,
+  config: ConnectionConfig
+): SavedConnectionInput {
+  const accounts = draft.accounts.map(({ id, user, password }) => ({ id, user, password }))
+  return { id: draft.id, name, config, accounts, account: draft.account }
 }
 
 // Switching between Postgres and MySQL also switches a default port to the other default.
@@ -74,7 +140,8 @@ export function toConfig(draft: Draft): { config: ConnectionConfig } | { error: 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     return { error: 'Port must be a whole number from 1 to 65535.' }
   }
-  const { type, user, password, database, ssl } = draft
+  const { type, database, ssl } = draft
+  const { user, password } = currentAccount(draft)
   return {
     config: { type, host, port, user: user.trim(), password, database: database.trim(), ssl }
   }

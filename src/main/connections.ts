@@ -1,10 +1,16 @@
-// Saved connections, kept in susun.db (store.ts). Passwords are encrypted with safeStorage (the
-// macOS Keychain, Windows DPAPI or the Linux secret store) and decrypted again for the renderer, so
-// they are protected only at rest. The async safeStorage calls don't block the main process if the
-// OS shows a keychain prompt.
+// Saved connections, kept in susun.db (store.ts). A server connection has one or more accounts, its
+// logins, each a row of the accounts table; its config is stored without the user and password.
+// Passwords are encrypted with safeStorage (the macOS Keychain, Windows DPAPI or the Linux secret
+// store) and decrypted again for the renderer, so they are protected only at rest. The async
+// safeStorage calls don't block the main process if the OS shows a keychain prompt.
 import { randomUUID } from 'crypto'
 import { safeStorage } from 'electron'
-import type { ConnectionConfig, SavedConnection, SavedConnectionInput } from '@shared/types'
+import type {
+  ConnectionConfig,
+  SavedAccount,
+  SavedConnection,
+  SavedConnectionInput
+} from '@shared/types'
 import { forgetSavedConnection } from './library'
 import { store } from './store'
 
@@ -12,59 +18,182 @@ interface Row {
   id: string
   name: string
   config: string
-  password: Buffer | null
+  account: string | null
   last_used: number | null
 }
 
+interface AccountRow {
+  id: string
+  connection: string
+  user: string
+  password: Buffer | null
+}
+
 export async function listConnections(): Promise<SavedConnection[]> {
-  const rows = store()
+  const db = store()
+  const rows = db
     .prepare(
-      'select id, name, config, password, last_used from connections order by name collate nocase, id'
+      'select id, name, config, account, last_used from connections order by name collate nocase, id'
     )
     .all() as Row[]
-  return Promise.all(rows.map(toSaved))
+  const accounts = db
+    .prepare('select id, connection, user, password from accounts order by connection, position')
+    .all() as AccountRow[]
+  return Promise.all(
+    rows.map((row) =>
+      toSaved(
+        row,
+        accounts.filter((a) => a.connection === row.id)
+      )
+    )
+  )
 }
 
 export async function saveConnection(input: SavedConnectionInput): Promise<SavedConnection> {
   const name = input.name.trim()
   if (!name) throw new Error('Name is required')
-  const { rest, password } = splitPassword(input.config)
-  const values = [name, JSON.stringify(rest), password ? await encrypt(password) : null]
   const id = input.id ?? randomUUID()
-  if (input.id) {
-    const { changes } = store()
-      .prepare('update connections set name = ?, config = ?, password = ? where id = ?')
-      .run(...values, id)
-    if (changes === 0) throw new Error('Saved connection not found')
-  } else {
-    store()
-      .prepare('insert into connections (id, name, config, password) values (?, ?, ?, ?)')
-      .run(id, ...values)
+  const { config } = input
+  const logins = config.type === 'sqlite' ? [] : input.accounts
+  if (config.type !== 'sqlite') checkAccounts(input)
+  const stored = JSON.stringify(withoutLogin(config))
+
+  // Encrypted first, since a better-sqlite3 transaction can't wait for anything.
+  const accounts = await Promise.all(
+    logins.map(async (a) => ({
+      id: a.id ?? randomUUID(),
+      user: a.user.trim(),
+      password: a.password,
+      encrypted: a.password ? await encrypt(a.password) : null
+    }))
+  )
+  const accountId = accounts[input.account]?.id ?? null
+
+  const db = store()
+  db.transaction(() => {
+    if (input.id) {
+      const { changes } = db
+        .prepare('update connections set name = ?, config = ?, account = ? where id = ?')
+        .run(name, stored, accountId, id)
+      if (changes === 0) throw new Error('Saved connection not found')
+    } else {
+      db.prepare('insert into connections (id, name, config, account) values (?, ?, ?, ?)').run(
+        id,
+        name,
+        stored,
+        accountId
+      )
+    }
+    // An account id from the renderer that isn't this connection's becomes a new account.
+    const kept = new Set(
+      (db.prepare('select id from accounts where connection = ?').all(id) as { id: string }[]).map(
+        (a) => a.id
+      )
+    )
+    const drop = db.prepare('delete from accounts where id = ?')
+    for (const old of kept) {
+      if (!accounts.some((a) => a.id === old)) drop.run(old)
+    }
+    const update = db.prepare(
+      'update accounts set position = ?, user = ?, password = ? where id = ?'
+    )
+    const insert = db.prepare(
+      'insert into accounts (id, connection, position, user, password) values (?, ?, ?, ?, ?)'
+    )
+    accounts.forEach((a, position) => {
+      if (kept.has(a.id)) update.run(position, a.user, a.encrypted, a.id)
+      else insert.run(a.id, id, position, a.user, a.encrypted)
+    })
+  })()
+
+  const saved = accounts.map(({ id, user, password }) => ({ id, user, password }))
+  return {
+    id,
+    name,
+    config: withLogin(config, saved, accountId),
+    accounts: saved,
+    accountId: accountId ?? undefined
   }
-  return { id, name, config: input.config }
 }
 
 export async function removeConnection(id: string): Promise<void> {
-  store().prepare('delete from connections where id = ?').run(id)
+  const db = store()
+  db.transaction(() => {
+    db.prepare('delete from accounts where connection = ?').run(id)
+    db.prepare('delete from connections where id = ?').run(id)
+  })()
   forgetSavedConnection(id)
 }
 
-// It was just connected to, which puts it first among recent connections.
-export function markUsed(id: string): void {
-  store().prepare('update connections set last_used = ? where id = ?').run(Date.now(), id)
+// It was just connected to, as `accountId` (if that is one of its accounts), which puts it first
+// among recent connections and makes that account the one to connect as next time.
+export function markUsed(id: string, accountId?: string): void {
+  store()
+    .prepare(
+      `update connections set last_used = ?,
+       account = coalesce((select id from accounts where id = ? and connection = ?), account)
+       where id = ?`
+    )
+    .run(Date.now(), accountId ?? null, id, id)
 }
 
-async function toSaved(row: Row): Promise<SavedConnection> {
-  const config = JSON.parse(row.config) as ConnectionConfig
-  if (config.type !== 'sqlite') config.password = await decrypt(row)
-  return { id: row.id, name: row.name, config, lastUsedAt: row.last_used ?? undefined }
+// Two accounts with the same user name would only differ in password, which can't be right.
+function checkAccounts({ accounts, account }: SavedConnectionInput): void {
+  if (accounts.length === 0) throw new Error('A connection needs at least one account')
+  if (!accounts[account]) throw new Error('No such account')
+  const seen = new Set<string>()
+  for (const a of accounts) {
+    const user = a.user.trim()
+    if (seen.has(user)) {
+      throw new Error(
+        user ? `Two accounts have the user name “${user}”.` : 'Two accounts have no user name.'
+      )
+    }
+    seen.add(user)
+  }
 }
 
-// The password lives in its own column, encrypted, so it never appears in the config JSON.
-function splitPassword(config: ConnectionConfig): { rest: object; password: string } {
-  if (config.type === 'sqlite') return { rest: config, password: '' }
-  const { password, ...rest } = config
-  return { rest, password }
+async function toSaved(row: Row, accountRows: AccountRow[]): Promise<SavedConnection> {
+  // Without the user and password, which withLogin adds.
+  const stored = JSON.parse(row.config) as ConnectionConfig
+  const accounts = await Promise.all(
+    accountRows.map(async (a): Promise<SavedAccount> => ({
+      id: a.id,
+      user: a.user,
+      password: await decrypt(a, row.name)
+    }))
+  )
+  const accountId = accounts.some((a) => a.id === row.account)
+    ? (row.account ?? undefined)
+    : accounts[0]?.id
+  return {
+    id: row.id,
+    name: row.name,
+    config: withLogin(stored, accounts, accountId ?? null),
+    accounts,
+    accountId,
+    lastUsedAt: row.last_used ?? undefined
+  }
+}
+
+// The config as stored, without the login, which is in the accounts table.
+function withoutLogin(config: ConnectionConfig): object {
+  if (config.type === 'sqlite') return config
+  const rest: Partial<typeof config> = { ...config }
+  delete rest.user
+  delete rest.password
+  return rest
+}
+
+// The config to connect with, as the account `accountId`.
+function withLogin(
+  config: ConnectionConfig,
+  accounts: SavedAccount[],
+  accountId: string | null
+): ConnectionConfig {
+  if (config.type === 'sqlite') return config
+  const account = accounts.find((a) => a.id === accountId) ?? accounts[0]
+  return { ...config, user: account?.user ?? '', password: account?.password ?? '' }
 }
 
 async function encrypt(password: string): Promise<Buffer> {
@@ -78,19 +207,22 @@ async function encrypt(password: string): Promise<Buffer> {
 
 // A password that can't be decrypted (the keychain entry was reset, or the file came from another
 // machine or user) comes back empty, so the connection still lists and the user can retype it.
-async function decrypt(row: Row): Promise<string> {
-  if (!row.password) return ''
+async function decrypt(account: AccountRow, connectionName: string): Promise<string> {
+  if (!account.password) return ''
   try {
-    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(row.password)
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(account.password)
     if (shouldReEncrypt) {
       // The key was rotated. Skip the update if the password was changed in the meantime.
       store()
-        .prepare('update connections set password = ? where id = ? and password = ?')
-        .run(await safeStorage.encryptStringAsync(result), row.id, row.password)
+        .prepare('update accounts set password = ? where id = ? and password = ?')
+        .run(await safeStorage.encryptStringAsync(result), account.id, account.password)
     }
     return result
   } catch (err) {
-    console.warn(`Can't decrypt the saved password of "${row.name}":`, (err as Error).message)
+    console.warn(
+      `Can't decrypt the saved password of "${account.user}" on "${connectionName}":`,
+      (err as Error).message
+    )
     return ''
   }
 }

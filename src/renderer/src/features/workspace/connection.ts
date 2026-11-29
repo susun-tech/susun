@@ -1,4 +1,4 @@
-import type { SavedConnection } from '@shared/types'
+import type { SavedAccount, SavedConnection } from '@shared/types'
 import { describe } from '@renderer/features/connect/draft'
 import { useSession } from '@renderer/store/session'
 import { settleUnsaved } from './closing'
@@ -25,12 +25,41 @@ export async function reconnect(): Promise<void> {
   }
 }
 
-// Disconnects and opens this connection's form on the connect screen.
+// Disconnects and opens this connection's form on the connect screen, on the account it was
+// connected as.
 export async function editConnection(): Promise<void> {
   const session = useSession.getState().session
   if (!session || !(await settleUnsaved('disconnect'))) return
-  const { savedId: id, name, config } = session
-  await useSession.getState().close({ connection: { id, name, config } })
+  const { savedId: id, name, config, accountId } = session
+  // The saved connection as it is now, with all its accounts.
+  const saved = id
+    ? await window.api.connections.list().then(
+        (list) => list.find((c) => c.id === id),
+        () => undefined
+      )
+    : undefined
+  await useSession.getState().close({
+    connection: saved ? { ...saved, accountId: accountId ?? saved.accountId } : { name, config }
+  })
+}
+
+// Logs the connection in as another of its saved connection's accounts, keeping every tab: query
+// tabs reconnect as it on their next run. If logging in fails, nothing changes.
+export async function switchAccount(account: SavedAccount): Promise<boolean> {
+  const session = useSession.getState().session
+  if (!session) return false
+  const { user, password } = account
+  try {
+    await window.api.db.switchAccount(session.connectionId, { user, password }, account.id)
+  } catch (err) {
+    await window.api.dialog.showError(
+      `Couldn’t log in to ${session.name} as ${user || 'that account'}`,
+      (err as Error).message
+    )
+    return false
+  }
+  useSession.getState().accountSwitched(account)
+  return true
 }
 
 // Disconnects, back to the connect screen and its list of saved connections.
@@ -51,7 +80,7 @@ export async function switchConnection(
   onConnecting()
   let connectionId: string
   try {
-    connectionId = await window.api.db.connect(target.config, target.id)
+    connectionId = await window.api.db.connect(target.config, target.id, target.accountId)
   } catch (err) {
     await useSession.getState().close({ connection: target, error: (err as Error).message })
     return
@@ -62,7 +91,9 @@ export async function switchConnection(
     type: target.config.type,
     detail: describe(target.config),
     config: target.config,
-    savedId: target.id
+    savedId: target.id,
+    accountId: target.accountId,
+    accountCount: target.accounts.length
   })
   window.api.db.disconnect(current.connectionId).catch((err: Error) => {
     console.error('disconnect failed:', err.message)

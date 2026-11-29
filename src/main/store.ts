@@ -33,7 +33,24 @@ const MIGRATIONS = [
     status text not null, -- done, failed or cancelled
     summary text not null
   );
-  create index query_history_by_connection on query_history (connection, id);`
+  create index query_history_by_connection on query_history (connection, id);`,
+  // A server connection's logins move from its config and password to accounts, one each.
+  `create table accounts ( -- a saved server connection's logins (connections.ts)
+    id text primary key,
+    connection text not null references connections (id) on delete cascade,
+    position integer not null, -- the order the form shows them in
+    user text not null,
+    password blob -- encrypted with safeStorage; null when there is none
+  );
+  create index accounts_by_connection on accounts (connection, position);
+  alter table connections add column account text; -- the account connected as last
+  insert into accounts (id, connection, position, user, password)
+    select lower(hex(randomblob(16))), id, 0, coalesce(config ->> '$.user', ''), password
+    from connections where config ->> '$.type' <> 'sqlite';
+  update connections set
+    account = (select a.id from accounts a where a.connection = connections.id),
+    config = json_remove(config, '$.user');
+  alter table connections drop column password;`
 ]
 
 let db: Database.Database | undefined

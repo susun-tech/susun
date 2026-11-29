@@ -52,7 +52,10 @@ type Handlers<T> = {
 // An open connection: the config it was opened with, its own session's client (which the sidebar
 // and table tabs use) and the ids of the sessions opened on it, which query tabs use.
 interface OpenConnection {
+  // Its login changes with `switchAccount`.
   config: ConnectionConfig
+  // The saved connection it is, if any.
+  savedId?: string
   // What its query files and history are filed under (library.ts).
   key: string
   client: ReconnectingClient
@@ -139,7 +142,7 @@ function watchOwner(owner: WebContents): void {
 }
 
 const db: Handlers<DbApi> = {
-  async connect(event, config, savedId) {
+  async connect(event, config, savedId, accountId) {
     const id = randomUUID()
     const owner = event.sender
     const client = sessionClient(config, (lost) => {
@@ -148,12 +151,26 @@ const db: Handlers<DbApi> = {
     })
     await client.connect()
     const key = connectionKey(config, savedId)
-    openConnections.set(id, { config, key, client, owner, sessions: new Set() })
-    if (savedId) markUsed(savedId)
+    openConnections.set(id, { config, savedId, key, client, owner, sessions: new Set() })
+    if (savedId) markUsed(savedId, accountId)
     watchOwner(owner)
     return id
   },
   disconnect: (_event, connectionId) => close(connectionId),
+  async switchAccount(_event, connectionId, { user, password }, accountId) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    if (open.config.type === 'sqlite') throw new Error('A SQLite database has no accounts')
+    const config: ConnectionConfig = { ...open.config, user, password }
+    await open.client.switchNow(() => createClient(config))
+    open.config = config
+    open.key = connectionKey(config, open.savedId)
+    const name = user ? `“${user}”` : 'the new account'
+    for (const sessionId of open.sessions) {
+      openSessions.get(sessionId)?.client.switchLater(() => createClient(config), name)
+    }
+    if (open.savedId) markUsed(open.savedId, accountId)
+  },
   async reconnect(_event, connectionId) {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
@@ -164,13 +181,16 @@ const db: Handlers<DbApi> = {
     if (!open) throw new Error('Connection is closed')
     // A second connection to ':memory:' would be a new, empty database.
     if (isInMemory(open.config)) return connectionId
-    const client = sessionClient(open.config)
+    const { config } = open
+    const client = sessionClient(config)
     await client.connect()
     // Disconnected (or the window closed) while this was connecting.
     if (openConnections.get(connectionId) !== open) {
       await client.disconnect()
       throw new Error('Connection is closed')
     }
+    // Switched account while this was connecting, so this is the old account's connection.
+    if (open.config !== config) await client.switchNow(() => createClient(open.config))
     const id = randomUUID()
     openSessions.set(id, { client, connectionId })
     open.sessions.add(id)

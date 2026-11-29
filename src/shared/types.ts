@@ -30,19 +30,45 @@ export interface SqliteConnectionConfig {
 
 export type ConnectionConfig = ServerConnectionConfig | SqliteConnectionConfig
 
-// A connection saved on the connect screen. Its password is stored encrypted and comes back
-// decrypted in `config`.
+// One of a saved server connection's logins. Its password is stored encrypted and comes back
+// decrypted.
+export interface SavedAccount {
+  id: string
+  user: string
+  password: string
+}
+
+// A connection saved on the connect screen. A server connection has one or more accounts, the
+// logins it can connect as; `config` has the user and password of `accountId`'s, the one last
+// connected as (or the first).
 export interface SavedConnection {
   id: string
   name: string
   config: ConnectionConfig
+  // In the order the form shows them. None for SQLite.
+  accounts: SavedAccount[]
+  accountId?: string
   // When it was last connected to, in ms since the epoch, if ever.
   lastUsedAt?: number
 }
 
 // What `api.connections.save` takes: without an `id` it adds a connection, with one it replaces
-// that saved connection.
-export type SavedConnectionInput = Omit<SavedConnection, 'id'> & { id?: string }
+// that saved connection. A server connection's logins are in `accounts` (the user and password in
+// `config` are ignored): one without an `id` is added, and a saved one left out is deleted.
+// `account` is the index of the one to connect as next.
+export interface SavedConnectionInput {
+  id?: string
+  name: string
+  config: ConnectionConfig
+  accounts: AccountInput[]
+  account: number
+}
+
+export interface AccountInput {
+  id?: string
+  user: string
+  password: string
+}
 
 // `schema` is the Postgres schema. MySQL (one database per connection) and SQLite leave it unset.
 export interface TableRef {

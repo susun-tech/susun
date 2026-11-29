@@ -6,9 +6,25 @@ import { Button, DbMark } from '@renderer/components/ui'
 import { FRAMELESS } from '@renderer/platform'
 import { useSession } from '@renderer/store/session'
 import { ConnectionFields } from './ConnectionFields'
-import { defaultName, describe, draftFromSaved, emptyDraft, toConfig, type Draft } from './draft'
+import {
+  currentAccount,
+  defaultName,
+  describe,
+  draftFromSaved,
+  emptyDraft,
+  toConfig,
+  toSaveInput,
+  type Draft
+} from './draft'
 
 type Busy = 'test' | 'connect' | 'save' | 'delete'
+
+// The saved connection being connected to, and which of its accounts.
+interface SavedTarget {
+  id: string
+  accountId?: string
+  accountCount: number
+}
 
 // What the status line says while an action runs. The buttons keep their labels, so they don't
 // change width and move the ones beside them.
@@ -101,18 +117,30 @@ export function ConnectScreen(): React.JSX.Element {
   const connect = async (
     config: ConnectionConfig,
     connectionName: string,
-    savedId: string | undefined
+    saved: SavedTarget | undefined
   ): Promise<void> => {
-    const connectionId = await window.api.db.connect(config, savedId)
+    const connectionId = await window.api.db.connect(config, saved?.id, saved?.accountId)
     openSession({
       connectionId,
       name: connectionName,
       type: config.type,
       detail: describe(config),
       config,
-      savedId
+      savedId: saved?.id,
+      accountId: saved?.accountId,
+      accountCount: saved?.accountCount
     })
   }
+
+  // The form's saved connection, on its current account.
+  const draftTarget = (): SavedTarget | undefined =>
+    draft.id
+      ? {
+          id: draft.id,
+          accountId: draft.type === 'sqlite' ? undefined : currentAccount(draft).id,
+          accountCount: draft.type === 'sqlite' ? 0 : draft.accounts.length
+        }
+      : undefined
 
   const test = (): Promise<void> =>
     run('test', async () => {
@@ -123,12 +151,14 @@ export function ConnectScreen(): React.JSX.Element {
 
   const save = (): Promise<void> =>
     run('save', async () => {
-      const result = await window.api.connections.save({
-        id: draft.id,
-        name,
-        config: configOrThrow()
-      })
-      setDraft((d) => ({ ...d, id: result.id, name: result.name }))
+      const result = await window.api.connections.save(toSaveInput(draft, name, configOrThrow()))
+      // New accounts now have ids. (A SQLite connection's are left as they were, unsaved.)
+      setDraft((d) => ({
+        ...d,
+        id: result.id,
+        name: result.name,
+        accounts: d.accounts.map((a, i) => ({ ...a, id: result.accounts[i]?.id ?? a.id }))
+      }))
       reloadList()
       return { kind: 'ok', text: `Saved “${result.name}”.` }
     })
@@ -183,7 +213,15 @@ export function ConnectScreen(): React.JSX.Element {
                     aria-current={selected || undefined}
                     title="Double-click to connect"
                     onClick={() => edit(draftFromSaved(c))}
-                    onDoubleClick={() => void run('connect', () => connect(c.config, c.name, c.id))}
+                    onDoubleClick={() =>
+                      void run('connect', () =>
+                        connect(c.config, c.name, {
+                          id: c.id,
+                          accountId: c.accountId,
+                          accountCount: c.accounts.length
+                        })
+                      )
+                    }
                     className={`focus-ring flex w-full items-start gap-2.5 px-4 py-1.5 text-left ${
                       selected
                         ? 'bg-surface shadow-[inset_2px_0_0_var(--accent)]'
@@ -219,7 +257,7 @@ export function ConnectScreen(): React.JSX.Element {
             className="flex max-w-[560px] flex-col gap-6 px-10 py-8 frameless:pt-2"
             onSubmit={(e) => {
               e.preventDefault()
-              void run('connect', () => connect(configOrThrow(), name, draft.id))
+              void run('connect', () => connect(configOrThrow(), name, draftTarget()))
             }}
           >
             <h2 className="truncate text-[15px] font-semibold">

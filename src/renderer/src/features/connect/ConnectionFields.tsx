@@ -1,5 +1,13 @@
 import { DB_TYPES, SSL_MODES, type SslMode } from '@shared/types'
+import { useId } from 'react'
 import { PlusIcon, TrashIcon } from '@renderer/components/icons'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@renderer/components/shadcn/select'
 import {
   Button,
   DbMark,
@@ -44,6 +52,7 @@ export function ConnectionFields({
     (e: React.ChangeEvent<HTMLInputElement>): void =>
       onChange({ ...draft, [key]: e.target.value })
   const account = currentAccount(draft)
+  const accountLabelId = useId()
 
   const chooseFile = async (): Promise<void> => {
     const file = await window.api.dialog.openSqliteFile()
@@ -96,27 +105,47 @@ export function ConnectionFields({
           </div>
           <div className="flex flex-col gap-2">
             {draft.accounts.length > 1 && (
-              <div className="flex items-end gap-1">
-                <Segmented
-                  legend="Account"
-                  name="account"
-                  value={String(draft.account)}
-                  options={draft.accounts.map((a, i) => ({
-                    value: String(i),
-                    label: <span className="max-w-40 truncate">{accountLabel(a)}</span>
-                  }))}
-                  onChange={(i) => onChange({ ...draft, account: Number(i) })}
-                />
-                <IconButton label="Add an account" onClick={() => onChange(addAccount(draft))}>
-                  <PlusIcon />
-                </IconButton>
-                <IconButton
-                  label={`Remove ${accountLabel(account)}`}
-                  tooltip="Remove this account (when you save)"
-                  onClick={() => onChange(removeAccount(draft))}
-                >
-                  <TrashIcon />
-                </IconButton>
+              // As wide as the User field below it, with Add and Remove beside it.
+              <div className="flex flex-col gap-1">
+                <span id={accountLabelId} className="text-[12px] text-muted">
+                  Account
+                </span>
+                <div className="flex gap-3">
+                  <div className="min-w-0 flex-1">
+                    <Select
+                      items={Object.fromEntries(
+                        draft.accounts.map((a, i) => [String(i), accountLabel(a)])
+                      )}
+                      value={String(draft.account)}
+                      onValueChange={(i) =>
+                        i !== null && onChange({ ...draft, account: Number(i) })
+                      }
+                    >
+                      <SelectTrigger aria-labelledby={accountLabelId} className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {draft.accounts.map((a, i) => (
+                          <SelectItem key={i} value={String(i)}>
+                            {accountLabel(a)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-1 gap-1">
+                    <IconButton label="Add an account" onClick={() => onChange(addAccount(draft))}>
+                      <PlusIcon />
+                    </IconButton>
+                    <IconButton
+                      label={`Remove ${accountLabel(account)}`}
+                      tooltip="Remove this account (when you save)"
+                      onClick={() => onChange(removeAccount(draft))}
+                    >
+                      <TrashIcon />
+                    </IconButton>
+                  </div>
+                </div>
               </div>
             )}
             <div className="flex gap-3">

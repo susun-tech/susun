@@ -17,7 +17,7 @@ pnpm dev                 # electron-vite dev server + app; renderer has HMR
 pnpm dev --watch         # also rebuild/restart on main or preload changes (otherwise restart manually)
 pnpm lint                # ESLint (flat config, cached in .eslintcache)
 pnpm test                # Vitest, once (pnpm test:watch to re-run on change); tests are src/**/*.test.ts
-pnpm typecheck           # tsc on both TS projects; typecheck:node or typecheck:web for one side
+pnpm typecheck           # tsrs on both TS projects; typecheck:node or typecheck:web for one side
 pnpm format              # Prettier --write
 pnpm build               # typecheck, then electron-vite build into out/
 pnpm start               # run the built app from out/
@@ -41,7 +41,7 @@ electron-vite builds three targets from `electron.vite.config.ts`, output to `ou
 - `src/preload/` — runs before the page with `contextIsolation` on and `sandbox: false`. Exposes `window.electron` (the `@electron-toolkit/preload` wrapper, which can send on any IPC channel) and `window.api` (Susun's own API, typed as `Api` in `src/shared/api.ts`; see below). Types for both live in `src/preload/index.d.ts`, which `tsconfig.web.json` includes so the renderer sees them.
 - `src/renderer/` — the React app. `index.html` sets a strict Content-Security-Policy (`script-src 'self'`, no remote connections), so inline scripts and remote resources are blocked until the CSP is changed. `@renderer` aliases `src/renderer/src` (renderer only).
 
-Two TypeScript projects: `tsconfig.node.json` (main, preload, shared, vite config) and `tsconfig.web.json` (renderer, shared, preload `.d.ts`). Code used by both sides lives in `src/shared/` and is imported as `@shared/…` from main, preload and renderer. The alias is defined in all three sections of `electron.vite.config.ts` and in `paths` of both tsconfigs, so a new alias needs the same treatment. Both projects type-check `src/shared/`, so it must not use Node, Electron or DOM APIs.
+Two TypeScript projects: `tsconfig.node.json` (main, preload, shared, vite config) and `tsconfig.web.json` (renderer, shared, preload `.d.ts`). Code used by both sides lives in `src/shared/` and is imported as `@shared/…` from main, preload and renderer. The alias is defined in all three sections of `electron.vite.config.ts` and in `paths` of both tsconfigs, so a new alias needs the same treatment. Type checking is `tsrs` (a Rust port of the TypeScript 7 compiler, in beta), which follows TypeScript 7: no `baseUrl`, so `paths` start with `./`. The `typescript` package (5.x) stays for ESLint and the build tools. Both projects type-check `src/shared/`, so it must not use Node, Electron or DOM APIs.
 
 ### Database access and IPC
 

@@ -5,12 +5,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 ## Open decisions (ask the user before acting)
 
-- Packaging (step 13): which Macs to build for (arm64 and x64 as two downloads, recommended, or one
-  universal build); the first public version (`0.1.0` rather than the template's `1.0.0`); the Linux
-  packages' public maintainer name and email; whether to keep the snap (it needs Snapcraft and a Snap
-  Store account); Windows code signing (unsigned at first, recommended, or a certificate such as Azure
-  Trusted Signing).
-- The website: its own repo (`susun-tech/website`, recommended) or a `website/` package in this one.
+- Packaging (step 13): the exact project email address for the Linux packages' maintainer (the user
+  chose a project address on susun.tech, 5 Dec 2026, rather than a personal one).
 
 ## Later (noted, to look at after step 11)
 
@@ -24,6 +20,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 ## Decided
 
+- **Packaging choices** (the user's, 5 Dec 2026): macOS as two downloads, arm64 and x64, not a
+  universal build; the first public version is `0.1.0`; Linux ships an AppImage and a deb, no snap (it
+  needs Snapcraft and a Snap Store account, and can come later); Windows installers are unsigned at
+  first; the Linux packages' maintainer is the project, with an address on susun.tech, not a person.
+- **The website gets its own repo**, `susun-tech/website` (the user's choice, 5 Dec 2026), beside this
+  one. Not to be started until the user says so.
 - **MIT** (the user's choice, 10 Nov 2026, after a day on Apache-2.0 with a NOTICE file forks had to
   keep). Anyone may use, fork, change and ship Susun, closed-source included, keeping only the license
   and its copyright notice.
@@ -541,7 +543,11 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   - Done (5 Dec 2026): `pnpm test:e2e:packaged` packages the app (`electron-builder --dir`) and runs
     the end-to-end tests against it (`playwright.packaged.config.ts`, Playwright's `executablePath`),
     to catch what only packaging breaks, like a native module left out. All 13 pass on arm64 macOS.
-  - Set the Linux maintainer (see Open decisions).
+  - Done (5 Dec 2026): version `0.1.0`; the snap is dropped; macOS builds a dmg and a zip for each of
+    arm64 and x64 (`mac.target`), named with their architecture. An arm64 Mac packages the x64 build
+    too, since better-sqlite3 ships a prebuilt binary per architecture and each app keeps only its
+    own; the x64 app was packaged and its binary checked, but not run (no Intel Mac).
+  - Set the Linux maintainer, once the user gives the address (see Open decisions).
   - macOS signing and notarization, once the user has a Developer ID Application certificate in the
     keychain (only an Apple Development one is there now) and has stored notarization credentials with
     `xcrun notarytool store-credentials susun-notary` (the Apple ID stays in that keychain profile,

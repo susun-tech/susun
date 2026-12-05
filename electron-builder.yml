@@ -8,10 +8,11 @@ files:
   # the production dependencies itself.
   - out/**
   - resources/**
-  # better-sqlite3 ships its C sources and a prebuilt binary for every platform, and loads only the
-  # binary for its own. (A platform section's `files` would replace these patterns, not add to them.)
+  # better-sqlite3 ships its C sources and a prebuilt binary for every platform and architecture, and
+  # loads only the binary for its own. (A platform section's `files` would replace these patterns,
+  # not add to them.)
   - '!node_modules/better-sqlite3/{deps,src}/**'
-  - '!node_modules/better-sqlite3/prebuilds/!(${platform}-*).node'
+  - '!node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}).node'
 asarUnpack:
   - resources/**
 win:
@@ -25,14 +26,20 @@ mac:
   # Unsigned until Susun has its own Developer ID: without this, electron-builder signs with any
   # certificate it finds in the keychain.
   identity: null
+  # Two downloads, one for Apple silicon and one for Intel, each half the size of a universal build.
+  # The zip is what an updater installs from.
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
 dmg:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-${version}-${arch}.${ext}
 linux:
   target:
     - AppImage
-    - snap
     - deb
   maintainer: electronjs.org
   category: Utility

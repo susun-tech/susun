@@ -18,7 +18,7 @@ pnpm dev --watch         # also rebuild/restart on main or preload changes (othe
 pnpm lint                # ESLint (flat config, cached in .eslintcache)
 pnpm test                # Vitest, once (pnpm test:watch to re-run on change); tests are src/**/*.test.ts
 pnpm test:e2e            # build, then Playwright drives the built app; tests are e2e/*.spec.ts
-pnpm test:e2e:packaged   # the same tests against the packaged app (electron-builder --dir, into dist/)
+pnpm test:e2e:packaged   # the same tests against the packaged app (electron-builder --dir, unsigned, into dist/)
 pnpm typecheck           # tsrs on both TS projects; typecheck:node or typecheck:web for one side
 pnpm format              # Prettier --write
 pnpm build               # typecheck, then electron-vite build into out/

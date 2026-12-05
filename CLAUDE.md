@@ -122,7 +122,7 @@ MIT (`LICENSE`). Code and dependencies need a license that allows that (MIT, ISC
 
 ## Beekeeper Studio reference and licensing
 
-A clone of Beekeeper Studio lives at `~/projects/beekeeper-studio` for reference.
+The user keeps a clone of Beekeeper Studio outside this repo, for reference; ask where it is if it's needed.
 
 - Don't copy or port any of its code (the user's decision). Its `apps/studio/src-commercial/` is under a commercial license and the rest is GPLv3. Use the clone only to see how it approaches a problem, then write Susun's own code.
 - Don't use the Beekeeper Studio name or logo.

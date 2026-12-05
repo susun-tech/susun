@@ -129,18 +129,16 @@ source. It's developed on macOS; Windows and Linux builds are set up with electr
 
 ## Development
 
-You'll need Node 24 and pnpm 11. The repo is a pnpm workspace: the desktop app is in
-[`apps/desktop`](apps/desktop), and these commands run from the root.
+You'll need Node 24 and pnpm 11.
 
 ```bash
 pnpm install       # also downloads Electron and rebuilds the native modules for it
 pnpm dev           # run the app with hot reload
 pnpm test          # unit tests (Vitest)
-pnpm test:e2e      # end-to-end tests (Playwright drives the built app)
 pnpm lint          # ESLint
 pnpm typecheck     # TypeScript, main and renderer
 pnpm build         # typecheck, then build into out/
-pnpm build:mac     # package into apps/desktop/dist/ (also build:win, build:linux)
+pnpm build:mac     # package with electron-builder into dist/ (also build:win, build:linux)
 pnpm icons         # remake the app icons from the logo (needs rsvg-convert)
 ```
 

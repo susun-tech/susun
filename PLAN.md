@@ -10,6 +10,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   packages' public maintainer name and email; whether to keep the snap (it needs Snapcraft and a Snap
   Store account); Windows code signing (unsigned at first, recommended, or a certificate such as Azure
   Trusted Signing).
+- The website: its own repo (`susun-tech/website`, recommended) or a `website/` package in this one.
 
 ## Later (noted, to look at after step 11)
 
@@ -22,10 +23,6 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 - In macOS full screen the traffic lights hide, but the 80 px left for them in the top band stays empty.
 
 ## Decided
-
-- **A monorepo** (the user's choice, 5 Dec 2026, since the repo belongs to the susun-tech organization):
-  a pnpm workspace with each app under `apps/`. The desktop app moved to `apps/desktop`; the website will
-  be `apps/website`. `CLAUDE.md`, `PLAN.md`, the README and the license stay at the root.
 
 - **MIT** (the user's choice, 10 Nov 2026, after a day on Apache-2.0 with a NOTICE file forks had to
   keep). Anyone may use, fork, change and ship Susun, closed-source included, keeping only the license

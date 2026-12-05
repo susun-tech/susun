@@ -113,6 +113,10 @@ Two TypeScript projects: `tsconfig.node.json` (main, preload, shared, vite confi
 - `postinstall` runs `install-electron` (downloads the Electron binary) and `electron-builder install-app-deps` (rebuilds native modules for Electron's Node ABI). `electron-builder.yml` sets `npmRebuild: false`, so packaging relies on that postinstall rebuild; on a `NODE_MODULE_VERSION` error run `pnpm exec electron-builder install-app-deps`.
 - Do not read `.npmrc`: a user hook blocks any Bash command that mentions it, because it can hold auth tokens. It is gitignored.
 
+## Releases
+
+`.github/workflows/release.yml` runs on a `v*` tag, which must match `package.json`'s version: macOS, Windows and Linux runners each lint, type-check, test and build their installers, and a last job puts them and `SHA256SUMS.txt` on a draft GitHub Release, published by hand. Run by hand from the Actions tab it only builds, leaving the installers as the run's artifacts. The Mac job signs and notarizes from the repo's secrets (`MAC_CERTIFICATE_P12_BASE64`, `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) and builds unsigned without them. Its actions are pinned to commit hashes, with the version in a comment: keep them that way when updating. Check a change to it with `actionlint`.
+
 ## Template placeholders still to replace
 
 `maintainer: electronjs.org` (the Linux packages' maintainer) in `electron-builder.yml`. The app ID is `tech.susun.app` (from the domain, susun.tech), as `appId` there and `setAppUserModelId` in `src/main/index.ts`, which must match.

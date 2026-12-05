@@ -557,10 +557,15 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     about six minutes an architecture: each file is signed by itself with a timestamp from Apple. The
     dmg itself is not signed, only the app in it, which is what Gatekeeper checks. The x64 app has
     still not been run (no Intel Mac).
-  - A GitHub Actions workflow on a version tag: macOS, Windows and Linux runners each build their own
-    installers (better-sqlite3 is native, so no cross-building), the macOS one signs and notarizes with
-    credentials from the repo's secrets, and all of them upload to a draft GitHub Release, which the
-    user publishes by hand.
+  - Written, not yet run (5 Dec 2026): `.github/workflows/release.yml`. On a `v*` tag (which must
+    match `package.json`'s version), macOS, Windows and Linux runners each lint, type-check, test and
+    build their own installers (the Mac both architectures), and a last job puts them, with
+    `SHA256SUMS.txt`, on a draft GitHub Release, which the user publishes by hand. Run by hand
+    (`workflow_dispatch`) it builds without a release. The Mac job signs and notarizes when the
+    repo has these secrets, and builds unsigned without them: `MAC_CERTIFICATE_P12_BASE64` (the
+    Developer ID certificate and key exported as a .p12, base64), `MAC_CERTIFICATE_PASSWORD`,
+    `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`. Actions are pinned to commits.
+    Still to do: the user adds the secrets; a first run (by hand, then a tag) to see it work.
   - Homebrew (the user's choice, 5 Dec 2026), once the macOS build is signed and notarized: a cask in
     the organization's own tap, `susun-tech/homebrew-tap` (`Casks/susun.rb`), installed with
     `brew install --cask susun-tech/tap/susun`. The release workflow updates its version and checksums

@@ -553,6 +553,13 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     installers (better-sqlite3 is native, so no cross-building), the macOS one signs and notarizes with
     credentials from the repo's secrets, and all of them upload to a draft GitHub Release, which the
     user publishes by hand.
+  - Homebrew (the user's choice, 5 Dec 2026), once the macOS build is signed and notarized: a cask in
+    the organization's own tap, `susun-tech/homebrew-tap` (`Casks/susun.rb`), installed with
+    `brew install --cask susun-tech/tap/susun`. The release workflow updates its version and checksums
+    when a release is published. It declares `auto_updates true`, so `brew upgrade` leaves the app to
+    its own updater (step 14), and picks the arm64 or x64 download (one URL for a universal build).
+    The official `homebrew/cask` comes later, once Susun meets its notability rules (GitHub stars,
+    forks, watchers).
 - [ ] **14. Auto-updates, opt-in** — the user's choice (5 Dec 2026): users are asked before Susun ever
   checks, and a badge shows when an update is ready. Needs step 13's signed macOS build (Squirrel.Mac
   won't install an unsigned update) and its release workflow.

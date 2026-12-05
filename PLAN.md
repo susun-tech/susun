@@ -531,9 +531,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   `build:win`/`build:linux`) writes installers to `dist/`. Sharing on macOS without warnings needs an Apple
   Developer account for signing and notarization. SQLite works in the packaged app (its utility process,
   `sqlite.process.ts`, loads the native `better-sqlite3` from inside the asar): checked on 9 Nov 2026
-  in an unpacked arm64 build. macOS builds are unsigned for now (`mac.identity: null`), so
-  electron-builder doesn't sign with whatever certificate is in the keychain (it found one from
-  another Apple team); an unsigned build opens on the Mac that built it, but downloaded copies won't. The app name is settled as Susun (renamed from Trowel on 9 Nov 2026):
+  in an unpacked arm64 build. macOS builds are signed and notarized (below). The app name is settled as Susun (renamed from Trowel on 9 Nov 2026):
   the userData folder and the keychain entry (`<name> Safe Storage`) are both named after it, so another
   rename would lose saved connections or list their passwords as empty.
   Still to do, in this order:
@@ -548,13 +546,17 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     too, since better-sqlite3 ships a prebuilt binary per architecture and each app keeps only its
     own; the x64 app was packaged and its binary checked, but not run (no Intel Mac).
   - Set the Linux maintainer, once the user gives the address (see Open decisions).
-  - macOS signing and notarization, once the user has a Developer ID Application certificate in the
-    keychain (only an Apple Development one is there now) and has stored notarization credentials with
-    `xcrun notarytool store-credentials susun-notary` (the Apple ID stays in that keychain profile,
-    never in the repo): sign with the Developer ID and the hardened runtime, with entitlements for the
-    main app as well as `entitlementsInherit`; notarize when `APPLE_KEYCHAIN_PROFILE` is set (leave
-    `mac.notarize` unset, so a build without credentials skips it); check with `codesign --verify`,
-    `spctl --assess` and `stapler validate`.
+  - Done (5 Dec 2026): macOS signing and notarization. electron-builder finds the Developer ID
+    Application certificate in the keychain (no name in the repo; a Mac without one builds unsigned) and
+    signs with the hardened runtime, with `build/entitlements.mac.plist` for the main app and for what
+    it contains. `APPLE_KEYCHAIN_PROFILE=susun-notary pnpm build:mac` also notarizes and staples
+    (`mac.notarize` is unset, so a build without the variable skips it); the profile was stored with
+    `xcrun notarytool store-credentials susun-notary`, so the Apple ID is in the keychain, never in the
+    repo. Both apps pass `codesign --verify --deep --strict`, `spctl --assess` ("Notarized Developer
+    ID") and `stapler validate`, and the end-to-end tests pass on the signed arm64 app. Signing takes
+    about six minutes an architecture: each file is signed by itself with a timestamp from Apple. The
+    dmg itself is not signed, only the app in it, which is what Gatekeeper checks. The x64 app has
+    still not been run (no Intel Mac).
   - A GitHub Actions workflow on a version tag: macOS, Windows and Linux runners each build their own
     installers (better-sqlite3 is native, so no cross-building), the macOS one signs and notarizes with
     credentials from the repo's secrets, and all of them upload to a draft GitHub Release, which the

@@ -23,9 +23,12 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
-  # Unsigned until Susun has its own Developer ID: without this, electron-builder signs with any
-  # certificate it finds in the keychain.
-  identity: null
+  # Signed with the Developer ID Application certificate in the keychain (electron-builder finds it;
+  # a Mac without one builds unsigned) and the hardened runtime, which notarization requires.
+  # Notarized only when APPLE_KEYCHAIN_PROFILE names a notarytool keychain profile, so `notarize`
+  # stays unset: a build without credentials skips it.
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
   # Two downloads, one for Apple silicon and one for Intel, each half the size of a universal build.
   # The zip is what an updater installs from.
   target:
@@ -34,8 +37,7 @@ mac:
     - target: zip
       arch: [arm64, x64]
   entitlementsInherit: build/entitlements.mac.plist
-  notarize: false
-dmg:
+  # For the dmg and the zip alike: susun-0.1.0-arm64.dmg, susun-0.1.0-x64.zip.
   artifactName: ${name}-${version}-${arch}.${ext}
 linux:
   target:

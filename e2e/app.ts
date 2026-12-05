@@ -1,0 +1,88 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import {
+  _electron as electron,
+  type ElectronApplication,
+  type Locator,
+  type Page
+} from '@playwright/test'
+import type { Api } from '@shared/api'
+import type { Settings } from '@shared/types'
+
+const ROOT = resolve(__dirname, '..')
+
+// macOS's own sqlite3; another on the PATH (like Android's) may be older.
+const SQLITE3 = process.platform === 'darwin' ? '/usr/bin/sqlite3' : 'sqlite3'
+
+export interface TestApp {
+  app: ElectronApplication
+  page: Page
+  dir: string
+  close: () => Promise<void>
+}
+
+// Starts the built app on a scratch user-data folder and the mock keychain, so saved connections
+// and settings never touch the real ones.
+export async function launch(): Promise<TestApp> {
+  const dir = mkdtempSync(join(tmpdir(), 'susun-e2e-'))
+  const app = await electron.launch({
+    args: [
+      ROOT,
+      `--user-data-dir=${join(dir, 'user-data')}`,
+      '--use-mock-keychain',
+      // A window behind others gets no animation frames, which leaves popups half-closed.
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling'
+    ],
+    cwd: ROOT
+  })
+  const page = await app.firstWindow()
+  // Losing OS focus (another app coming forward during a run) would close menus and editors.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  return {
+    app,
+    page,
+    dir,
+    close: async () => {
+      await app.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+}
+
+// A small SQLite database: authors, their books (with a foreign key) and a view.
+export function makeDatabase(dir: string): string {
+  const file = join(dir, 'library.db')
+  execFileSync(SQLITE3, [
+    file,
+    `create table authors (id integer primary key, name text not null);
+     create table books (id integer primary key, title text, author_id integer references authors(id));
+     create view titles as select title from books;
+     insert into authors (name) values ('Ursula K. Le Guin'), ('Octavia E. Butler');
+     insert into books (title, author_id) values ('The Dispossessed', 1), ('Kindred', 2), ('Lilith''s Brood', 2);`
+  ])
+  return file
+}
+
+// Fills the connect form for a SQLite file and connects.
+export async function connectSqlite(page: Page, file: string): Promise<void> {
+  await page.getByRole('combobox', { name: 'Type' }).click()
+  await page.getByRole('option', { name: 'SQLite' }).click()
+  await page.getByPlaceholder('/path/to/database.db').fill(file)
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await page.getByRole('button', { name: /^Connection: / }).waitFor()
+}
+
+// The open tooltip. (Found by its part name: not every tooltip library gives it the tooltip role.)
+export function tooltip(page: Page): Locator {
+  return page.locator('[data-slot="tooltip-content"]:visible')
+}
+
+// The app's settings, read through the page's window.api.
+export function settingsIn(page: Page): Promise<Settings> {
+  return page.evaluate(() => (window as unknown as { api: Api }).api.settings.get())
+}

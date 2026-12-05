@@ -6,7 +6,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue
-} from '@renderer/components/shadcn/select'
+} from '@renderer/components/ui-sdk/select'
 import { Button, TextInput } from '@renderer/components/ui'
 
 const OPERATOR_LABELS: Record<FilterOperator, string> = {
@@ -21,6 +21,8 @@ const OPERATOR_LABELS: Record<FilterOperator, string> = {
   'is null': 'is null',
   'is not null': 'is not null'
 }
+
+const OPERATOR_ITEMS = FILTER_OPERATORS.map((op) => ({ value: op, label: OPERATOR_LABELS[op] }))
 
 // The table tab's filter: a column, an operator and (for most operators) a value, applied with
 // Enter or Apply; Clear shows while a filter is on. What's being edited stays here until applied.
@@ -49,11 +51,7 @@ export function FilterBar({
       className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3"
     >
       <span className="text-[12px] text-muted">Filter</span>
-      <Select
-        items={Object.fromEntries(columns.map((c) => [c, c]))}
-        value={chosen}
-        onValueChange={(next) => next && setColumn(next)}
-      >
+      <Select items={columns} value={chosen} onValueChange={(next) => next && setColumn(next)}>
         <SelectTrigger aria-label="Filter column" className="max-w-48 min-w-28">
           <SelectValue />
         </SelectTrigger>
@@ -66,7 +64,7 @@ export function FilterBar({
         </SelectContent>
       </Select>
       <Select
-        items={OPERATOR_LABELS}
+        items={OPERATOR_ITEMS}
         value={operator}
         onValueChange={(next) => next && setOperator(next)}
       >

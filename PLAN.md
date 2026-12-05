@@ -22,10 +22,11 @@ None right now.
 - **MIT** (the user's choice, 10 Nov 2026, after a day on Apache-2.0 with a NOTICE file forks had to
   keep). Anyone may use, fork, change and ship Susun, closed-source included, keeping only the license
   and its copyright notice.
-- **shadcn/ui where it beats hand-made code, and its icon set** (the user's choice). Lucide for every icon;
-  shadcn's components (on Base UI, its default) for menus, tooltips and the switch, restyled to Susun's
-  compact look and colours, without animations. Not for the simple controls (buttons, inputs), the pane
-  splits or the resizable side panels (shadcn's Resizable works in percentages, Susun's panels in pixels).
+- **UI SDK for menus, selects, tooltips, the switch and segmented controls; Lucide for icons** (the
+  user's choices: shadcn/ui on Base UI until 5 Dec 2026, then Vercel's UI SDK, `@ui-sdk/react`, in beta
+  and pinned). Its unstyled parts are wrapped in `components/ui-sdk/` in Susun's compact look and
+  colours, without animations. Not for the simple controls (buttons, inputs), the pane splits or the
+  resizable side panels (Susun's panels are sized in pixels).
 - **A sidebar with an activity bar, and a connection bar** (the user's choices, after Beekeeper Studio's
   layout). The left side has views for tables, saved queries and recent queries, and at its foot the
   connection's name and type, whose menu disconnects, edits or switches the connection. Saved queries lists

@@ -8,13 +8,13 @@ import {
 } from '@renderer/components/icons'
 import { moveFocus } from '@renderer/components/roving'
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuShortcut,
-  ContextMenuTrigger
-} from '@renderer/components/shadcn/context-menu'
+  Menu,
+  MenuContent,
+  MenuContextTrigger,
+  MenuItem,
+  MenuSeparator,
+  MenuShortcut
+} from '@renderer/components/ui-sdk/menu'
 import { IconButton } from '@renderer/components/ui'
 import { useRevealSelected } from '@renderer/components/useRevealSelected'
 import type { Pane } from '@renderer/store/panes'
@@ -107,58 +107,59 @@ export function TabBar({
     })
   }
 
-  // A tab's right-click menu (shadcn's ContextMenu).
+  // A tab's right-click menu (UI SDK's Menu).
   const menu = (tab: Tab): React.JSX.Element => {
     const alone = pane.tabIds.length < 2
     const index = pane.tabIds.indexOf(tab.id)
     const last = index === pane.tabIds.length - 1
     return (
-      <ContextMenuContent aria-label={`${tab.title} tab`}>
-        <ContextMenuItem
-          onClick={() => {
+      <MenuContent aria-label={`${tab.title} tab`}>
+        <MenuItem
+          shortcut={'mod+\\'}
+          onSelect={() => {
             split(tab.id, 'right')
             focusFocusedPane()
           }}
         >
           Split right
-          <ContextMenuShortcut>{`${MOD}\\`}</ContextMenuShortcut>
-        </ContextMenuItem>
-        <ContextMenuItem
-          onClick={() => {
+          <MenuShortcut />
+        </MenuItem>
+        <MenuItem
+          onSelect={() => {
             split(tab.id, 'down')
             focusFocusedPane()
           }}
         >
           Split down
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
           disabled={alone}
-          onClick={() => {
+          onSelect={() => {
             moveToNewPane(tab.id, 'right')
             focusFocusedPane()
           }}
         >
           Move to a new pane on the right
-        </ContextMenuItem>
-        <ContextMenuItem
+        </MenuItem>
+        <MenuItem
           disabled={alone}
-          onClick={() => {
+          onSelect={() => {
             moveToNewPane(tab.id, 'down')
             focusFocusedPane()
           }}
         >
           Move to a new pane below
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem disabled={!several} onClick={() => toggleMaximize(pane.id)}>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem disabled={!several} onSelect={() => toggleMaximize(pane.id)}>
           {maximized ? 'Restore panes' : 'Maximize pane'}
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onClick={() => close(tab.id, focusFocusedPane)}>Close</ContextMenuItem>
-        <ContextMenuItem
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem onSelect={() => close(tab.id, focusFocusedPane)}>Close</MenuItem>
+        <MenuItem
           disabled={alone}
-          onClick={() =>
+          onSelect={() =>
             closeSeveral(
               pane.tabIds.filter((id) => id !== tab.id),
               tab.id
@@ -166,15 +167,15 @@ export function TabBar({
           }
         >
           Close others
-        </ContextMenuItem>
-        <ContextMenuItem
+        </MenuItem>
+        <MenuItem
           disabled={last}
-          onClick={() => closeSeveral(pane.tabIds.slice(index + 1), tab.id)}
+          onSelect={() => closeSeveral(pane.tabIds.slice(index + 1), tab.id)}
         >
           Close to the right
-        </ContextMenuItem>
-        <ContextMenuItem onClick={() => closeSeveral(pane.tabIds)}>Close all</ContextMenuItem>
-      </ContextMenuContent>
+        </MenuItem>
+        <MenuItem onSelect={() => closeSeveral(pane.tabIds)}>Close all</MenuItem>
+      </MenuContent>
     )
   }
 
@@ -219,8 +220,8 @@ export function TabBar({
           // Unsaved SQL or rows show as a dot where the close button is, until the tab is hovered.
           const dirty = isUnsaved(tab)
           return (
-            <ContextMenu key={tab.id}>
-              <ContextMenuTrigger
+            <Menu key={tab.id}>
+              <MenuContextTrigger
                 role="presentation"
                 draggable
                 onDragStart={(e) => {
@@ -287,9 +288,9 @@ export function TabBar({
                     <CloseIcon />
                   )}
                 </IconButton>
-              </ContextMenuTrigger>
+              </MenuContextTrigger>
               {menu(tab)}
-            </ContextMenu>
+            </Menu>
           )
         })}
       </div>

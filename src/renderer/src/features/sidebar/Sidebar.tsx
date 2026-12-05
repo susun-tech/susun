@@ -1,6 +1,6 @@
 import { HistoryIcon, SavedQueriesIcon, TablesIcon } from '@renderer/components/icons'
 import { moveFocus } from '@renderer/components/roving'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/shadcn/tooltip'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui-sdk/tooltip'
 import { SidePanel } from '@renderer/components/SidePanel'
 import { useLayout, type SidebarView } from '@renderer/store/layout'
 import type { Session } from '@renderer/store/session'

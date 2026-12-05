@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Settings } from '@shared/types'
-import { Switch } from '@renderer/components/shadcn/switch'
+import { Switch } from '@renderer/components/ui-sdk/switch'
 import { FRAMELESS } from '@renderer/platform'
 
 // The Settings window's page (the window's URL ends in #settings). A change applies at once; there

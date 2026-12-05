@@ -19,12 +19,12 @@ import {
 } from '@renderer/components/grid'
 import { NextIcon, PreviousIcon, RefreshIcon } from '@renderer/components/icons'
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger
-} from '@renderer/components/shadcn/context-menu'
+  Menu,
+  MenuContent,
+  MenuContextTrigger,
+  MenuItem,
+  MenuSeparator
+} from '@renderer/components/ui-sdk/menu'
 import { Button, IconButton } from '@renderer/components/ui'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type RowEdit, type TableTabState } from '@renderer/store/tabs'
@@ -295,11 +295,8 @@ export function TableData({
           </div>
         ) : (
           // A right-click on a cell opens its menu; anywhere else in the grid, nothing.
-          <ContextMenu
-            open={menuOpen && menuCell !== null}
-            onOpenChange={(open) => setMenuOpen(open)}
-          >
-            <ContextMenuTrigger className="h-full" onContextMenuCapture={() => setMenuCell(null)}>
+          <Menu open={menuOpen && menuCell !== null} onOpenChange={(open) => setMenuOpen(open)}>
+            <MenuContextTrigger className="h-full" onContextMenuCapture={() => setMenuCell(null)}>
               <AgGridReact<GridRow>
                 theme={gridTheme}
                 rowData={rows}
@@ -325,34 +322,34 @@ export function TableData({
                 ensureDomOrder
                 suppressDragLeaveHidesColumns
               />
-            </ContextMenuTrigger>
+            </MenuContextTrigger>
             {menuCell && (
-              <ContextMenuContent aria-label={`${menuCell.column} cell`}>
-                <ContextMenuItem
-                  onClick={() => {
+              <MenuContent aria-label={`${menuCell.column} cell`}>
+                <MenuItem
+                  onSelect={() => {
                     const value =
                       menuValue instanceof Uint8Array ? formatCell(menuValue) : editable(menuValue)
                     navigator.clipboard.writeText(value ?? '').catch(() => {})
                   }}
                 >
                   Copy value
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem
                   disabled={!menuEditable || menuValue === null || menuColumn?.nullable === false}
-                  onClick={() => changeCell(menuCell.row, menuCell.column, null)}
+                  onSelect={() => changeCell(menuCell.row, menuCell.column, null)}
                 >
                   Set to NULL
-                </ContextMenuItem>
-                <ContextMenuItem
+                </MenuItem>
+                <MenuItem
                   disabled={!menuCell.row.changed.has(menuCell.column)}
-                  onClick={() => changeCell(menuCell.row, menuCell.column, undefined)}
+                  onSelect={() => changeCell(menuCell.row, menuCell.column, undefined)}
                 >
                   Undo change
-                </ContextMenuItem>
-              </ContextMenuContent>
+                </MenuItem>
+              </MenuContent>
             )}
-          </ContextMenu>
+          </Menu>
         )}
       </div>
       <div className="flex h-9 shrink-0 items-center gap-2 border-t border-line bg-sunken pr-1 pl-3 text-[12px] text-muted select-none">

@@ -14,12 +14,12 @@ import {
 } from '@renderer/components/icons'
 import { moveFocus } from '@renderer/components/roving'
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger
-} from '@renderer/components/shadcn/context-menu'
+  Menu,
+  MenuContent,
+  MenuContextTrigger,
+  MenuItem,
+  MenuSeparator
+} from '@renderer/components/ui-sdk/menu'
 import { Button, IconButton, TextInput } from '@renderer/components/ui'
 import { useSession } from '@renderer/store/session'
 import { focusedTab, sameTable, useTabs } from '@renderer/store/tabs'
@@ -275,7 +275,7 @@ export function TableList({ connectionId }: { connectionId: string }): React.JSX
 }
 
 // A table or view in the tree. A click or the focus selects it, and a double-click or Enter opens
-// it. Right-clicking it opens its menu (shadcn's ContextMenu).
+// it. Right-clicking it opens its menu (UI SDK's Menu).
 function TableRow({
   table,
   nested,
@@ -296,8 +296,8 @@ function TableRow({
 }): React.JSX.Element {
   const view = table.type === 'view'
   return (
-    <ContextMenu>
-      <ContextMenuTrigger
+    <Menu>
+      <MenuContextTrigger
         render={<button type="button" />}
         data-item="table"
         data-schema={table.schema}
@@ -316,14 +316,14 @@ function TableRow({
         }}
         className={`focus-ring flex h-6 w-full items-center gap-1.5 pr-3 text-left ${
           nested ? 'pl-[42px]' : 'pl-3'
-        } ${selected ? 'bg-accent/15 text-ink' : 'hover:bg-surface/70 data-popup-open:bg-surface/70'}`}
+        } ${selected ? 'bg-accent/15 text-ink' : 'hover:bg-surface/70 data-open:bg-surface/70'}`}
       >
         <span className="text-muted">{view ? <ViewIcon /> : <TableIcon />}</span>
         <span className="truncate">{table.name}</span>
         {view && <span className="ml-auto shrink-0 text-[11px] text-muted">view</span>}
-      </ContextMenuTrigger>
+      </MenuContextTrigger>
       {menu}
-    </ContextMenu>
+    </Menu>
   )
 }
 
@@ -341,30 +341,22 @@ function TableMenu({
 }): React.JSX.Element {
   const view = table.type === 'view'
   return (
-    <ContextMenuContent aria-label={`${table.name} ${view ? 'view' : 'table'}`}>
-      <ContextMenuItem onClick={() => viewData(table)}>View data</ContextMenuItem>
-      <ContextMenuItem onClick={() => viewStructure(table)}>View structure</ContextMenuItem>
-      {!view && <ContextMenuItem onClick={() => erDiagram(table)}>ER Diagram</ContextMenuItem>}
-      <ContextMenuSeparator />
-      <ContextMenuItem onClick={() => copyName(table)}>Copy name</ContextMenuItem>
-      <ContextMenuItem onClick={() => selectTop(type, table)}>
-        SQL: Select top {SELECT_TOP_ROWS}
-      </ContextMenuItem>
-      <ContextMenuSeparator />
+    <MenuContent aria-label={`${table.name} ${view ? 'view' : 'table'}`}>
+      <MenuItem onSelect={() => viewData(table)}>View data</MenuItem>
+      <MenuItem onSelect={() => viewStructure(table)}>View structure</MenuItem>
+      {!view && <MenuItem onSelect={() => erDiagram(table)}>ER Diagram</MenuItem>}
+      <MenuSeparator />
+      <MenuItem onSelect={() => copyName(table)}>Copy name</MenuItem>
+      <MenuItem onSelect={() => selectTop(type, table)}>SQL: Select top {SELECT_TOP_ROWS}</MenuItem>
+      <MenuSeparator />
       {!view && (
-        <ContextMenuItem
-          variant="destructive"
-          onClick={() => void truncate(connectionId, type, table)}
-        >
+        <MenuItem destructive onSelect={() => void truncate(connectionId, type, table)}>
           Truncate…
-        </ContextMenuItem>
+        </MenuItem>
       )}
-      <ContextMenuItem
-        variant="destructive"
-        onClick={() => void drop(connectionId, type, table, onDropped)}
-      >
+      <MenuItem destructive onSelect={() => void drop(connectionId, type, table, onDropped)}>
         {view ? 'Drop view…' : 'Drop table…'}
-      </ContextMenuItem>
-    </ContextMenuContent>
+      </MenuItem>
+    </MenuContent>
   )
 }

@@ -56,7 +56,6 @@ export function TableTab({
           <Segmented
             legend="Show"
             hideLegend
-            name={`table-view-${tab.id}`}
             value={tab.view}
             options={VIEWS}
             onChange={(view) => updateTable(tab.id, { view })}

@@ -176,7 +176,6 @@ export function DiagramTab({
           <Segmented
             legend="Show"
             hideLegend
-            name={`diagram-scope-${tab.id}`}
             value={scope}
             options={[
               { value: 'related', label: 'Related' },

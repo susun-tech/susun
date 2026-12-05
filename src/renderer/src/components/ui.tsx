@@ -1,7 +1,8 @@
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useId, useState, type ComponentProps, type ReactNode } from 'react'
+import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import type { DbType } from '@shared/types'
 import { HidePasswordIcon, ShowPasswordIcon } from '@renderer/components/icons'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/shadcn/tooltip'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui-sdk/tooltip'
 import { cn } from '@renderer/lib/utils'
 
 // A `className` passed to these components is merged with `cn`, so a caller's utility overrides
@@ -15,7 +16,7 @@ const BUTTON_VARIANTS = {
   danger: 'border border-line bg-surface text-danger hover:bg-sunken'
 }
 
-// Shows the button's tooltip (shadcn's Tooltip) when given one.
+// Shows the button's tooltip (UI SDK's Tooltip) when given one.
 function WithTooltip({
   tooltip,
   button
@@ -170,11 +171,11 @@ interface SegmentedOption<T> {
   label: ReactNode
 }
 
-// A row of radio buttons styled as one control.
+// A row of choices styled as one control (UI SDK's SegmentedControl, a radio group to screen
+// readers), named by `legend`.
 export function Segmented<T extends string>({
   legend,
   hideLegend = false,
-  name,
   value,
   options,
   onChange
@@ -182,40 +183,33 @@ export function Segmented<T extends string>({
   legend: string
   // For screen readers only, where the options say what they choose between.
   hideLegend?: boolean
-  name: string
   value: T
   options: SegmentedOption<T>[]
   onChange: (value: T) => void
 }): React.JSX.Element {
+  const legendId = useId()
   return (
-    <fieldset className="min-w-0">
-      <legend className={hideLegend ? 'sr-only' : 'mb-1 text-[12px] text-muted'}>{legend}</legend>
-      <div className="inline-flex rounded-[6px] border border-line bg-sunken p-0.5">
-        {options.map((option) => {
-          const checked = option.value === value
-          return (
-            <label
-              key={option.value}
-              className={`inline-flex h-6 items-center gap-1.5 rounded-[4px] px-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
-                checked
-                  ? 'bg-surface text-ink shadow-[0_0_0_1px_var(--line)]'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <input
-                type="radio"
-                name={name}
-                value={option.value}
-                checked={checked}
-                onChange={() => onChange(option.value)}
-                className="sr-only"
-              />
-              {option.label}
-            </label>
-          )
-        })}
-      </div>
-    </fieldset>
+    <div className="min-w-0">
+      <span id={legendId} className={hideLegend ? 'sr-only' : 'mb-1 block text-[12px] text-muted'}>
+        {legend}
+      </span>
+      <SegmentedControl<T>
+        aria-labelledby={legendId}
+        value={value}
+        onValueChange={(next) => next !== null && onChange(next)}
+        className="inline-flex rounded-[6px] border border-line bg-sunken p-0.5"
+      >
+        {options.map((option) => (
+          <SegmentedControlItem
+            key={option.value}
+            value={option.value}
+            className="focus-ring inline-flex h-6 items-center gap-1.5 rounded-[4px] px-3 text-muted hover:text-ink data-checked:bg-surface data-checked:text-ink data-checked:shadow-[0_0_0_1px_var(--line)]"
+          >
+            {option.label}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    </div>
   )
 }
 

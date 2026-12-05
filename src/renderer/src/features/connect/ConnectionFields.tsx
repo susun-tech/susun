@@ -1,13 +1,15 @@
-import { DB_TYPES, SSL_MODES, type DbType, type SslMode } from '@shared/types'
+import { DB_TYPES, SSL_MODES, type SslMode } from '@shared/types'
 import { useId } from 'react'
 import { PlusIcon, TrashIcon } from '@renderer/components/icons'
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectItemIcon,
   SelectTrigger,
-  SelectValue
-} from '@renderer/components/shadcn/select'
+  SelectValue,
+  SelectValueIcon
+} from '@renderer/components/ui-sdk/select'
 import {
   Button,
   DbMark,
@@ -27,6 +29,9 @@ import {
   withType,
   type Draft
 } from './draft'
+
+// The Type dropdown's choices, so its trigger can show the chosen one's label.
+const TYPE_ITEMS = DB_TYPES.map((type) => ({ value: type, label: DB_LABELS[type] }))
 
 const SSL_LABELS: Record<SslMode, string> = { off: 'Off', require: 'Require', verify: 'Verify' }
 
@@ -71,27 +76,21 @@ export function ConnectionFields({
           Type
         </span>
         <Select
-          items={DB_LABELS}
+          items={TYPE_ITEMS}
           value={draft.type}
           onValueChange={(type) => type !== null && onChange(withType(draft, type))}
         >
           <SelectTrigger aria-labelledby={typeLabelId} className="w-48">
-            <SelectValue>
-              {(type: DbType) => (
-                <>
-                  <DbMark type={type} />
-                  {DB_LABELS[type]}
-                </>
-              )}
-            </SelectValue>
+            <SelectValueIcon className="flex" />
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {DB_TYPES.map((type) => (
               <SelectItem key={type} value={type}>
-                <span className="flex items-center gap-1.5">
+                <SelectItemIcon className="flex">
                   <DbMark type={type} />
-                  {DB_LABELS[type]}
-                </span>
+                </SelectItemIcon>
+                {DB_LABELS[type]}
               </SelectItem>
             ))}
           </SelectContent>
@@ -130,9 +129,10 @@ export function ConnectionFields({
                 <div className="flex gap-3">
                   <div className="min-w-0 flex-1">
                     <Select
-                      items={Object.fromEntries(
-                        draft.accounts.map((a, i) => [String(i), accountLabel(a)])
-                      )}
+                      items={draft.accounts.map((a, i) => ({
+                        value: String(i),
+                        label: accountLabel(a)
+                      }))}
                       value={String(draft.account)}
                       onValueChange={(i) =>
                         i !== null && onChange({ ...draft, account: Number(i) })
@@ -200,7 +200,6 @@ export function ConnectionFields({
           <div>
             <Segmented
               legend="SSL"
-              name="ssl"
               value={draft.ssl}
               options={SSL_MODES.map((mode) => ({ value: mode, label: SSL_LABELS[mode] }))}
               onChange={(ssl) => onChange({ ...draft, ssl })}

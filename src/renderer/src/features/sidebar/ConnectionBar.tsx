@@ -10,19 +10,19 @@ import {
   SwitchIcon
 } from '@renderer/components/icons'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger
-} from '@renderer/components/shadcn/dropdown-menu'
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
+  MenuTrigger
+} from '@renderer/components/ui-sdk/menu'
 import { DbMark } from '@renderer/components/ui'
 import { DB_LABELS } from '@renderer/features/connect/draft'
 import {
@@ -47,8 +47,8 @@ function recentConnections(saved: SavedConnection[], currentId?: string): SavedC
 }
 
 // The bottom of the sidebar: the connection's name and type (or, for one with several accounts, the
-// account's user name), or that it has been lost. Clicking it opens a menu above it (shadcn's
-// DropdownMenu) to disconnect, edit the connection, switch to another of its accounts or another
+// account's user name), or that it has been lost. Clicking it opens a menu above it (UI SDK's
+// Menu) to disconnect, edit the connection, switch to another of its accounts or another
 // saved connection or, once lost, reconnect. A lost connection isn't an alarm, since a server may
 // close idle ones as a matter of course, and it reconnects when next used.
 export function ConnectionBar({ session }: { session: Session }): React.JSX.Element {
@@ -89,8 +89,8 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
   const accounts = current && current.accounts.length > 1 ? current.accounts : null
 
   return (
-    <DropdownMenu onOpenChange={(open) => open && loadOthers()}>
-      <DropdownMenuTrigger
+    <Menu onOpenChange={(open) => open && loadOthers()}>
+      <MenuTrigger
         render={
           <button
             type="button"
@@ -100,7 +100,7 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
                 ? `The connection to ${session.detail} was lost. It reconnects when next used.`
                 : session.detail
             }
-            className="focus-ring flex h-9 w-full shrink-0 items-center gap-2 border-t border-line px-3 text-left hover:bg-ink/5 data-popup-open:bg-ink/5"
+            className="focus-ring flex h-9 w-full shrink-0 items-center gap-2 border-t border-line px-3 text-left hover:bg-ink/5 data-open:bg-ink/5"
           >
             <span className={lost ? 'text-muted' : 'text-accent'}>
               {lost ? <DisconnectedIcon /> : <LinkIcon />}
@@ -118,72 +118,79 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
           </button>
         }
       />
-      <DropdownMenuContent side="top" align="start" sideOffset={4} aria-label="Connection">
+      <MenuContent
+        side="top"
+        align="start"
+        sideOffset={4}
+        aria-label="Connection"
+        className="w-(--anchor-width)"
+      >
         {lost && (
-          <DropdownMenuItem disabled={reconnecting} onClick={onReconnect}>
+          <MenuItem disabled={reconnecting} onSelect={onReconnect}>
             <RefreshIcon />
             Reconnect
-          </DropdownMenuItem>
+          </MenuItem>
         )}
-        <DropdownMenuItem onClick={() => void disconnect()}>
+        <MenuItem onSelect={() => void disconnect()}>
           <PowerIcon />
           Disconnect
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void editConnection()}>
+        </MenuItem>
+        <MenuItem onSelect={() => void editConnection()}>
           <PencilIcon />
           Edit connection
-        </DropdownMenuItem>
+        </MenuItem>
         {accounts && (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
+          <MenuSub>
+            <MenuSubTrigger>
               <AccountIcon />
               Switch account
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent aria-label="Switch account">
-              <DropdownMenuRadioGroup value={session.accountId ?? null}>
+            </MenuSubTrigger>
+            <MenuSubContent aria-label="Switch account">
+              <MenuRadioGroup
+                value={session.accountId ?? null}
+                onValueChange={(id) => {
+                  const account = accounts.find((a) => a.id === id)
+                  if (account && id !== session.accountId) onSwitchAccount(account)
+                }}
+              >
                 {accounts.map((a) => (
-                  <DropdownMenuRadioItem
+                  <MenuRadioItem
                     key={a.id}
                     value={a.id}
-                    closeOnClick
+                    closeOnSelect
                     disabled={switchingTo !== null}
-                    onClick={() => a.id !== session.accountId && onSwitchAccount(a)}
                   >
                     <span className="truncate">{a.user || 'No user name'}</span>
-                  </DropdownMenuRadioItem>
+                  </MenuRadioItem>
                 ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+              </MenuRadioGroup>
+            </MenuSubContent>
+          </MenuSub>
         )}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
+        <MenuSub>
+          <MenuSubTrigger>
             <SwitchIcon />
             Switch connection
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent aria-label="Switch connection">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Recent connections</DropdownMenuLabel>
+          </MenuSubTrigger>
+          <MenuSubContent aria-label="Switch connection">
+            <MenuGroup>
+              <MenuGroupLabel>Recent connections</MenuGroupLabel>
               {others?.map((c) => (
-                <DropdownMenuItem
+                <MenuItem
                   key={c.id}
-                  onClick={() => void switchConnection(c, () => setSwitchingTo(c.name))}
+                  onSelect={() => void switchConnection(c, () => setSwitchingTo(c.name))}
                 >
                   <DbMark type={c.config.type} className="mx-1" />
                   <span className="truncate">{c.name}</span>
-                </DropdownMenuItem>
+                </MenuItem>
               ))}
-              {others?.length === 0 && (
-                <DropdownMenuItem disabled>No other saved connections</DropdownMenuItem>
-              )}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => void showAllConnections()}>
-              All connections…
-            </DropdownMenuItem>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-      </DropdownMenuContent>
-    </DropdownMenu>
+              {others?.length === 0 && <MenuItem disabled>No other saved connections</MenuItem>}
+            </MenuGroup>
+            <MenuSeparator />
+            <MenuItem onSelect={() => void showAllConnections()}>All connections…</MenuItem>
+          </MenuSubContent>
+        </MenuSub>
+      </MenuContent>
+    </Menu>
   )
 }

@@ -1,4 +1,4 @@
-import { DB_TYPES, SSL_MODES, type SslMode } from '@shared/types'
+import { DB_TYPES, SSL_MODES, type DbType, type SslMode } from '@shared/types'
 import { useId } from 'react'
 import { PlusIcon, TrashIcon } from '@renderer/components/icons'
 import {
@@ -53,6 +53,7 @@ export function ConnectionFields({
       onChange({ ...draft, [key]: e.target.value })
   const account = currentAccount(draft)
   const accountLabelId = useId()
+  const typeLabelId = useId()
 
   const chooseFile = async (): Promise<void> => {
     const file = await window.api.dialog.openSqliteFile()
@@ -65,21 +66,37 @@ export function ConnectionFields({
         <TextInput value={draft.name} placeholder={namePlaceholder} onChange={set('name')} />
       </Field>
 
-      <Segmented
-        legend="Type"
-        name="type"
-        value={draft.type}
-        options={DB_TYPES.map((type) => ({
-          value: type,
-          label: (
-            <>
-              <DbMark type={type} />
-              {DB_LABELS[type]}
-            </>
-          )
-        }))}
-        onChange={(type) => onChange(withType(draft, type))}
-      />
+      <div className="flex flex-col gap-1">
+        <span id={typeLabelId} className="text-[12px] text-muted">
+          Type
+        </span>
+        <Select
+          items={DB_LABELS}
+          value={draft.type}
+          onValueChange={(type) => type !== null && onChange(withType(draft, type))}
+        >
+          <SelectTrigger aria-labelledby={typeLabelId} className="w-48">
+            <SelectValue>
+              {(type: DbType) => (
+                <>
+                  <DbMark type={type} />
+                  {DB_LABELS[type]}
+                </>
+              )}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {DB_TYPES.map((type) => (
+              <SelectItem key={type} value={type}>
+                <span className="flex items-center gap-1.5">
+                  <DbMark type={type} />
+                  {DB_LABELS[type]}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
       {draft.type === 'sqlite' ? (
         <Field label="File">

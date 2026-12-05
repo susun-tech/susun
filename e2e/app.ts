@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
@@ -23,13 +23,30 @@ export interface TestApp {
   close: () => Promise<void>
 }
 
-// Starts the built app on a scratch user-data folder and the mock keychain, so saved connections
-// and settings never touch the real ones.
+// The packaged app's executable, where `electron-builder --dir` leaves it for this machine.
+function packagedApp(): string {
+  const arch = process.arch
+  const file =
+    process.platform === 'darwin'
+      ? `${arch === 'x64' ? 'mac' : `mac-${arch}`}/Susun.app/Contents/MacOS/Susun`
+      : process.platform === 'win32'
+        ? `${arch === 'x64' ? 'win' : `win-${arch}`}-unpacked/susun.exe`
+        : `${arch === 'x64' ? 'linux' : `linux-${arch}`}-unpacked/susun`
+  const path = join(ROOT, 'dist', file)
+  if (!existsSync(path)) throw new Error(`No packaged app at ${path}: run pnpm build:unpack first`)
+  return path
+}
+
+// Starts the app on a scratch user-data folder and the mock keychain, so saved connections and
+// settings never touch the real ones. It is the built app (out/, run by the Electron in
+// node_modules), or the packaged one when playwright.packaged.config.ts sets SUSUN_E2E_PACKAGED.
 export async function launch(): Promise<TestApp> {
   const dir = mkdtempSync(join(tmpdir(), 'susun-e2e-'))
+  const packaged = Boolean(process.env.SUSUN_E2E_PACKAGED)
   const app = await electron.launch({
+    ...(packaged ? { executablePath: packagedApp() } : {}),
     args: [
-      ROOT,
+      ...(packaged ? [] : [ROOT]),
       `--user-data-dir=${join(dir, 'user-data')}`,
       '--use-mock-keychain',
       // A window behind others gets no animation frames, which leaves popups half-closed.

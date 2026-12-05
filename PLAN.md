@@ -535,10 +535,13 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   the userData folder and the keychain entry (`<name> Safe Storage`) are both named after it, so another
   rename would lose saved connections or list their passwords as empty.
   Still to do, in this order:
-  - Remove the template's camera, microphone, Documents and Downloads usage strings (`mac.extendInfo`)
-    and set the Linux maintainer (see Open decisions).
-  - Run the end-to-end tests against the packaged app as well as `out/` (Playwright's
-    `executablePath`), to catch what only packaging breaks, like a native module left out.
+  - Done (5 Dec 2026): the template's camera, microphone, Documents and Downloads usage strings
+    (`mac.extendInfo`) are gone. Electron's own `Info.plist` still has generic camera, microphone,
+    audio capture and Bluetooth strings; Susun never asks for those, so they are never shown.
+  - Done (5 Dec 2026): `pnpm test:e2e:packaged` packages the app (`electron-builder --dir`) and runs
+    the end-to-end tests against it (`playwright.packaged.config.ts`, Playwright's `executablePath`),
+    to catch what only packaging breaks, like a native module left out. All 13 pass on arm64 macOS.
+  - Set the Linux maintainer (see Open decisions).
   - macOS signing and notarization, once the user has a Developer ID Application certificate in the
     keychain (only an Apple Development one is there now) and has stored notarization credentials with
     `xcrun notarytool store-credentials susun-notary` (the Apple ID stays in that keychain profile,

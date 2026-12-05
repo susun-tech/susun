@@ -5,7 +5,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 ## Open decisions (ask the user before acting)
 
-None right now.
+- Packaging (step 13): which Macs to build for (arm64 and x64 as two downloads, recommended, or one
+  universal build); the first public version (`0.1.0` rather than the template's `1.0.0`); the Linux
+  packages' public maintainer name and email; whether to keep the snap (it needs Snapcraft and a Snap
+  Store account); Windows code signing (unsigned at first, recommended, or a certificate such as Azure
+  Trusted Signing).
+- The website: its own repo (`susun-tech/website`, recommended) or a `website/` package in this one.
 
 ## Later (noted, to look at after step 11)
 
@@ -529,3 +534,57 @@ None right now.
   another Apple team); an unsigned build opens on the Mac that built it, but downloaded copies won't. The app name is settled as Susun (renamed from Trowel on 9 Nov 2026):
   the userData folder and the keychain entry (`<name> Safe Storage`) are both named after it, so another
   rename would lose saved connections or list their passwords as empty.
+  Still to do, in this order:
+  - Remove the template's camera, microphone, Documents and Downloads usage strings (`mac.extendInfo`)
+    and set the Linux maintainer (see Open decisions).
+  - Run the end-to-end tests against the packaged app as well as `out/` (Playwright's
+    `executablePath`), to catch what only packaging breaks, like a native module left out.
+  - macOS signing and notarization, once the user has a Developer ID Application certificate in the
+    keychain (only an Apple Development one is there now) and has stored notarization credentials with
+    `xcrun notarytool store-credentials susun-notary` (the Apple ID stays in that keychain profile,
+    never in the repo): sign with the Developer ID and the hardened runtime, with entitlements for the
+    main app as well as `entitlementsInherit`; notarize when `APPLE_KEYCHAIN_PROFILE` is set (leave
+    `mac.notarize` unset, so a build without credentials skips it); check with `codesign --verify`,
+    `spctl --assess` and `stapler validate`.
+  - A GitHub Actions workflow on a version tag: macOS, Windows and Linux runners each build their own
+    installers (better-sqlite3 is native, so no cross-building), the macOS one signs and notarizes with
+    credentials from the repo's secrets, and all of them upload to a draft GitHub Release, which the
+    user publishes by hand.
+- [ ] **14. Auto-updates, opt-in** — the user's choice (5 Dec 2026): users are asked before Susun ever
+  checks, and a badge shows when an update is ready. Needs step 13's signed macOS build (Squirrel.Mac
+  won't install an unsigned update) and its release workflow.
+  - Updater: `electron-updater` (in `dependencies`, since the main process loads it) with the `github`
+    provider on `susun-tech/susun`, a public repo, so releases are free to host. electron-builder then
+    writes `latest*.yml` beside the installers, and macOS needs a `zip` target beside the `dmg` (the
+    updater installs from the zip). Upgrade to electron-builder 27 first: it signs those update manifests
+    (Ed25519, `updateManifest`) and the updater refuses one that doesn't verify, so a tampered release
+    file isn't installed. Updatable: macOS, Windows' NSIS installer, the AppImage, and the deb (and rpm),
+    which electron-updater installs as root through `pkexec` or `sudo`, so the user is asked for their
+    password. Off in development (`app.isPackaged` false), except when testing with
+    `dev-app-update.yml` and `forceDevUpdateConfig`.
+  - Opt-in: a setting `checkForUpdates` (`boolean | null`, null until asked) in `Settings`. On the first
+    launch of a packaged build, a small card on the connect screen asks "Check for updates
+    automatically?" with Yes and No; either answer is kept, and Settings changes it later. Only a check
+    reaches the network (a request to GitHub for the latest release); nothing about connections is sent.
+  - Behaviour when on: check at launch and every 6 hours; `autoDownload` in the background;
+    `autoInstallOnAppQuit`, so a downloaded update installs at the next quit without asking. Never
+    restart by itself.
+  - The badge: a pill at the right of the window's top band, on the connect screen and in the workspace
+    (`app-no-drag`, so it takes clicks). "Downloading update… 40%" while it downloads, then "Update
+    ready" in the accent colour. Clicking it opens a popover (UI SDK's) with the new version, a link to
+    its release notes, and Restart now / Later. Restart now goes through the normal close path, which
+    asks about unsaved query tabs and edited rows first, then calls `quitAndInstall`. Later hides the
+    badge until the next launch (it installs at quit anyway). A failed check or download shows no badge;
+    the error is in Settings.
+  - Menu and Settings: Check for Updates… in the app menu (Help on Windows and Linux) works whether or not
+    automatic checks are on, and says "Susun is up to date" or starts the download. Settings gets an
+    Updates section: the current version, the switch, a Check now button, and the last check's time or
+    error.
+  - Wiring: the main process owns the updater (`src/main/updates.ts`) and keeps its state (`idle`,
+    `checking`, `downloading` with a percent, `ready` with the version, `error`). Pages read it with
+    `api.updates.status()`, follow it with `api.app.onUpdateChanged`, and act with `api.updates.check()`
+    and `api.updates.install()`, added the usual way (`Api`, `Handlers`, preload). Every window shows the
+    same state.
+  - Tests: unit tests for the state machine with a fake updater; an end-to-end test that serves a fake
+    release from a local `generic` provider (a newer `latest-mac.yml` and zip) and checks the first-launch
+    question, the badge's states and the popover.

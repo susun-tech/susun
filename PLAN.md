@@ -579,7 +579,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     its own updater (step 14), and picks the arm64 or x64 download (one URL for a universal build).
     The official `homebrew/cask` comes later, once Susun meets its notability rules (GitHub stars,
     forks, watchers).
-- [ ] **14. Auto-updates, opt-in** — the user's choice (5 Dec 2026): users are asked before Susun ever
+- [x] **14. Auto-updates, opt-in** — the user's choice (5 Dec 2026): users are asked before Susun ever
   checks, and a badge shows when an update is ready. Needs step 13's signed macOS build (Squirrel.Mac
   won't install an unsigned update) and its release workflow.
   - Updater: `electron-updater` (in `dependencies`, since the main process loads it) with the `github`
@@ -617,3 +617,22 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   - Tests: unit tests for the state machine with a fake updater; an end-to-end test that serves a fake
     release from a local `generic` provider (a newer `latest-mac.yml` and zip) and checks the first-launch
     question, the badge's states and the popover.
+  - Done (7 Dec 2026), with these changes from the plan above:
+    - Ask before downloading (the user's choice, 7 Dec 2026): `autoDownload` is off. A version found
+      is offered in a card on the connect screen, where it interrupts nothing, and in a workspace
+      only as an "Update available" pill; Download fetches it. The first-launch question and
+      Settings say so. The rest is as planned: it installs at quit, Restart now is offered, and the
+      app never restarts by itself.
+    - electron-builder stays on 26 (stable) with electron-updater 6: version 27, which signs the
+      update manifests, was still alpha. Upgrade once it is stable. Until then an update is trusted
+      as a download from the GitHub release is: over HTTPS, checked against the sha512 in
+      `latest*.yml`, and on macOS it must be signed by the same Developer ID.
+    - The end-to-end tests don't serve a fake release: unsigned, Squirrel.Mac would refuse it. They
+      replace the library's check and download and emit its events (`e2e/updates.spec.ts`).
+    - Tested for real on macOS (arm64): two signed copies of the app, 0.1.0 and 0.1.1, built against
+      a local `generic` feed. 0.1.0 found 0.1.1, offered it, downloaded it on Download, and Restart
+      now replaced the app with 0.1.1 and started it. Not tested: an update from GitHub itself
+      (needs two published releases), the x64 Mac build, Windows and Linux.
+    - 0.1.0 has not been released, so the first release can already update itself. The draft
+      release on GitHub was built before this step: rebuild it (move the `v0.1.0` tag) before
+      publishing.

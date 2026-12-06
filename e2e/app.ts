@@ -40,7 +40,8 @@ function packagedApp(): string {
 // Starts the app on a scratch user-data folder and the mock keychain, so saved connections and
 // settings never touch the real ones. It is the built app (out/, run by the Electron in
 // node_modules), or the packaged one when playwright.packaged.config.ts sets SUSUN_E2E_PACKAGED.
-export async function launch(): Promise<TestApp> {
+// `env` adds to the app's environment.
+export async function launch(env: Record<string, string> = {}): Promise<TestApp> {
   const dir = mkdtempSync(join(tmpdir(), 'susun-e2e-'))
   const packaged = Boolean(process.env.SUSUN_E2E_PACKAGED)
   const app = await electron.launch({
@@ -54,7 +55,8 @@ export async function launch(): Promise<TestApp> {
       '--disable-renderer-backgrounding',
       '--disable-background-timer-throttling'
     ],
-    cwd: ROOT
+    cwd: ROOT,
+    env: { ...(process.env as Record<string, string>), ...env }
   })
   const page = await app.firstWindow()
   // Losing OS focus (another app coming forward during a run) would close menus and editors.

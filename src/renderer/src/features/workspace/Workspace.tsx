@@ -5,6 +5,7 @@ import { IconButton } from '@renderer/components/ui'
 import { RowPanel } from '@renderer/features/json-viewer/RowPanel'
 import { FRAMELESS } from '@renderer/platform'
 import { Sidebar } from '@renderer/features/sidebar/Sidebar'
+import { UpdateBadge } from '@renderer/features/updates/UpdateBadge'
 import { useSession, type Session } from '@renderer/store/session'
 import { Panes } from './Panes'
 import { useWorkspaceShortcuts } from './shortcuts'
@@ -33,7 +34,8 @@ export function Workspace({ session }: { session: Session }): React.JSX.Element 
             Susun
           </h1>
         )}
-        <div className="relative ml-auto flex shrink-0 items-center gap-1 app-no-drag">
+        <div className="relative ml-auto flex shrink-0 items-center gap-2 app-no-drag">
+          <UpdateBadge offer />
           <IconButton
             label="Row panel"
             aria-pressed={showRow}

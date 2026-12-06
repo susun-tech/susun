@@ -1,0 +1,135 @@
+// The app's updates: electron-updater, which reads GitHub's releases of this repo (`publish` in
+// electron-builder.yml), behind the state in updater.ts. Only a packaged build updates itself, and
+// only once the user has said it may check (the `checkForUpdates` setting), or chooses Check for
+// Updates…. A new version is offered, downloads when the user chooses to, and installs when the
+// app quits; it never restarts the app unasked.
+import { app, BrowserWindow, dialog, type MessageBoxOptions } from 'electron'
+import { autoUpdater } from 'electron-updater'
+import type { AppEvents } from '@shared/api'
+import type { UpdateState } from '@shared/types'
+import { getSettings, onSettingsChanged } from './settings'
+import { createUpdates, type Updates } from './updater'
+
+// SUSUN_UPDATES=1 turns the updater on in an unpackaged app, for the end-to-end tests (which stand
+// in for the library's checks) and for trying it against a `dev-app-update.yml`.
+const SUPPORTED = app.isPackaged || process.env['SUSUN_UPDATES'] === '1'
+const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+
+let updates: Updates | null = null
+// The app is quitting to install the update, at the user's word.
+let installing = false
+
+function send(state: UpdateState): void {
+  const channel: keyof AppEvents = 'app:updateChanged'
+  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, state)
+}
+
+export function updateState(): UpdateState {
+  return (
+    updates?.state() ?? {
+      status: 'idle',
+      current: app.getVersion(),
+      supported: false,
+      version: null,
+      percent: 0,
+      error: null,
+      checkedAt: null,
+      dismissed: false
+    }
+  )
+}
+
+// Starts the updater, and its checks if the user has turned them on: now and every six hours.
+export function startUpdates(): void {
+  if (!SUPPORTED) return
+  autoUpdater.autoDownload = false
+  autoUpdater.autoInstallOnAppQuit = true
+  const started = createUpdates({
+    updater: {
+      checkForUpdates: () => autoUpdater.checkForUpdates(),
+      downloadUpdate: () => autoUpdater.downloadUpdate(),
+      on: (event, listener) => autoUpdater.on(event, listener as never)
+    },
+    current: app.getVersion(),
+    now: Date.now,
+    onChange: send
+  })
+  updates = started
+
+  const check = (): void => {
+    if (getSettings().checkForUpdates) void started.check()
+  }
+  check()
+  setInterval(check, CHECK_EVERY_MS)
+  // Turning the setting on checks at once.
+  let on = getSettings().checkForUpdates
+  onSettingsChanged((settings) => {
+    if (settings.checkForUpdates && !on) void started.check()
+    on = settings.checkForUpdates
+  })
+}
+
+// Checks now, whatever the setting, and shows the offer again if the user had put an update off.
+export async function checkForUpdates(): Promise<UpdateState> {
+  if (!updates) return updateState()
+  updates.reveal()
+  return updates.check()
+}
+
+function messageBox(options: MessageBoxOptions): Promise<unknown> {
+  const window = BrowserWindow.getFocusedWindow()
+  return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options)
+}
+
+// Check for Updates… in the app menu: says how the check went, unless there is an update, which
+// the windows offer.
+export async function checkForUpdatesFromMenu(): Promise<void> {
+  const state = await checkForUpdates()
+  if (!state.supported) {
+    await messageBox({
+      type: 'info',
+      message: 'This copy of Susun can’t update itself',
+      detail: 'Updates work in an installed copy, not one run from the source code.'
+    })
+  } else if (state.status === 'idle') {
+    await messageBox({
+      type: 'info',
+      message: 'Susun is up to date',
+      detail: `Version ${state.current} is the latest.`
+    })
+  } else if (state.status === 'error') {
+    await messageBox({
+      type: 'error',
+      message: 'Susun couldn’t check for updates',
+      detail: state.error ?? ''
+    })
+  }
+}
+
+export function downloadUpdate(): void {
+  updates?.download()
+}
+
+export function dismissUpdate(): void {
+  updates?.dismiss()
+}
+
+// Restart now: quits the usual way, so each window with unsaved work asks first, and installs once
+// they have all closed. Cancelling in a window stops it (`cancelInstall`).
+export function installUpdate(): void {
+  if (updates?.state().status !== 'ready') return
+  installing = true
+  app.quit()
+}
+
+export function cancelInstall(): void {
+  installing = false
+}
+
+app.on('will-quit', (event) => {
+  if (!installing) return
+  installing = false
+  // The library quits the app itself once the installer is under way, and starts the new version.
+  event.preventDefault()
+  autoUpdater.quitAndInstall()
+})

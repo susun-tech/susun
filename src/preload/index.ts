@@ -67,13 +67,21 @@ const api: Api = {
     get: () => invoke('settings:get'),
     set: (changes) => invoke('settings:set', changes)
   },
+  updates: {
+    status: () => invoke('updates:status'),
+    check: () => invoke('updates:check'),
+    download: () => invoke('updates:download'),
+    install: () => invoke('updates:install'),
+    later: () => invoke('updates:later')
+  },
   app: {
     confirmSave: (titles, reason) => invoke('app:confirmSave', titles, reason),
     closeWindow: () => invoke('app:closeWindow'),
     cancelClose: () => invoke('app:cancelClose'),
     onCommand: (listener) => listen('app:command', listener),
     onSettingsChanged: (listener) => listen('app:settingsChanged', listener),
-    onConnectionChanged: (listener) => listen('app:connectionChanged', listener)
+    onConnectionChanged: (listener) => listen('app:connectionChanged', listener),
+    onUpdateChanged: (listener) => listen('app:updateChanged', listener)
   }
 }
 

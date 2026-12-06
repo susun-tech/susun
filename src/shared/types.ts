@@ -132,10 +132,36 @@ export interface Settings {
   // Before a query tab with unsaved SQL closes (on its own, or when disconnecting, closing the
   // window or quitting), ask whether to save it. The prompt's "Don't ask again" turns this off.
   askToSaveQueries: boolean
+  // Check GitHub for a new version at launch and every few hours, and say when there is one (it
+  // downloads only when the user chooses to). Null until the user has answered the first launch's
+  // question: Susun doesn't check before then.
+  checkForUpdates: boolean | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  askToSaveQueries: true
+  askToSaveQueries: true,
+  checkForUpdates: null
+}
+
+// Where the app's updater is (src/main/updates.ts). Every window shows the same.
+export interface UpdateState {
+  // `available`, `downloading` and `ready` have a `version`. An `available` one waits for the user
+  // to choose Download; a `ready` one installs when the app next quits.
+  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'
+  // The version this is.
+  current: string
+  // Whether this build can update itself: a packaged one. Otherwise nothing is checked or asked.
+  supported: boolean
+  // The new version found, being downloaded or ready to install.
+  version: string | null
+  // How much of it has downloaded, 0 to 100.
+  percent: number
+  // Why the last check or download failed.
+  error: string | null
+  // When a check last finished, in ms since the epoch.
+  checkedAt: number | null
+  // The user chose Later: the offer and the badge stay away until the next launch.
+  dismissed: boolean
 }
 
 // A run in a connection's history: the SQL run (the selection, or the whole editor) and how it went.

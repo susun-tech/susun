@@ -10,7 +10,8 @@ import type {
   SavedConnectionInput,
   Settings,
   TableInfo,
-  TableRef
+  TableRef,
+  UpdateState
 } from './types'
 import type { Parameterized } from './sql'
 
@@ -24,6 +25,7 @@ export interface Api {
   files: FilesApi
   history: HistoryApi
   settings: SettingsApi
+  updates: UpdatesApi
   app: AppApi
 }
 
@@ -144,6 +146,20 @@ export interface SettingsApi {
   set(changes: Partial<Settings>): Promise<Settings>
 }
 
+// The app's updater. Its state reaches every window through `AppApi.onUpdateChanged`.
+export interface UpdatesApi {
+  status(): Promise<UpdateState>
+  // Checks now, whether or not automatic checks are on. Resolves once the check has finished.
+  check(): Promise<UpdateState>
+  // Downloads the version found. Resolves once it has started; the state follows its progress.
+  download(): Promise<void>
+  // Quits to install the downloaded update and starts the new version. Each window with unsaved
+  // work asks first, as when quitting; cancelling there keeps the app open.
+  install(): Promise<void>
+  // Hides the offer or the badge until the next launch. A downloaded update still installs at quit.
+  later(): Promise<void>
+}
+
 // Why query tabs with unsaved SQL are about to close.
 export type CloseReason = 'close-tab' | 'disconnect' | 'switch' | 'close-window'
 
@@ -173,6 +189,7 @@ export interface AppEvents {
   'app:command': AppCommand
   'app:settingsChanged': Settings
   'app:connectionChanged': ConnectionChange
+  'app:updateChanged': UpdateState
 }
 
 export interface AppApi {
@@ -188,6 +205,7 @@ export interface AppApi {
   onCommand(listener: (command: AppCommand) => void): () => void
   onSettingsChanged(listener: (settings: Settings) => void): () => void
   onConnectionChanged(listener: (change: ConnectionChange) => void): () => void
+  onUpdateChanged(listener: (state: UpdateState) => void): () => void
 }
 
 // How a handler's outcome crosses IPC. An error thrown in a handler would reach the renderer

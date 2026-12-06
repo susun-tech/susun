@@ -151,7 +151,7 @@ export function openSettingsWindow(): void {
   }
   const window = new BrowserWindow({
     width: 520,
-    height: 260,
+    height: 390,
     resizable: false,
     minimizable: false,
     maximizable: false,

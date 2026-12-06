@@ -7,6 +7,7 @@ import App from './App'
 import { listenForCommands } from './commands'
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { FRAMELESS } from './platform'
+import { followUpdates } from './store/updates'
 
 ModuleRegistry.registerModules([AllCommunityModule])
 if (FRAMELESS) document.documentElement.dataset.frameless = ''
@@ -14,6 +15,7 @@ if (FRAMELESS) document.documentElement.dataset.frameless = ''
 // The Settings window loads this page too, with #settings.
 const settingsWindow = location.hash === '#settings'
 if (!settingsWindow) listenForCommands()
+followUpdates()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>{settingsWindow ? <SettingsWindow /> : <App />}</StrictMode>

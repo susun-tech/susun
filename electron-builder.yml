@@ -48,5 +48,11 @@ linux:
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
-# No auto-updates (electron-updater was removed), so no update files next to the packages.
-publish: null
+# Where the app's updater (src/main/updates.ts) looks for a new version: this repo's GitHub
+# releases. It makes electron-builder write the update files beside the installers (latest*.yml
+# and the blockmaps), which the release workflow uploads with them, and app-update.yml inside the
+# app. The build scripts pass `--publish never`: electron-builder itself uploads nothing.
+publish:
+  provider: github
+  owner: susun-tech
+  repo: susun

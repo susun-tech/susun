@@ -3,6 +3,9 @@ import type { ConnectionConfig, SavedConnection } from '@shared/types'
 import { Logo } from '@renderer/components/Logo'
 import { MainArea, SidePanel } from '@renderer/components/SidePanel'
 import { Button, DbMark } from '@renderer/components/ui'
+import { UpdateBadge } from '@renderer/features/updates/UpdateBadge'
+import { UpdateOffer } from '@renderer/features/updates/UpdateOffer'
+import { UpdateQuestion } from '@renderer/features/updates/UpdateQuestion'
 import { FRAMELESS } from '@renderer/platform'
 import { useSession } from '@renderer/store/session'
 import { ConnectionFields } from './ConnectionFields'
@@ -248,9 +251,15 @@ export function ConnectScreen(): React.JSX.Element {
         </div>
       </SidePanel>
 
-      <MainArea className="flex flex-col bg-surface">
+      <MainArea className="relative flex flex-col bg-surface">
         {/* The rest of the top band, which drags the window like a title bar. */}
         {FRAMELESS && <div className="h-10 shrink-0 app-drag" />}
+        {/* Over the band's right end, where the workspace has it too. */}
+        <div className="absolute top-2 right-3 z-10 app-no-drag">
+          <UpdateBadge />
+        </div>
+        <UpdateQuestion />
+        <UpdateOffer />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <form
             data-db={draft.type}

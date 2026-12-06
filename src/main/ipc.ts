@@ -22,7 +22,8 @@ import type {
   IpcResult,
   SaveChoice,
   SettingsApi,
-  SqlFile
+  SqlFile,
+  UpdatesApi
 } from '@shared/api'
 import type { ConnectionConfig } from '@shared/types'
 import { listConnections, markUsed, removeConnection, saveConnection } from './connections'
@@ -39,6 +40,14 @@ import {
   rememberFile
 } from './library'
 import { getSettings, setSettings } from './settings'
+import {
+  cancelInstall,
+  checkForUpdates,
+  dismissUpdate,
+  downloadUpdate,
+  installUpdate,
+  updateState
+} from './updates'
 import { allowClose, cancelClose, closingToQuit } from './windows'
 
 // The main-process side of an API group in @shared/api: the same methods, each also given the
@@ -398,10 +407,21 @@ const settings: Handlers<SettingsApi> = {
   set: async (_event, changes) => setSettings(changes)
 }
 
+const updates: Handlers<UpdatesApi> = {
+  status: async () => updateState(),
+  check: async () => checkForUpdates(),
+  download: async () => downloadUpdate(),
+  install: async () => installUpdate(),
+  later: async () => dismissUpdate()
+}
+
 const IS_MAC = process.platform === 'darwin'
 
 // The `on...` methods listen in preload; they aren't handlers.
-type AppHandlersApi = Omit<AppApi, 'onCommand' | 'onSettingsChanged' | 'onConnectionChanged'>
+type AppHandlersApi = Omit<
+  AppApi,
+  'onCommand' | 'onSettingsChanged' | 'onConnectionChanged' | 'onUpdateChanged'
+>
 
 const appHandlers: Handlers<AppHandlersApi> = {
   async confirmSave(event, titles, reason) {
@@ -440,7 +460,11 @@ const appHandlers: Handlers<AppHandlersApi> = {
     return choice
   },
   closeWindow: async (event) => allowClose(event.sender),
-  cancelClose: async (event) => cancelClose(event.sender)
+  cancelClose: async (event) => {
+    cancelClose(event.sender)
+    // A quit to install an update stops with it.
+    cancelInstall()
+  }
 }
 
 function handle<T>(group: string, handlers: Handlers<T>): void {
@@ -463,5 +487,6 @@ export function registerIpc(): void {
   handle<FilesApi>('files', files)
   handle<HistoryApi>('history', history)
   handle<SettingsApi>('settings', settings)
+  handle<UpdatesApi>('updates', updates)
   handle<AppHandlersApi>('app', appHandlers)
 }

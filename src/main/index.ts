@@ -3,6 +3,7 @@ import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { registerIpc } from './ipc'
 import { setAppMenu } from './menu'
 import icon from '../../resources/icon.png?asset'
+import { startUpdates } from './updates'
 import { createMainWindow, hasMainWindow, windowBackground } from './windows'
 
 // This method will be called when Electron has finished
@@ -33,6 +34,7 @@ void app.whenReady().then(() => {
   })
 
   createMainWindow()
+  startUpdates()
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the

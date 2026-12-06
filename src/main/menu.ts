@@ -3,6 +3,7 @@
 import { is } from '@electron-toolkit/utils'
 import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import type { AppCommand } from '@shared/api'
+import { checkForUpdatesFromMenu } from './updates'
 import { createMainWindow, openSettingsWindow, sendCommand } from './windows'
 
 const IS_MAC = process.platform === 'darwin'
@@ -28,6 +29,11 @@ export function setAppMenu(): void {
     accelerator: 'CmdOrCtrl+,',
     click: () => openSettingsWindow()
   }
+  // Works whether or not automatic checks are on.
+  const checkForUpdates: MenuItemConstructorOptions = {
+    label: 'Check for Updates…',
+    click: () => void checkForUpdatesFromMenu()
+  }
   const template: MenuItemConstructorOptions[] = [
     ...(IS_MAC
       ? [
@@ -35,6 +41,7 @@ export function setAppMenu(): void {
             label: app.name,
             submenu: [
               { role: 'about' },
+              checkForUpdates,
               separator,
               settings,
               separator,
@@ -101,6 +108,8 @@ export function setAppMenu(): void {
     {
       role: 'help',
       submenu: [
+        // On macOS it is in the app's own menu, under About.
+        ...(IS_MAC ? [] : [checkForUpdates, separator]),
         {
           label: 'Support Susun…',
           // In the system browser.

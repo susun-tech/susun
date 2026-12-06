@@ -122,6 +122,15 @@ Light and dark themes follow the system, and each database type has its own acce
 
 On Windows and Linux, use **Ctrl** in place of **⌘**.
 
+## Updates
+
+Susun asks once, the first time it opens, whether it may check for updates. If you say yes, it asks
+GitHub for the latest release when it opens and every few hours, and tells you when there is a new
+version: in a card on the connect screen, or a small badge while you're working. Nothing downloads
+until you choose **Download**. A downloaded update installs when you quit, or sooner if you choose
+**Restart now**; Susun never restarts by itself, and sends nothing about your connections. **Check
+for Updates…** in the menu works either way, and Settings turns the automatic checks on or off.
+
 ## Status
 
 Susun is in active development, and installers aren't published yet: for now, build it from

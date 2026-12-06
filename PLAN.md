@@ -557,7 +557,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     about six minutes an architecture: each file is signed by itself with a timestamp from Apple. The
     dmg itself is not signed, only the app in it, which is what Gatekeeper checks. The x64 app has
     still not been run (no Intel Mac).
-  - Done but for a tagged run (6 Dec 2026): `.github/workflows/release.yml`. On a `v*` tag (which must
+  - Done (6 Dec 2026): `.github/workflows/release.yml`. On a `v*` tag (which must
     match `package.json`'s version), macOS, Windows and Linux runners each lint, type-check, test and
     build their own installers (the Mac both architectures), and a last job puts them, with
     `SHA256SUMS.txt`, on a draft GitHub Release, which the user publishes by hand. Run by hand
@@ -568,8 +568,10 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     The secrets are set, and a run by hand built all three systems' installers, the Mac's signed,
     notarized and stapled (7 minutes). The workflow imports the certificate into a keychain of its
     own (`CSC_KEYCHAIN`): electron-builder's own import (`CSC_LINK`) fails on the runner, giving
-    the certificate's password where the keychain's is wanted. Still to do: a tag, to see the draft
-    release job work; nobody has run the Windows or Linux installers.
+    the certificate's password where the keychain's is wanted. The tag `v0.1.0` then made a draft
+    release with the seven installers and `SHA256SUMS.txt`, whose sums match the files. Still to
+    do: publish it (the user, after the maintainer placeholder is replaced); nobody has run the
+    Windows or Linux installers.
   - Homebrew (the user's choice, 5 Dec 2026), once the macOS build is signed and notarized: a cask in
     the organization's own tap, `susun-tech/homebrew-tap` (`Casks/susun.rb`), installed with
     `brew install --cask susun-tech/tap/susun`. The release workflow updates its version and checksums

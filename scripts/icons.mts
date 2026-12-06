@@ -3,6 +3,8 @@
 //   shadow on a 1024 px canvas (electron-builder's mac and linux icons)
 // - build/icon.ico: the tile alone, filling the square (Windows)
 // - resources/icon.png: the window icon on Linux and the Dock icon in development
+// and the picture behind the disk image's window, build/background.png and background@2x.png
+// (electron-builder joins the two into one image for both kinds of screen).
 // Run `pnpm icons` after changing the logo (Node runs this TypeScript as it is). Needs rsvg-convert
 // (librsvg) and macOS's iconutil.
 import { execFileSync } from 'node:child_process'
@@ -96,5 +98,31 @@ sizes.forEach((size, i) => {
 })
 writeFileSync('build/icon.ico', Buffer.concat([header, ...images]))
 
+// The disk image's window: the app on the left, Applications on the right (`dmg.contents` in
+// electron-builder.yml puts their icons at DMG_ICONS), an arrow between them, and what to do
+// beneath. It is white because Finder shows white wherever the picture doesn't reach, in light and
+// dark mode alike, which it does when a Finder setting (a tab bar, say) makes the window bigger than
+// the picture: on white, that can't be seen.
+const DMG = { width: 660, height: 400 }
+const DMG_ICONS = { y: 180, app: 180, applications: 480 }
+const middle = (DMG_ICONS.app + DMG_ICONS.applications) / 2
+const dmgBackground = `<svg xmlns="http://www.w3.org/2000/svg" width="${DMG.width}" height="${DMG.height}" viewBox="0 0 ${DMG.width} ${DMG.height}">
+  <rect width="${DMG.width}" height="${DMG.height}" fill="#fff"/>
+  <path d="M${middle - 34} ${DMG_ICONS.y}h62m-18-18 18 18-18 18" fill="none" stroke="#c9c9cf" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="${DMG.width / 2}" y="${DMG.height - 62}" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Helvetica, sans-serif" font-size="13" fill="#63666f">Drag Susun to Applications to install it</text>
+</svg>
+`
+const dmgSvg = join(tmp, 'dmg.svg')
+writeFileSync(dmgSvg, dmgBackground)
+for (const [scale, out] of [
+  [1, 'build/background.png'],
+  [2, 'build/background@2x.png']
+] as const) {
+  const size = ['-w', String(DMG.width * scale), '-h', String(DMG.height * scale)]
+  execFileSync('rsvg-convert', [...size, '-o', out, dmgSvg])
+}
+
 rmSync(tmp, { recursive: true })
-console.log('Wrote build/icon.{svg,png,icns,ico} and resources/icon.png')
+console.log(
+  'Wrote build/icon.{svg,png,icns,ico}, build/background{,@2x}.png and resources/icon.png'
+)

@@ -39,6 +39,17 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   # For the dmg and the zip alike: susun-0.1.0-arm64.dmg, susun-0.1.0-x64.zip.
   artifactName: ${name}-${version}-${arch}.${ext}
+dmg:
+  # The window is the size of its picture, build/background.png (660 by 400, made by `pnpm icons`,
+  # which draws the arrow between these two places).
+  iconSize: 112
+  contents:
+    - x: 180
+      y: 180
+    - x: 480
+      y: 180
+      type: link
+      path: /Applications
 linux:
   target:
     - AppImage

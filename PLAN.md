@@ -634,5 +634,4 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       now replaced the app with 0.1.1 and started it. Not tested: an update from GitHub itself
       (needs two published releases), the x64 Mac build, Windows and Linux.
     - 0.1.0 has not been released, so the first release can already update itself. The draft
-      release on GitHub was built before this step: rebuild it (move the `v0.1.0` tag) before
-      publishing.
+      release on GitHub was rebuilt with this step (7 Dec 2026).

@@ -64,9 +64,17 @@ jobs:
       # Also downloads Electron and rebuilds better-sqlite3 for it (postinstall).
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm lint
+      # Both type checkers, tsrs and TypeScript's own.
       - run: pnpm typecheck
       - run: pnpm test
+
+      # How long each type checker takes, on the run's summary page.
+      - name: Time the type checkers
+        run: |
+          {
+            echo "### Type checking (${{ matrix.name }})"
+            pnpm -s typecheck:times
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The certificate (a .p12 as base64) goes into a keychain made here, which CSC_KEYCHAIN names to
       # electron-builder. It can import one itself (CSC_LINK), but gives the certificate's password

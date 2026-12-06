@@ -558,7 +558,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     dmg itself is not signed, only the app in it, which is what Gatekeeper checks. The x64 app has
     still not been run (no Intel Mac).
   - Done but for a tagged run (6 Dec 2026): `.github/workflows/release.yml`. On a `v*` tag (which must
-    match `package.json`'s version), macOS, Windows and Linux runners each lint, type-check, test and
+    match `package.json`'s version), macOS, Windows and Linux runners each type-check, test and
     build their own installers (the Mac both architectures), and a last job puts them, with
     `SHA256SUMS.txt`, on a draft GitHub Release, which the user publishes by hand. Run by hand
     (`workflow_dispatch`) it builds without a release. The Mac job signs and notarizes when the

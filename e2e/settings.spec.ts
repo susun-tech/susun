@@ -56,3 +56,8 @@ test('Help > Support Susun… opens the support page in the browser', async () =
   })
   expect(url).toBe('https://ko-fi.com/taufiqdev')
 })
+
+// The name macOS's keychain item ("Susun Safe Storage") and the app's data folder take.
+test('the app is named Susun', async () => {
+  expect(await t.app.evaluate(({ app }) => app.getName())).toBe('Susun')
+})

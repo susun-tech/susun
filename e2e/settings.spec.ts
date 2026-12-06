@@ -42,3 +42,17 @@ test('the Settings window turns a setting off and on', async () => {
     askToSaveQueries: true
   })
 })
+
+test('Help > Support Susun… opens the support page in the browser', async () => {
+  const url = await t.app.evaluate(({ Menu, shell }) => {
+    // Stands in for the system browser.
+    let opened = ''
+    shell.openExternal = async (target: string): Promise<void> => {
+      opened = target
+    }
+    const help = Menu.getApplicationMenu()?.items.find((item) => item.role === 'help')
+    help?.submenu?.items.find((item) => item.label === 'Support Susun…')?.click()
+    return opened
+  })
+  expect(url).toBe('https://ko-fi.com/taufiqdev')
+})

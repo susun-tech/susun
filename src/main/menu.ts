@@ -1,11 +1,13 @@
 // The app menu. Most File items are commands for the focused window's page (`AppCommand`), which
 // knows its tabs; Close Window closes the window, which asks the page first (windows.ts).
 import { is } from '@electron-toolkit/utils'
-import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import type { AppCommand } from '@shared/api'
 import { createMainWindow, openSettingsWindow, sendCommand } from './windows'
 
 const IS_MAC = process.platform === 'darwin'
+// Where Help > Support Susun… goes: the only place the app asks, and only when chosen.
+const SUPPORT_URL = 'https://ko-fi.com/taufiqdev'
 
 // An item that sends its command to the focused window's page.
 function command(label: string, name: AppCommand, accelerator: string): MenuItemConstructorOptions {
@@ -94,6 +96,16 @@ export function setAppMenu(): void {
         { role: 'minimize' },
         { role: 'zoom' },
         ...(IS_MAC ? [separator, { role: 'front' } as const] : [])
+      ]
+    },
+    {
+      role: 'help',
+      submenu: [
+        {
+          label: 'Support Susun…',
+          // In the system browser.
+          click: () => void shell.openExternal(SUPPORT_URL)
+        }
       ]
     }
   ]

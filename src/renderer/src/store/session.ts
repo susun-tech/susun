@@ -36,11 +36,11 @@ interface SessionState {
   lost: boolean
   // Goes up each time it reconnects, so that what failed to load from it can load again.
   reconnects: number
-  open(session: Session): void
-  close(returnTo?: ReturnTo): Promise<void>
+  open: (session: Session) => void
+  close: (returnTo?: ReturnTo) => Promise<void>
   // The connection now logs in as `account` (`api.db.switchAccount`).
-  accountSwitched(account: SavedAccount): void
-  connectionChanged(connectionId: string, lost: boolean): void
+  accountSwitched: (account: SavedAccount) => void
+  connectionChanged: (connectionId: string, lost: boolean) => void
 }
 
 export const useSession = create<SessionState>()((set, get) => ({

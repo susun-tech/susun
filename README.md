@@ -135,6 +135,7 @@ You'll need Node 24 and pnpm 11.
 pnpm install       # also downloads Electron and rebuilds the native modules for it
 pnpm dev           # run the app with hot reload
 pnpm test          # unit tests (Vitest)
+pnpm lint          # oxlint
 pnpm typecheck     # TypeScript, main and renderer
 pnpm build         # typecheck, then build into out/
 pnpm build:mac     # package with electron-builder into dist/ (also build:win, build:linux)

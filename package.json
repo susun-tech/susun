@@ -17,6 +17,7 @@
   "scripts": {
     "format": "prettier --write .",
     "icons": "node scripts/icons.mts",
+    "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "electron-vite build && playwright test",
@@ -71,6 +72,7 @@
     "electron-builder": "^26.15.3",
     "electron-vite": "^6.0.0",
     "lucide-react": "^1.66.0",
+    "oxlint": "^1.96.0",
     "prettier": "^3.9.10",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

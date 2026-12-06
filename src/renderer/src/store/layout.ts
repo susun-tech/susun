@@ -26,8 +26,8 @@ const SIDEBAR_VIEWS: SidebarView[] = ['tables', 'saved', 'history']
 interface LayoutState {
   widths: Widths
   sidebarView: SidebarView
-  setWidth(id: SidePanelId, width: number): void
-  setSidebarView(view: SidebarView): void
+  setWidth: (id: SidePanelId, width: number) => void
+  setSidebarView: (view: SidebarView) => void
 }
 
 // The side panels' widths as last dragged, kept in localStorage between launches.

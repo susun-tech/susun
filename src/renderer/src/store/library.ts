@@ -5,8 +5,8 @@ import { create } from 'zustand'
 interface LibraryState {
   files: number
   history: number
-  filesChanged(): void
-  historyChanged(): void
+  filesChanged: () => void
+  historyChanged: () => void
 }
 
 export const useLibrary = create<LibraryState>()((set) => ({

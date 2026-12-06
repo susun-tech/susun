@@ -60,7 +60,8 @@ export function formatCell(value: unknown): string {
   if (value instanceof Date) return value.toISOString()
   // Postgres and MySQL JSON columns arrive parsed.
   if (typeof value === 'object') return JSON.stringify(value)
-  return String(value)
+  // What's left is a string, number, bigint or boolean.
+  return String(value as string | number | bigint | boolean)
 }
 
 // Fits each column to its contents, up to MAX_AUTO_WIDTH. The grid may put the sizing off until its

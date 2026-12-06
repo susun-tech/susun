@@ -64,6 +64,7 @@ jobs:
       # Also downloads Electron and rebuilds better-sqlite3 for it (postinstall).
       - run: pnpm install --frozen-lockfile
 
+      - run: pnpm lint
       # Both type checkers, tsrs and TypeScript's own.
       - run: pnpm typecheck
       - run: pnpm test

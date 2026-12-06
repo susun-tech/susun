@@ -20,7 +20,8 @@ export function rowKey(keyValues: unknown[]): string {
 export function editable(value: unknown): string | null {
   if (value === null || value === undefined) return null
   if (typeof value === 'object' && !(value instanceof Uint8Array)) return JSON.stringify(value)
-  return String(value)
+  // What's left is a string, number, bigint, boolean or the bytes of a blob.
+  return String(value as string | number | bigint | boolean | Uint8Array)
 }
 
 // Saves the tab's changes in one transaction (`DbApi.applyChanges`), then drops them. Resolves to

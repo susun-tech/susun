@@ -148,47 +148,47 @@ interface TabsState {
   // The editor share a new query tab starts with: the last one set.
   editorFraction: number
   // In the given pane, or else the focused one, with the SQL if given.
-  openQuery(paneId?: string, sql?: string): void
+  openQuery: (paneId?: string, sql?: string) => void
   // Opens a query tab on the file in the focused pane, or activates the tab already open on it.
-  openFile(file: SqlFile): void
+  openFile: (file: SqlFile) => void
   // The tab has been saved to the file, with this SQL.
-  setFile(id: string, file: NonNullable<QueryTabState['file']>): void
+  setFile: (id: string, file: NonNullable<QueryTabState['file']>) => void
   // Activates the table's tab if it is open (the focused pane's, or else another pane's), showing
   // `view` if given.
-  openTable(table: TableRef, view?: TableView): void
-  updateTable(id: string, changes: TableTabChanges): void
+  openTable: (table: TableRef, view?: TableView) => void
+  updateTable: (id: string, changes: TableTabChanges) => void
   // Activates a diagram tab on the table if one is open (the focused pane's, or else another
   // pane's), or opens one in the focused pane.
-  openDiagram(table: TableRef): void
-  updateDiagram(id: string, changes: DiagramTabChanges): void
+  openDiagram: (table: TableRef) => void
+  updateDiagram: (id: string, changes: DiagramTabChanges) => void
   // Activates the tab in its pane, and focuses the pane.
-  activate(tabId: string): void
-  focusPane(paneId: string): void
+  activate: (tabId: string) => void
+  focusPane: (paneId: string) => void
   // Closing a pane's last tab removes the pane, unless it is the only one.
-  close(tabId: string): void
+  close: (tabId: string) => void
   // Opens a copy of the tab in a new pane on `side` of the tab's pane: a table tab on the same
   // table, or a new query tab with the same SQL (and, once it runs, its own session).
-  split(tabId: string, side: Side): void
+  split: (tabId: string, side: Side) => void
   // Moves the tab into a new pane on `side` of its pane, unless it is the pane's only tab.
-  moveToNewPane(tabId: string, side: Side): void
+  moveToNewPane: (tabId: string, side: Side) => void
   // Moves the tab into the pane at `index` among its tabs (in its own pane, a reorder), activating
   // it there and focusing the pane. A pane it leaves empty is removed.
-  moveTab(tabId: string, paneId: string, index: number): void
+  moveTab: (tabId: string, paneId: string, index: number) => void
   // Moves the tab into a new pane on `side` of the pane, focusing it; not a pane's only tab to a side
   // of its own pane. A pane it leaves empty is removed.
-  moveTabToSide(tabId: string, paneId: string, side: Side): void
-  resize(splitId: string, sizes: number[]): void
+  moveTabToSide: (tabId: string, paneId: string, side: Side) => void
+  resize: (splitId: string, sizes: number[]) => void
   // Maximizes the pane and focuses it, or restores the layout if it is maximized. Does nothing while
   // there is only one pane.
-  toggleMaximize(paneId: string): void
-  setSql(id: string, sql: string): void
-  setEditorFraction(id: string, fraction: number): void
+  toggleMaximize: (paneId: string) => void
+  setSql: (id: string, sql: string) => void
+  setEditorFraction: (id: string, fraction: number) => void
   // These do nothing if the tab has been closed.
-  setRun(id: string, run: QueryRun): void
-  setRunView(id: string, view: NonNullable<QueryRun['view']>): void
-  setSession(id: string, sessionId: string): void
-  selectRow(id: string, row: SelectedRow | undefined): void
-  reset(): void
+  setRun: (id: string, run: QueryRun) => void
+  setRunView: (id: string, view: NonNullable<QueryRun['view']>) => void
+  setSession: (id: string, sessionId: string) => void
+  selectRow: (id: string, row: SelectedRow | undefined) => void
+  reset: () => void
 }
 
 function clampEditorFraction(fraction: number): number {

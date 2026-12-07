@@ -1,6 +1,8 @@
 import type {
   ColumnInfo,
   ConnectionConfig,
+  FeedbackDetails,
+  FeedbackInput,
   ForeignKeyInfo,
   HistoryEntry,
   NewHistoryEntry,
@@ -26,6 +28,7 @@ export interface Api {
   history: HistoryApi
   settings: SettingsApi
   updates: UpdatesApi
+  feedback: FeedbackApi
   app: AppApi
 }
 
@@ -158,6 +161,14 @@ export interface UpdatesApi {
   install(): Promise<void>
   // Hides the offer or the badge until the next launch. A downloaded update still installs at quit.
   later(): Promise<void>
+}
+
+// Help > Send Feedback…, which posts to the website (src/main/feedback.ts).
+export interface FeedbackApi {
+  // What is sent with a message.
+  details(): Promise<FeedbackDetails>
+  // Sends it. Rejects, saying why, if it is invalid, the site can't be reached or it was refused.
+  send(input: FeedbackInput): Promise<void>
 }
 
 // Why query tabs with unsaved SQL are about to close.

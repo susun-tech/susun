@@ -131,6 +131,13 @@ until you choose **Download**. A downloaded update installs when you quit, or so
 **Restart now**; Susun never restarts by itself, and sends nothing about your connections. **Check
 for Updates…** in the menu works either way, and Settings turns the automatic checks on or off.
 
+## Feedback
+
+**Help > Send Feedback…** sends a message to the people who make Susun. With it go Susun's version
+and your system (macOS, Windows or Linux, and its processor type), and an email address if you give
+one for a reply. Nothing is sent until you press **Send**, and nothing about your connections or
+queries is ever sent.
+
 ## Status
 
 Susun is in active development, and installers aren't published yet: for now, build it from

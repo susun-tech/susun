@@ -1,5 +1,6 @@
-// The app's windows: main windows (the connect screen, then a connection's workspace) and the
-// Settings window. Both load the renderer; the Settings window's URL ends in #settings.
+// The app's windows: main windows (the connect screen, then a connection's workspace), the
+// Settings window and the Send Feedback window. All load the renderer; the Settings window's URL
+// ends in #settings and the Send Feedback window's in #feedback.
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import {
@@ -165,4 +166,30 @@ export function openSettingsWindow(): void {
     settingsWindow = null
   })
   load(window, 'settings')
+}
+
+let feedbackWindow: BrowserWindow | null = null
+
+// Opens the Send Feedback window, or brings it to the front if it is open.
+export function openFeedbackWindow(): void {
+  if (feedbackWindow) {
+    feedbackWindow.focus()
+    return
+  }
+  const window = new BrowserWindow({
+    width: 480,
+    height: 420,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    title: 'Send Feedback',
+    ...common()
+  })
+  feedbackWindow = window
+  window.on('ready-to-show', () => window.show())
+  window.on('closed', () => {
+    feedbackWindow = null
+  })
+  load(window, 'feedback')
 }

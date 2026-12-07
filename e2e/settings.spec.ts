@@ -61,3 +61,56 @@ test('Help > Support Susun… opens the support page in the browser', async () =
 test('the app is named Susun', async () => {
   expect(await t.app.evaluate(({ app }) => app.getName())).toBe('Susun')
 })
+
+test('Help > Send Feedback… sends what was typed, and says what goes with it', async () => {
+  const { app } = t
+  // Stands in for susun.tech: keeps what was posted.
+  await app.evaluate(({ net }) => {
+    const posts: unknown[] = []
+    ;(globalThis as unknown as { feedbackPosts: unknown[] }).feedbackPosts = posts
+    net.fetch = async (url, init): Promise<Response> => {
+      posts.push({ url, body: JSON.parse(init?.body as string) })
+      return new Response('{"ok":true}', { status: 200 })
+    }
+  })
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ Menu }) => {
+    const help = Menu.getApplicationMenu()?.items.find((item) => item.role === 'help')
+    help?.submenu?.items.find((item) => item.label === 'Send Feedback…')?.click()
+  })
+  const feedback = await opened
+  const version = await app.evaluate(({ app }) => app.getVersion())
+  await expect(
+    feedback.getByText(`Susun’s version (${version}) and your system (${process.platform}-`)
+  ).toBeVisible()
+
+  const send = feedback.getByRole('button', { name: 'Send' })
+  await expect(send).toBeDisabled()
+  // Too short: refused before anything is posted.
+  await feedback.getByLabel('What’s on your mind?').fill('Hi')
+  await send.click()
+  await expect(feedback.getByRole('alert')).toHaveText('Write a little more first.')
+
+  await feedback.getByLabel('What’s on your mind?').fill('The diagram view is lovely.')
+  await send.click()
+  await expect(feedback.getByRole('status')).toContainText('Your feedback was sent.')
+  const posts = await app.evaluate(
+    () => (globalThis as unknown as { feedbackPosts: unknown[] }).feedbackPosts
+  )
+  expect(posts).toEqual([
+    {
+      url: 'https://susun.tech/api/feedback',
+      body: {
+        product: 'susun',
+        client: 'desktop',
+        version,
+        platform: `${process.platform}-${process.arch}`,
+        message: 'The diagram view is lovely.'
+      }
+    }
+  ])
+
+  const closed = feedback.waitForEvent('close')
+  await feedback.getByRole('button', { name: 'Close' }).click()
+  await closed
+})

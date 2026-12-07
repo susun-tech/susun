@@ -74,6 +74,10 @@ const api: Api = {
     install: () => invoke('updates:install'),
     later: () => invoke('updates:later')
   },
+  feedback: {
+    details: () => invoke('feedback:details'),
+    send: (input) => invoke('feedback:send', input)
+  },
   app: {
     confirmSave: (titles, reason) => invoke('app:confirmSave', titles, reason),
     closeWindow: () => invoke('app:closeWindow'),

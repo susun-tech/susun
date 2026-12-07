@@ -2,9 +2,11 @@ import { randomUUID } from 'crypto'
 import { readFile, stat, writeFile } from 'fs/promises'
 import { basename } from 'path'
 import {
+  app,
   BrowserWindow,
   dialog,
   ipcMain,
+  net,
   type IpcMainInvokeEvent,
   type MessageBoxOptions,
   type OpenDialogOptions,
@@ -17,6 +19,7 @@ import type {
   ConnectionsApi,
   DbApi,
   DialogApi,
+  FeedbackApi,
   FilesApi,
   HistoryApi,
   IpcResult,
@@ -25,10 +28,11 @@ import type {
   SqlFile,
   UpdatesApi
 } from '@shared/api'
-import type { ConnectionConfig } from '@shared/types'
+import type { ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { listConnections, markUsed, removeConnection, saveConnection } from './connections'
 import { ReconnectingClient, createClient } from './db'
 import { errorMessage } from './db/errors'
+import { sendFeedback } from './feedback'
 import {
   addHistory,
   clearHistory,
@@ -415,6 +419,17 @@ const updates: Handlers<UpdatesApi> = {
   later: async () => dismissUpdate()
 }
 
+function feedbackDetails(): FeedbackDetails {
+  return { version: app.getVersion(), platform: `${process.platform}-${process.arch}` }
+}
+
+const feedback: Handlers<FeedbackApi> = {
+  details: async () => feedbackDetails(),
+  // Chromium's network stack, so the system's proxy settings apply.
+  send: (_event, input) =>
+    sendFeedback((url, init) => net.fetch(url, init), input, feedbackDetails())
+}
+
 const IS_MAC = process.platform === 'darwin'
 
 // The `on...` methods listen in preload; they aren't handlers.
@@ -488,5 +503,6 @@ export function registerIpc(): void {
   handle<HistoryApi>('history', history)
   handle<SettingsApi>('settings', settings)
   handle<UpdatesApi>('updates', updates)
+  handle<FeedbackApi>('feedback', feedback)
   handle<AppHandlersApi>('app', appHandlers)
 }

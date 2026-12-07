@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { AllCommunityModule, ModuleRegistry } from 'ag-grid-community'
 import App from './App'
 import { listenForCommands } from './commands'
+import { FeedbackWindow } from './features/feedback/FeedbackWindow'
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { FRAMELESS } from './platform'
 import { followUpdates } from './store/updates'
@@ -12,11 +13,14 @@ import { followUpdates } from './store/updates'
 ModuleRegistry.registerModules([AllCommunityModule])
 if (FRAMELESS) document.documentElement.dataset.frameless = ''
 
-// The Settings window loads this page too, with #settings.
-const settingsWindow = location.hash === '#settings'
-if (!settingsWindow) listenForCommands()
+// The Settings and Send Feedback windows load this page too, with #settings and #feedback.
+const page =
+  location.hash === '#settings' ? (
+    <SettingsWindow />
+  ) : location.hash === '#feedback' ? (
+    <FeedbackWindow />
+  ) : null
+if (!page) listenForCommands()
 followUpdates()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>{settingsWindow ? <SettingsWindow /> : <App />}</StrictMode>
-)
+createRoot(document.getElementById('root')!).render(<StrictMode>{page ?? <App />}</StrictMode>)

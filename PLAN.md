@@ -635,3 +635,16 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       (needs two published releases), the x64 Mac build, Windows and Linux.
     - 0.1.0 has not been released, so the first release can already update itself. The draft
       release on GitHub was rebuilt with this step (7 Dec 2026).
+- [x] **15. Feedback** — the user's choice (7 Dec 2026): a form in the app that posts to the
+  website, so feedback is private and needs no GitHub account, and says which client and product
+  it is from.
+  - App: Help > Send Feedback… opens a small window with a message, an optional email for a reply
+    and a line saying what is sent with it. Send posts `product` (`susun`), `client` (`desktop`),
+    `version`, `platform`, `message` and `email` to `https://susun.tech/api/feedback`
+    (`src/main/feedback.ts`). Nothing is sent before Send.
+  - Endpoint: in the website's repo. It validates strictly, limits posts per address and per day,
+    can be switched off, stores entries and sends a daily digest. The website's form uses it too,
+    with `client: web` and Turnstile.
+  - Not done: the app's side is tested against a stand-in for the site (unit tests and the e2e
+    test), not against the real endpoint, which was still being built. Try a real send once it is
+    deployed. The 0.1.0 draft on GitHub was built before this step.

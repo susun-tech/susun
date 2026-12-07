@@ -186,3 +186,18 @@ export interface QueryFileEntry {
   // It's no longer there (moved, renamed or deleted).
   missing: boolean
 }
+
+// What Help > Send Feedback… sends besides the product and client (src/main/feedback.ts).
+export interface FeedbackInput {
+  message: string
+  // Empty when the user gave none.
+  email: string
+}
+
+// What goes with a message, shown to the user before they send it.
+export interface FeedbackDetails {
+  // The app's version.
+  version: string
+  // The system and its architecture, like "darwin-arm64".
+  platform: string
+}

@@ -4,7 +4,7 @@ import { is } from '@electron-toolkit/utils'
 import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import type { AppCommand } from '@shared/api'
 import { checkForUpdatesFromMenu } from './updates'
-import { createMainWindow, openSettingsWindow, sendCommand } from './windows'
+import { createMainWindow, openFeedbackWindow, openSettingsWindow, sendCommand } from './windows'
 
 const IS_MAC = process.platform === 'darwin'
 // Where Help > Support Susun… goes: the only place the app asks, and only when chosen.
@@ -110,6 +110,8 @@ export function setAppMenu(): void {
       submenu: [
         // On macOS it is in the app's own menu, under About.
         ...(IS_MAC ? [] : [checkForUpdates, separator]),
+        // Sends nothing until the user presses Send in its window.
+        { label: 'Send Feedback…', click: () => openFeedbackWindow() },
         {
           label: 'Support Susun…',
           // In the system browser.

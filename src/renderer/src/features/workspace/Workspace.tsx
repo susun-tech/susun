@@ -3,6 +3,7 @@ import { ChatIcon, PanelRightIcon } from '@renderer/components/icons'
 import { MainArea } from '@renderer/components/SidePanel'
 import { IconButton } from '@renderer/components/ui'
 import { ChatPanel } from '@renderer/features/chat/ChatPanel'
+import { ExportStatus } from '@renderer/features/export/ExportStatus'
 import { RowPanel } from '@renderer/features/json-viewer/RowPanel'
 import { FRAMELESS } from '@renderer/platform'
 import { Sidebar } from '@renderer/features/sidebar/Sidebar'
@@ -37,6 +38,7 @@ export function Workspace({ session }: { session: Session }): React.JSX.Element 
           </h1>
         )}
         <div className="relative ml-auto flex shrink-0 items-center gap-2 app-no-drag">
+          <ExportStatus />
           <UpdateBadge offer />
           <IconButton
             label="AI chat"

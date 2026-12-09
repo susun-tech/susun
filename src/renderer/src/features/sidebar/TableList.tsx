@@ -18,9 +18,14 @@ import {
   MenuContent,
   MenuContextTrigger,
   MenuItem,
-  MenuSeparator
+  MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger
 } from '@renderer/components/ui-sdk/menu'
 import { Button, IconButton, TextInput } from '@renderer/components/ui'
+import { ExportItems } from '@renderer/features/export/ExportMenu'
+import { exportTable } from '@renderer/features/export/exports'
 import { useSession } from '@renderer/store/session'
 import { focusedTab, sameTable, useTabs } from '@renderer/store/tabs'
 import {
@@ -348,6 +353,12 @@ function TableMenu({
       <MenuSeparator />
       <MenuItem onSelect={() => copyName(table)}>Copy name</MenuItem>
       <MenuItem onSelect={() => selectTop(type, table)}>SQL: Select top {SELECT_TOP_ROWS}</MenuItem>
+      <MenuSub>
+        <MenuSubTrigger>Export</MenuSubTrigger>
+        <MenuSubContent aria-label="Export as">
+          <ExportItems onExport={(format) => exportTable(connectionId, format, { table })} />
+        </MenuSubContent>
+      </MenuSub>
       <MenuSeparator />
       {!view && (
         <MenuItem destructive onSelect={() => void truncate(connectionId, type, table)}>

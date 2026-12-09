@@ -4,6 +4,7 @@ import {
   dropSql,
   qualifiedName,
   quoteIdent,
+  selectAllSql,
   selectPageSql,
   selectTopSql,
   truncateSql,
@@ -137,5 +138,30 @@ describe('table tab statements', () => {
         [{ column: 'id', value: 2 }]
       ).sql
     ).toBe('update `o` set `a` = ? where `id` = ?')
+  })
+})
+
+describe('selectAllSql', () => {
+  it('reads every row, with no limit', () => {
+    expect(selectAllSql('postgres', { schema: 'public', name: 'orders' })).toEqual({
+      sql: 'select * from "public"."orders"',
+      params: []
+    })
+  })
+
+  it('keeps the filter and the order', () => {
+    expect(
+      selectAllSql(
+        'mysql',
+        { name: 'orders' },
+        {
+          filter: { column: 'status', operator: '=', value: 'paid' },
+          order: [{ column: 'id', direction: 'desc' }]
+        }
+      )
+    ).toEqual({
+      sql: 'select * from `orders` where `status` = ? order by `id` desc',
+      params: ['paid']
+    })
   })
 })

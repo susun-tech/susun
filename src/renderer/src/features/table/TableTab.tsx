@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ColumnInfo } from '@shared/types'
 import { Segmented } from '@renderer/components/ui'
+import { ExportMenu } from '@renderer/features/export/ExportMenu'
+import { exportTable } from '@renderer/features/export/exports'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type TableTabState, type TableView } from '@renderer/store/tabs'
 import { TableData } from './TableData'
@@ -52,7 +54,19 @@ export function TableTab({
             {columns.length} {columns.length === 1 ? 'column' : 'columns'}
           </span>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <ExportMenu
+            tooltip={
+              tab.filter ? 'Export the rows that pass the filter' : 'Export every row of the table'
+            }
+            onExport={(format) =>
+              exportTable(connectionId, format, {
+                table: tab.table,
+                filter: tab.filter,
+                order: tab.order && [tab.order]
+              })
+            }
+          />
           <Segmented
             legend="Show"
             hideLegend

@@ -4,11 +4,14 @@ import CodeMirror, { Prec, keymap, type ReactCodeMirrorRef } from '@uiw/react-co
 import type { DbType } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { IS_MAC } from '@renderer/platform'
+import { ExportMenu } from '@renderer/features/export/ExportMenu'
+import { exportRows } from '@renderer/features/export/exports'
 import { useTabs, type QueryTabState } from '@renderer/store/tabs'
 import { editorLook, sqlLanguage, statementsToRun } from './editor'
 import { forgetEditor, rememberEditor } from './editors'
 import { Results, RunStatus } from './Results'
 import { cancelRun, runQuery } from './run'
+import { shownResult } from './shown'
 
 const RUN_SHORTCUT = IS_MAC ? '⌘↵' : 'Ctrl+Enter'
 
@@ -56,6 +59,8 @@ export function QueryTab({
     ],
     [dbType, connectionId, tab.id]
   )
+
+  const result = shownResult(tab.run)
 
   const run = (): void => {
     const view = editor.current?.view
@@ -116,6 +121,16 @@ export function QueryTab({
             >
               AI · read-only
             </span>
+          )}
+          {result && (
+            <ExportMenu
+              tooltip={
+                result.truncated
+                  ? `Export the ${result.rows.length.toLocaleString()} rows Susun kept of this result`
+                  : 'Export this result’s rows'
+              }
+              onExport={(format) => exportRows(format, tab.title, result.columns, result.rows)}
+            />
           )}
           {tab.run?.state === 'running' ? (
             <Button

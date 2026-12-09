@@ -25,7 +25,8 @@ import type {
   TableRef,
   UpdateState
 } from './types'
-import type { Parameterized } from './sql'
+import type { ExportFormat, ExportProgress, ExportResult } from './export'
+import type { Filter, Order, Parameterized } from './sql'
 
 // What preload exposes as `window.api`. Each method is an `ipcMain.handle` channel named
 // `<group>:<method>`, so `api.db.query` is `db:query`. The exceptions are the `on...` methods of
@@ -35,6 +36,7 @@ export interface Api {
   connections: ConnectionsApi
   dialog: DialogApi
   files: FilesApi
+  export: ExportApi
   history: HistoryApi
   settings: SettingsApi
   updates: UpdatesApi
@@ -155,6 +157,39 @@ export interface FilesApi {
   forget(connectionId: string, path: string): Promise<void>
 }
 
+// Which of a table's rows to export: all of them, or those passing a filter, in an order.
+export interface TableExport {
+  table: TableRef
+  filter?: Filter
+  order?: Order[]
+}
+
+// Rows to a file, as CSV, JSON or SQL INSERTs (src/shared/export.ts). The user picks the file in
+// a Save dialog each time; each resolves to null if they cancel there.
+export interface ExportApi {
+  // Writes rows the page already has (a query's result). `name` is the file name suggested.
+  rows(
+    format: ExportFormat,
+    name: string,
+    columns: string[],
+    rows: unknown[][]
+  ): Promise<ExportResult | null>
+  // Reads the table's rows on a connection of its own, as the account connected as, and writes
+  // them as they arrive, so the table can be any size. How far it is arrives as
+  // `AppApi.onExportProgress` with this `id`, and `cancel(id)` stops it, which resolves this to
+  // null and leaves no file. An in-memory SQLite database can only be read through its one
+  // connection, so of one at most ROW_LIMIT rows are written (`truncated` says if there were more).
+  table(
+    id: string,
+    connectionId: string,
+    format: ExportFormat,
+    what: TableExport
+  ): Promise<ExportResult | null>
+  cancel(id: string): Promise<void>
+  // Shows a file this window exported in the system's file manager.
+  reveal(path: string): Promise<void>
+}
+
 // Each connection's runs, kept between launches (the last 1,000).
 export interface HistoryApi {
   // Newest first.
@@ -252,6 +287,7 @@ export interface AppEvents {
   'app:agentCall': AgentCall
   'app:chatDelta': ChatDelta
   'app:chatKeysChanged': ChatKeys
+  'app:exportProgress': ExportProgress
 }
 
 export interface AppApi {
@@ -272,6 +308,7 @@ export interface AppApi {
   onAgentCall(listener: (call: AgentCall) => void): () => void
   onChatDelta(listener: (delta: ChatDelta) => void): () => void
   onChatKeysChanged(listener: (keys: ChatKeys) => void): () => void
+  onExportProgress(listener: (progress: ExportProgress) => void): () => void
   // Opens the Settings window, as the app menu's Settings… does.
   openSettings(): Promise<void>
 }

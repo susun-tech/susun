@@ -150,11 +150,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The read-only session AI apps' queries run in, tried against real servers: every statement in
-  # src/main/db/readonly.attacks.ts must be refused and change nothing. (SQLite is tried in the
-  # end-to-end test.) The passwords are these throwaway containers' only.
+  # What only a real server can show. The read-only session AI apps' queries run in: every
+  # statement in src/main/db/readonly.attacks.ts must be refused and change nothing. And the row
+  # stream an export reads a table through. (SQLite is tried in the end-to-end tests.) The
+  # passwords are these throwaway containers' only.
   databases:
-    name: Read-only on real databases
+    name: Real databases
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -203,12 +204,15 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Try to write through a read-only session
+      - name: Try to write through a read-only session, and stream a table
         env:
           SUSUN_TEST_POSTGRES: postgres://postgres:susun@127.0.0.1:5432/postgres
           SUSUN_TEST_MYSQL: mysql://root:susun@127.0.0.1:3306/susun
           SUSUN_TEST_MARIADB: mysql://root:susun@127.0.0.1:3307/susun
-        run: pnpm exec vitest run src/main/db/readonly.conformance.test.ts
+        run: >-
+          pnpm exec vitest run
+          src/main/db/readonly.conformance.test.ts
+          src/main/db/stream.conformance.test.ts
 
   release:
     name: Draft the release

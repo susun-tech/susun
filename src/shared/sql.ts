@@ -115,18 +115,31 @@ function whereClause(
   return filter ? ` where ${condition(type, filter, next, params)}` : ''
 }
 
+function orderClause(type: DbType, order: Order[]): string {
+  return order.length
+    ? ` order by ${order.map((o) => `${quoteIdent(type, o.column)} ${o.direction}`).join(', ')}`
+    : ''
+}
+
 // One page of a table's rows, filtered and in order.
 export function selectPageSql(
   type: DbType,
   table: TableRef,
   page: { filter?: Filter; order: Order[]; limit: number; offset: number }
 ): Parameterized {
+  const all = selectAllSql(type, table, page)
+  return { sql: `${all.sql} limit ${page.limit} offset ${page.offset}`, params: all.params }
+}
+
+// Every row of a table that passes the filter, in order: what an export reads.
+export function selectAllSql(
+  type: DbType,
+  table: TableRef,
+  rows: { filter?: Filter; order?: Order[] } = {}
+): Parameterized {
   const params: unknown[] = []
-  const where = whereClause(type, page.filter, placeholders(type), params)
-  const order = page.order.length
-    ? ` order by ${page.order.map((o) => `${quoteIdent(type, o.column)} ${o.direction}`).join(', ')}`
-    : ''
-  const sql = `select * from ${qualifiedName(type, table)}${where}${order} limit ${page.limit} offset ${page.offset}`
+  const where = whereClause(type, rows.filter, placeholders(type), params)
+  const sql = `select * from ${qualifiedName(type, table)}${where}${orderClause(type, rows.order ?? [])}`
   return { sql, params }
 }
 

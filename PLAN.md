@@ -11,7 +11,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 ## Later (noted, to look at after step 11)
 
 - The rest of a table's right-click menu: Rename, Duplicate, Hide, SQL: Create (Postgres has no built-in
-  DDL dump, so Susun would rebuild it), Export to file, Import from file.
+  DDL dump, so Susun would rebuild it), Import from file. (Export is done: step 17.)
 - A query still running on a tab whose SQL is saved closes with no prompt (the save prompt only asks about
   unsaved SQL; Disconnect's old confirmation asked about running queries too).
 - Unsaved SQL is lost on quit when the user chooses Don't Save (keeping query tabs between launches would
@@ -714,3 +714,39 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   - Later: more tools (filter and sort a table tab, export), a tool to connect to a saved
     connection (with the user's approval), a stdio bridge, and the UI SDK's own agent tools
     (`createAgent`), which drive any of its components by name.
+- [ ] **17. What HeidiSQL has that Susun doesn't** — the user's direction (10 Dec 2026): Susun should be
+  able to stand in for HeidiSQL, including in a locked-down virtual desktop.
+  The list is from memory of HeidiSQL, not checked against its current release; check each part against
+  it before building. Don't read or copy its code (it is GPL). One part per commit, each with tests.
+  - [x] Export (10 Dec 2026): rows to CSV, JSON or SQL inserts, from a table's menu (every row), a
+    table tab (the rows passing its filter, in its order) and a query's result (the rows kept).
+    - A table is read through a row stream on a connection of its own and written a batch at a time
+      to a `.part` file renamed when complete, so its size doesn't matter, tabs keep working, and a
+      failure or Cancel leaves no half-written file. The top band's pill shows progress and Cancel.
+    - Tried for real: the stream on PostgreSQL 18 and MariaDB 13 (25,000 rows, parameters, an empty
+      result, a batch that fails, a refused statement, cancel); the whole thing in the built app on
+      SQLite and on PostgreSQL 18 (30,000 rows, and Cancel part way, after which the server had no
+      statement left running). Not tried: MySQL itself (the release workflow's job will be the
+      first), a MariaDB export through the app's UI, Windows or Linux, a table of millions of rows
+      (memory was not measured), a disk that fills.
+    - Not done: options (delimiter, line ending, a byte order mark for Excel, no header, NULL's
+      spelling), Excel, HTML, XML and Markdown, a table's CREATE statement in SQL (needs the DDL
+      work below), several tables or a whole database in one file, copying rows to the clipboard,
+      exporting a query's whole result beyond the 10,000 rows kept (it would mean running it
+      again), an in-memory SQLite database beyond 10,000 rows.
+    - CSV cells that start with `=`, `+`, `-` or `@` are written as they are: Excel may read them as
+      formulas. An option to guard them is worth adding with the others.
+  - [ ] Import a CSV file into a table (column mapping, a preview, one transaction, batches).
+  - [ ] SSH tunnels (and client certificates for TLS): how a bank's databases are usually reached.
+  - [ ] Structure editing: create and alter tables, columns, indexes and foreign keys in the
+    Structure view, shown as the SQL it will run before it runs. Needs each database's DDL written
+    out (and gives export its CREATE TABLE).
+  - [ ] Views, procedures, functions, triggers and events: listed in the sidebar, their SQL opened,
+    edited and saved.
+  - [ ] Server tools: the process list with Kill, server variables and status, table maintenance
+    (analyze, optimize, check, repair) and a user and privilege manager.
+  - [ ] More databases: SQL Server first (the `mssql` or `tedious` driver, MIT), then Firebird.
+    Each needs its client, its SQL in `sql.ts` and `split.ts`, its read-only transaction and attacks.
+  - Besides HeidiSQL's features, running in a virtual desktop (Citrix) needs: a Windows build that
+    has been run at all, signed and installable per machine; a setting to turn hardware acceleration
+    off; the MCP server's port not fixed per machine.

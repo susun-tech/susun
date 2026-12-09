@@ -3,12 +3,11 @@ import { ROW_LIMIT, type QueryResult } from '@shared/types'
 import { ResultGrid } from '@renderer/components/ResultGrid'
 import { moveFocus } from '@renderer/components/roving'
 import { useRevealSelected } from '@renderer/components/useRevealSelected'
-import type { QueryRun, StatementRun } from '@renderer/store/tabs'
+import type { QueryRun } from '@renderer/store/tabs'
+import { currentView, statementsWithRows, type View } from './shown'
 
 // The statements list shows at most this many, the latest, so a long script stays quick to draw.
 const LISTED_STATEMENTS = 500
-
-type View = NonNullable<QueryRun['view']>
 
 function count(n: number, noun: string): string {
   return `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`
@@ -44,10 +43,6 @@ function truncatedHint(result: QueryResult): string | undefined {
     )
   }
   return `The statement ran to the end, but returned more rows than the ${limit} Susun keeps.`
-}
-
-function returnsRows(s: StatementRun): boolean {
-  return 'result' in s && s.result.columns.length > 0
 }
 
 function firstLine(sql: string): string {
@@ -201,12 +196,8 @@ function ScriptResults({
   onView: (view: View) => void
   onShowStatement: (from: number, to: number) => void
 }): React.JSX.Element {
-  const withRows = run.statements.flatMap((s, i) => (returnsRows(s) ? [i] : []))
-  // Until one is chosen: the last statement's rows once the script has finished (a script often
-  // ends with the query it was written for), or else the list.
-  const view: View =
-    run.view ??
-    (run.state === 'done' && withRows.length > 0 ? withRows[withRows.length - 1] : 'statements')
+  const withRows = statementsWithRows(run)
+  const view = currentView(run)
   const shown = typeof view === 'number' ? run.statements[view] : undefined
   const tabs = useRef<HTMLDivElement>(null)
   useRevealSelected(tabs, view)

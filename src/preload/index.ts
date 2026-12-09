@@ -59,6 +59,13 @@ const api: Api = {
     list: (connectionId) => invoke('files:list', connectionId),
     forget: (connectionId, path) => invoke('files:forget', connectionId, path)
   },
+  export: {
+    rows: (format, name, columns, rows) => invoke('export:rows', format, name, columns, rows),
+    table: (id, connectionId, format, what) =>
+      invoke('export:table', id, connectionId, format, what),
+    cancel: (id) => invoke('export:cancel', id),
+    reveal: (path) => invoke('export:reveal', path)
+  },
   history: {
     list: (connectionId) => invoke('history:list', connectionId),
     add: (connectionId, entry) => invoke('history:add', connectionId, entry),
@@ -103,6 +110,7 @@ const api: Api = {
     onAgentCall: (listener) => listen('app:agentCall', listener),
     onChatDelta: (listener) => listen('app:chatDelta', listener),
     onChatKeysChanged: (listener) => listen('app:chatKeysChanged', listener),
+    onExportProgress: (listener) => listen('app:exportProgress', listener),
     openSettings: () => invoke('app:openSettings')
   }
 }

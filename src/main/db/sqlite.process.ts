@@ -22,6 +22,8 @@ const LIST_TABLES = `
 let db: Database.Database | undefined
 // The file was opened read-only: a statement that could write isn't run.
 let readOnly = false
+// The statement `openCursor` is reading.
+let cursor: IterableIterator<unknown[]> | undefined
 
 function database(): Database.Database {
   if (!db) throw new Error('Not connected')
@@ -148,6 +150,41 @@ const methods = {
       stopped: truncated && stopsAtLimit(sql),
       durationMs
     }
+  },
+
+  // A statement read a batch at a time (`SqliteClient.stream`): one at a time per connection, and
+  // until it is closed or read to its end SQLite refuses to run anything else on the connection.
+  openCursor(sql: string, params: unknown[] = []): string[] {
+    methods.closeCursor()
+    const stmt = database().prepare(sql)
+    if (readOnly && !stmt.readonly) throw new Error('This session is read-only.')
+    if (!stmt.reader) throw new Error('The statement returns no rows.')
+    const columns = stmt.columns().map((c) => c.name)
+    cursor = stmt
+      .raw(true)
+      .safeIntegers(true)
+      .iterate(...params) as IterableIterator<unknown[]>
+    return columns
+  },
+
+  // The next rows, at most `max`; fewer means the statement has ended.
+  readCursor(max: number): unknown[][] {
+    if (!cursor) throw new Error('No statement is being read.')
+    const rows: unknown[][] = []
+    while (rows.length < max) {
+      const next = cursor.next()
+      if (next.done) {
+        cursor = undefined
+        break
+      }
+      rows.push(next.value.map(toSafeValue))
+    }
+    return rows
+  },
+
+  closeCursor(): void {
+    cursor?.return?.()
+    cursor = undefined
   }
 }
 

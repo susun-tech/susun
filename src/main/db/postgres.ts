@@ -16,7 +16,7 @@ import {
   type TableInfo,
   type TableRef
 } from '@shared/types'
-import type { DbClient } from './client'
+import { STREAM_BATCH, type DbClient, type RowStream } from './client'
 import { stopsAtLimit } from './limit'
 import { CONNECT_TIMEOUT_MS, KEEPALIVE_DELAY_MS, NOT_POSTGRES, connectError } from './errors'
 import { tlsOptions } from './tls'
@@ -178,7 +178,7 @@ async function connected(config: ServerConnectionConfig): Promise<Client> {
   return client
 }
 
-export class PostgresClient implements DbClient {
+export class PostgresClient implements DbClient, RowStream {
   private config: ServerConnectionConfig
   private client?: Client
   // The server process serving this connection, which a cancel targets.
@@ -318,6 +318,39 @@ export class PostgresClient implements DbClient {
       throw err
     } finally {
       this.running--
+    }
+  }
+
+  // A cursor again, read a batch at a time to its end. Stopped early (by `onBatch` throwing, or a
+  // cancel), it closes the cursor, which ends the statement.
+  async stream(
+    sql: string,
+    params: unknown[],
+    onBatch: (columns: string[], rows: unknown[][]) => Promise<void>
+  ): Promise<number> {
+    const client = this.connection()
+    const cursor = client.query(
+      new Cursor<unknown[]>(sql, params, { rowMode: 'array', types: TYPES })
+    )
+    this.running++
+    let columns: string[] | undefined
+    let total = 0
+    try {
+      for (;;) {
+        const { rows, result } = await read(cursor, STREAM_BATCH)
+        columns ??= result.fields.map((f) => f.name)
+        if (total === 0 || rows.length > 0) await onBatch(columns, rows)
+        total += rows.length
+        if (rows.length < STREAM_BATCH) return total
+      }
+    } catch (err) {
+      const { severity } = err as { severity?: string }
+      if (severity === 'FATAL' || severity === 'PANIC') this.lost(client, (err as Error).message)
+      throw err
+    } finally {
+      this.running--
+      // Fails on a connection that has gone, which the error above already says.
+      await cursor.close().catch(() => undefined)
     }
   }
 

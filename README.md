@@ -55,7 +55,20 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   **Save**, which applies every change in one transaction, or **Discard**.
 - The **Structure** view lists the columns with their types, nullability and defaults.
 - Right-click a table to view its data or structure, open its ER diagram, copy its name, start a
-  `SELECT`, or truncate or drop it (after asking).
+  `SELECT`, export it, or truncate or drop it (after asking).
+
+### Export
+
+- Export rows as **CSV**, **JSON** or **SQL inserts**: a whole table from its right-click menu,
+  the rows that pass a table tab's filter (in its order) from the tab's **Export** button, or a
+  query's result from the same button beside **Run**.
+- A table is read on a connection of its own and written as it arrives, so it can be any size
+  without filling memory, and your tabs keep working meanwhile. The top bar shows how far it is,
+  and **Cancel** stops it, leaving no half-written file.
+- CSV follows RFC 4180, with a header row; NULL is an empty field and an empty string is `""`.
+  SQL inserts are written for the database you're connected to, 100 rows to a statement. They
+  hold the rows only, not the table's definition.
+- A query's result exports the rows Susun kept of it, at most 10,000.
 
 ### Row panel
 

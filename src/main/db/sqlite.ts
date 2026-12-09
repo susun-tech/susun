@@ -7,7 +7,7 @@ import type {
   TableInfo,
   TableRef
 } from '@shared/types'
-import type { DbClient } from './client'
+import { STREAM_BATCH, type DbClient, type RowStream } from './client'
 import type { SqliteMethods, SqliteRequest, SqliteResponse } from './sqlite.process'
 import sqliteProcessPath from './sqlite.process?modulePath'
 
@@ -23,7 +23,7 @@ const CANCELLED =
 
 // Each connection gets its own utility process (see sqlite.process.ts), so a slow SQLite query
 // blocks neither the main process nor other connections, and killing the process stops it.
-export class SqliteClient implements DbClient {
+export class SqliteClient implements DbClient, RowStream {
   private config: SqliteConnectionConfig
   private child?: UtilityProcess
   // Settles when `child` has opened the file; calls wait for it.
@@ -80,6 +80,28 @@ export class SqliteClient implements DbClient {
 
   query(sql: string, params?: unknown[]): Promise<QueryResult> {
     return this.call('query', sql, params)
+  }
+
+  // The process steps the statement a batch at a time. Until it ends, nothing else can run on
+  // this connection.
+  async stream(
+    sql: string,
+    params: unknown[],
+    onBatch: (columns: string[], rows: unknown[][]) => Promise<void>
+  ): Promise<number> {
+    const columns = await this.call('openCursor', sql, params)
+    let total = 0
+    try {
+      for (;;) {
+        const rows = await this.call('readCursor', STREAM_BATCH)
+        if (total === 0 || rows.length > 0) await onBatch(columns, rows)
+        total += rows.length
+        if (rows.length < STREAM_BATCH) return total
+      }
+    } finally {
+      // Fails once the process has gone, when there is nothing left to close.
+      await this.call('closeCursor').catch(() => undefined)
+    }
   }
 
   // better-sqlite3 can't interrupt a query, so this kills the process and opens the file again in

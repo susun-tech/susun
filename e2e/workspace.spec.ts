@@ -47,6 +47,7 @@ test("a table's menu opens its data", async () => {
     'ER Diagram',
     'Copy name',
     /^SQL: Select top/,
+    'Export',
     'Truncate…',
     'Drop table…'
   ])
@@ -69,6 +70,7 @@ test("a view's menu has no ER diagram or truncate", async () => {
     'View structure',
     'Copy name',
     /^SQL: Select top/,
+    'Export',
     'Drop view…'
   ])
   await page.keyboard.press('Escape')

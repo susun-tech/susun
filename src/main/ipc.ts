@@ -7,6 +7,7 @@ import {
   dialog,
   ipcMain,
   net,
+  shell,
   type IpcMainInvokeEvent,
   type MessageBoxOptions,
   type OpenDialogOptions,
@@ -21,6 +22,7 @@ import type {
   ConnectionsApi,
   DbApi,
   DialogApi,
+  ExportApi,
   FeedbackApi,
   FilesApi,
   HistoryApi,
@@ -30,6 +32,13 @@ import type {
   SqlFile,
   UpdatesApi
 } from '@shared/api'
+import {
+  exportWriter,
+  type ExportFormat,
+  type ExportProgress,
+  type ExportResult
+} from '@shared/export'
+import { selectAllSql } from '@shared/sql'
 import type { AiAccessState, ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
 import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
@@ -42,6 +51,7 @@ import {
 } from './connections'
 import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient } from './db'
 import { errorMessage } from './db/errors'
+import { rowsSource, writeExport } from './export'
 import { sendFeedback } from './feedback'
 import {
   addHistory,
@@ -528,6 +538,7 @@ type AppHandlersApi = Omit<
   | 'onAgentCall'
   | 'onChatDelta'
   | 'onChatKeysChanged'
+  | 'onExportProgress'
 >
 
 const appHandlers: Handlers<AppHandlersApi> = {
@@ -575,6 +586,123 @@ const appHandlers: Handlers<AppHandlersApi> = {
   }
 }
 
+const EXPORT_FILTERS: Record<ExportFormat, { name: string; extensions: string[] }> = {
+  csv: { name: 'CSV', extensions: ['csv'] },
+  json: { name: 'JSON', extensions: ['json'] },
+  sql: { name: 'SQL', extensions: ['sql'] }
+}
+
+// How often a page hears how far an export is, at most.
+const EXPORT_PROGRESS_MS = 100
+
+// The exports under way, by the id the page gave each.
+const exportJobs = new Map<string, { cancelled: boolean; cancel: () => Promise<void> }>()
+// The files each window exported: the only ones `export.reveal` shows.
+const exportedFiles = new WeakMap<WebContents, Set<string>>()
+
+// Asks where to save an export. Resolves to the path, or null if the user cancels.
+async function exportPath(
+  event: IpcMainInvokeEvent,
+  name: string,
+  format: ExportFormat
+): Promise<string | null> {
+  const window = BrowserWindow.fromWebContents(event.sender)
+  const options: SaveDialogOptions = {
+    title: 'Export rows',
+    // A table's name can hold characters a file name can't.
+    defaultPath: `${name.replace(/[\\/:*?"<>|]/g, '_')}.${format}`,
+    filters: [EXPORT_FILTERS[format], { name: 'All files', extensions: ['*'] }]
+  }
+  const { canceled, filePath } = window
+    ? await dialog.showSaveDialog(window, options)
+    : await dialog.showSaveDialog(options)
+  return canceled || !filePath ? null : filePath
+}
+
+function exported(contents: WebContents, result: ExportResult): ExportResult {
+  const files = exportedFiles.get(contents) ?? new Set()
+  files.add(result.path)
+  exportedFiles.set(contents, files)
+  return result
+}
+
+const exportHandlers: Handlers<ExportApi> = {
+  async rows(event, format, name, columns, rows) {
+    const path = await exportPath(event, name, format)
+    if (!path) return null
+    // The SQL is written for the database of the window's connection, if it has one open.
+    const open = [...openConnections.values()].find((o) => o.owner === event.sender)
+    const writer = exportWriter(format, { type: open?.config.type ?? 'postgres' })
+    const written = await writeExport(path, writer, rowsSource(columns, rows))
+    return exported(event.sender, { path, rows: written })
+  },
+
+  async table(event, id, connectionId, format, what) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    const path = await exportPath(event, what.table.name, format)
+    if (!path) return null
+    const { type } = open.config
+    const { sql, params } = selectAllSql(type, what.table, what)
+    const writer = exportWriter(format, { type, table: what.table })
+    // An in-memory SQLite database exists only in the connection's own session, where a long
+    // read would hold up everything else, so this takes what one query gives.
+    if (isInMemory(open.config)) {
+      const result = await open.client.query(sql, params)
+      const written = await writeExport(path, writer, rowsSource(result.columns, result.rows))
+      return exported(event.sender, { path, rows: written, truncated: result.truncated })
+    }
+    const client = createClient(open.config)
+    const job = { cancelled: false, cancel: () => client.cancel() }
+    exportJobs.set(id, job)
+    let told = 0
+    const progress = (rows: number): void => {
+      // The window has gone, and with it anyone to ask for the file.
+      if (event.sender.isDestroyed()) job.cancelled = true
+      else if (Date.now() - told >= EXPORT_PROGRESS_MS) {
+        told = Date.now()
+        const message: ExportProgress = { id, rows }
+        event.sender.send('app:exportProgress' satisfies keyof AppEvents, message)
+      }
+    }
+    try {
+      await client.connect()
+      const written = await writeExport(
+        path,
+        writer,
+        (onBatch) =>
+          client.stream(sql, params, async (columns, rows) => {
+            // A cancel only stops the database mid-read; between reads, this does.
+            if (job.cancelled) throw new Error('The export was cancelled.')
+            await onBatch(columns, rows)
+          }),
+        progress
+      )
+      return exported(event.sender, { path, rows: written })
+    } catch (err) {
+      if (job.cancelled) return null
+      throw err
+    } finally {
+      exportJobs.delete(id)
+      await client.disconnect().catch(() => {})
+    }
+  },
+
+  async cancel(_event, id) {
+    const job = exportJobs.get(id)
+    if (!job) return
+    job.cancelled = true
+    await job.cancel().catch((err: Error) => console.error('export cancel failed:', err.message))
+  },
+
+  async reveal(event, path) {
+    if (!exportedFiles.get(event.sender)?.has(path)) {
+      throw new Error('That file wasn’t exported from this window')
+    }
+    shell.showItemInFolder(path)
+  }
+}
+
 function handle<T>(group: string, handlers: Handlers<T>): void {
   for (const [method, fn] of Object.entries(handlers)) {
     const handler = fn as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
@@ -593,6 +721,7 @@ export function registerIpc(): void {
   handle<ConnectionsApi>('connections', connections)
   handle<DialogApi>('dialog', dialogs)
   handle<FilesApi>('files', files)
+  handle<ExportApi>('export', exportHandlers)
   handle<HistoryApi>('history', history)
   handle<SettingsApi>('settings', settings)
   handle<UpdatesApi>('updates', updates)

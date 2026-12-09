@@ -17,7 +17,7 @@ import {
   type TableInfo,
   type TableRef
 } from '@shared/types'
-import type { DbClient } from './client'
+import { STREAM_BATCH, type DbClient, type RowStream } from './client'
 import { CONNECT_TIMEOUT_MS, KEEPALIVE_DELAY_MS, connectError } from './errors'
 import { tlsOptions } from './tls'
 
@@ -155,7 +155,7 @@ function core(conn: Connection): CoreConnection {
   return (conn as unknown as { connection: CoreConnection }).connection
 }
 
-export class MysqlClient implements DbClient {
+export class MysqlClient implements DbClient, RowStream {
   private config: ServerConnectionConfig
   private conn?: Connection
   // A function for each running query that fails it.
@@ -277,6 +277,51 @@ export class MysqlClient implements DbClient {
         this.lostListener?.((err as Error).message)
       }
       throw err
+    }
+  }
+
+  // The rows as mysql2 reads them off the socket, which it stops reading while `onBatch` is busy.
+  // Of a CALL's result sets, only the first is read. The server can't be told to stop sending, so
+  // a stream that ends early (`onBatch` threw, or a cancel) closes the connection: the client is
+  // then of no more use.
+  async stream(
+    sql: string,
+    params: unknown[],
+    onBatch: (columns: string[], rows: unknown[][]) => Promise<void>
+  ): Promise<number> {
+    const conn = this.connection()
+    const query = core(conn).query({ sql, rowsAsArray: true }, params)
+    let columns: string[] | undefined
+    let firstDone = false
+    query.on('fields', (fields: FieldPacket[] | undefined) => {
+      if (columns) firstDone = true
+      else if (fields) columns = fields.map((f) => f.name)
+    })
+    const rows = query.stream({ highWaterMark: STREAM_BATCH })
+    const fail = (err: Error): void => void rows.destroy(err)
+    this.running.add(fail)
+    let total = 0
+    let batch: unknown[][] = []
+    let finished = false
+    try {
+      for await (const row of rows as AsyncIterable<unknown[] | ResultSetHeader>) {
+        if (!Array.isArray(row) || firstDone) continue
+        batch.push(row)
+        if (batch.length < STREAM_BATCH) continue
+        await onBatch(columns ?? [], batch)
+        total += batch.length
+        batch = []
+      }
+      if (batch.length > 0 || total === 0) await onBatch(columns ?? [], batch)
+      finished = true
+      return total + batch.length
+    } finally {
+      this.running.delete(fail)
+      if (!finished && this.conn === conn) {
+        // First, so that its ending doesn't count as losing it.
+        this.conn = undefined
+        conn.destroy()
+      }
     }
   }
 

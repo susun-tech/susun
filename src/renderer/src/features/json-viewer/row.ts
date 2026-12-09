@@ -1,3 +1,4 @@
+import { uniqueKeys } from '@shared/export'
 import { hex } from '../../lib/hex'
 
 // A row as the JSON the Row panel shows: pure functions, with unit tests in row.test.ts.
@@ -6,23 +7,6 @@ import { hex } from '../../lib/hex'
 const BYTES_SHOWN = 1024
 
 type Entry = [key: string, value: unknown]
-
-// Each column's key: its name, or for a repeated name (`select a.id, b.id`) the name with the next
-// free suffix: `id`, `id_2`.
-function uniqueKeys(columns: string[]): string[] {
-  const taken = new Set(columns)
-  const seen = new Set<string>()
-  return columns.map((name) => {
-    if (!seen.has(name)) {
-      seen.add(name)
-      return name
-    }
-    let n = 2
-    while (taken.has(`${name}_${n}`)) n++
-    taken.add(`${name}_${n}`)
-    return `${name}_${n}`
-  })
-}
 
 // A value as JSON can hold it, without losing what it is: JSON has no NaN or Infinity (stringify
 // would print them as null, which reads as NULL), and no bigint (stringify would throw).

@@ -1,14 +1,14 @@
 import type { ConnectionConfig } from '@shared/types'
-import type { DbClient } from './client'
+import type { DbClient, StreamingClient } from './client'
 import { MysqlClient } from './mysql'
 import { PostgresClient } from './postgres'
 import { ReadOnlyClient } from './readonly'
 import { SqliteClient } from './sqlite'
 
-export type { DbClient } from './client'
+export type { DbClient, StreamingClient } from './client'
 export { ReconnectingClient } from './reconnecting'
 
-export function createClient(config: ConnectionConfig): DbClient {
+export function createClient(config: ConnectionConfig): StreamingClient {
   switch (config.type) {
     case 'postgres':
       return new PostgresClient(config)

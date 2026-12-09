@@ -24,3 +24,23 @@ export interface DbClient {
   // says why. A lost client stays lost, so carrying on takes a new one (see ReconnectingClient).
   onLost(listener: (reason: string) => void): void
 }
+
+// How many rows `stream` hands over at a time.
+export const STREAM_BATCH = 1000
+
+// Reads a result of any size, which `query` can't (it keeps a limited number of rows). The three
+// database clients have it; the wrappers around a session's client don't, since a long read
+// belongs on a connection of its own.
+export interface RowStream {
+  // Runs one statement that returns rows and hands them over in batches as they arrive, keeping
+  // none. `onBatch` is called at least once, so a result without rows still gives its columns,
+  // and the next rows aren't read until it has settled. Resolves to the number of rows. `cancel`
+  // stops it, as it does a query.
+  stream(
+    sql: string,
+    params: unknown[],
+    onBatch: (columns: string[], rows: unknown[][]) => Promise<void>
+  ): Promise<number>
+}
+
+export type StreamingClient = DbClient & RowStream

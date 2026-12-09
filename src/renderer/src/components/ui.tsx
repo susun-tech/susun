@@ -7,8 +7,9 @@ import { cn } from '@renderer/lib/utils'
 
 // A `className` passed to these components is merged with `cn`, so a caller's utility overrides
 // the component's own for the same property (a caller's `px-0` beats the component's `px-3`).
+// A press shrinks the button a little, so it answers before whatever it starts does.
 const BUTTON_BASE =
-  'focus-ring inline-flex shrink-0 items-center justify-center disabled:pointer-events-none disabled:opacity-50'
+  'focus-ring inline-flex shrink-0 items-center justify-center transition-[scale] duration-[160ms] ease-out active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50'
 
 const BUTTON_VARIANTS = {
   primary: 'bg-accent text-on-accent hover:brightness-110',

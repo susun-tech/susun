@@ -747,6 +747,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     (analyze, optimize, check, repair) and a user and privilege manager.
   - [ ] More databases: SQL Server first (the `mssql` or `tedious` driver, MIT), then Firebird.
     Each needs its client, its SQL in `sql.ts` and `split.ts`, its read-only transaction and attacks.
+  - Where it would run (the user, 10 Dec 2026): a company network reached only over VPN, in one of
+    two layers. The first is a work computer on the VPN. The second, more restrictive, is a virtual
+    desktop inside that network. Assume neither reaches the internet: no update check or download
+    (GitHub), no feedback (susun.tech), no cloud AI provider. So everything must work offline, a
+    failed check must stay quiet (it does), new versions arrive as an installer IT hands out, and
+    AI is off or pointed at an address inside the network (the chat's Custom provider).
   - Besides HeidiSQL's features, running in a virtual desktop (Citrix) needs: a Windows build that
     has been run at all, signed and installable per machine; a setting to turn hardware acceleration
     off; the MCP server's port not fixed per machine.

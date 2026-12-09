@@ -128,3 +128,20 @@ describe('the selected row', () => {
     expect(second.selectedRow).toBeUndefined()
   })
 })
+
+describe('switching account', () => {
+  beforeEach(() => useTabs.getState().reset())
+
+  it("drops table tabs' selected rows, read as the old account, and keeps unsaved changes", () => {
+    const { openTable, selectRow, updateTable, forgetTableRows } = useTabs.getState()
+    openTable({ name: 't' })
+    const { id } = useTabs.getState().tabs[0]
+    const edits = { '[1]': { key: [{ column: 'id', value: 1 }], changes: { a: 'x' } } }
+    selectRow(id, { columns: ['a'], values: [1] })
+    updateTable(id, { edits })
+    forgetTableRows()
+    const tab = useTabs.getState().tabs[0]
+    expect(tab.selectedRow).toBeUndefined()
+    expect(tab.type === 'table' && tab.edits).toEqual(edits)
+  })
+})

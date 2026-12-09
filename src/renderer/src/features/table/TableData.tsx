@@ -34,10 +34,12 @@ import { FilterBar } from './FilterBar'
 // Rows a page shows. One more is asked for, to tell whether there's a next page.
 const PAGE_SIZE = 100
 
-// A page as it arrived, with the request it answers (so a newer request shows as loading).
-type Page =
-  | { request: string; columns: string[]; rows: unknown[][]; more: boolean }
-  | { request: string; error: string }
+// A page as it arrived, with the request it answers (so a newer request shows as loading) and
+// which login read it (the session's `accountSwitches` then): after a switch of account it is no
+// longer shown, since the new account may not be allowed to see those rows.
+type Page = { request: string; as: number } & (
+  { columns: string[]; rows: unknown[][]; more: boolean } | { error: string }
+)
 
 // A row as the grid has it: its identity (primary key values as JSON, or its place in a table
 // without one), its values as read, its values with unsaved changes applied, and which columns
@@ -108,7 +110,11 @@ export function TableData({
   const selectRow = useTabs((s) => s.selectRow)
   const [page, setPage] = useState<Page | null>(null)
   const [reloads, setReloads] = useState(0)
-  const [count, setCount] = useState<{ request: string; value: number | string } | null>(null)
+  const [count, setCount] = useState<{
+    request: string
+    as: number
+    value: number | string
+  } | null>(null)
   const [saving, setSaving] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuCell, setMenuCell] = useState<MenuCell | null>(null)
@@ -136,6 +142,8 @@ export function TableData({
   // with its selected row and scroll position.
   const reconnects = useSession((s) => s.reconnects)
   const retry = page !== null && 'error' in page ? reconnects : 0
+  // After a switch of account every page is read again, as the new one.
+  const account = useSession((s) => s.accountSwitches)
 
   useEffect(() => {
     if (!request) return
@@ -146,29 +154,32 @@ export function TableData({
         if (!current) return
         setPage({
           request,
+          as: account,
           columns: result.columns,
           rows: result.rows.slice(0, PAGE_SIZE),
           more: result.rows.length > PAGE_SIZE
         })
       },
-      (err: Error) => current && setPage({ request, error: err.message })
+      (err: Error) => current && setPage({ request, as: account, error: err.message })
     )
     return () => {
       current = false
     }
-  }, [connectionId, request, reloads, retry])
+  }, [connectionId, request, reloads, retry, account])
 
   const countRows = (): void => {
     const { sql, params } = JSON.parse(countRequest) as { sql: string; params: unknown[] }
-    setCount({ request: countRequest, value: '…' })
+    const counted = { request: countRequest, as: account }
+    setCount({ ...counted, value: '…' })
     window.api.db.query(connectionId, sql, params).then(
-      (result) => setCount({ request: countRequest, value: Number(result.rows[0]?.[0]) }),
-      (err: Error) => setCount({ request: countRequest, value: `couldn’t count (${err.message})` })
+      (result) => setCount({ ...counted, value: Number(result.rows[0]?.[0]) }),
+      (err: Error) => setCount({ ...counted, value: `couldn’t count (${err.message})` })
     )
   }
 
-  const loading = page === null || page.request !== request
-  const shown = page && 'rows' in page ? page : null
+  const loading = page === null || page.request !== request || page.as !== account
+  // Rows the last account read are gone at once, not when the new page arrives.
+  const shown = page && 'rows' in page && page.as === account ? page : null
   const first = tab.page * PAGE_SIZE
   const names = useMemo(() => shown?.columns ?? [], [shown])
   // Editable with a primary key whose columns are all in the rows (a view has none).
@@ -270,7 +281,7 @@ export function TableData({
     }
   }
 
-  const total = count?.request === countRequest ? count.value : null
+  const total = count?.request === countRequest && count.as === account ? count.value : null
   const changedRows = Object.keys(tab.edits ?? {}).length
   const filterColumns = columns?.length ? columns.map((c) => c.name) : names
   const menuColumn = menuCell && columns?.find((c) => c.name === menuCell.column)
@@ -286,7 +297,7 @@ export function TableData({
         onApply={(filter) => updateTable(tab.id, { filter, page: 0 })}
       />
       <div className="min-h-0 flex-1">
-        {page && 'error' in page && page.request === request ? (
+        {page && 'error' in page && !loading ? (
           <div className="h-full overflow-auto px-4 py-3">
             <p className="mb-1 font-medium text-danger">Couldn’t read the rows</p>
             <pre className="font-mono text-[12px] whitespace-pre-wrap select-text">

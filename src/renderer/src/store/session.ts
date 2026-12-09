@@ -36,6 +36,9 @@ interface SessionState {
   lost: boolean
   // Goes up each time it reconnects, so that what failed to load from it can load again.
   reconnects: number
+  // Goes up each time the connection logs in as another account. What a table tab read as the
+  // old one is dropped, since the new one may not be allowed to see it (or may see more).
+  accountSwitches: number
   open: (session: Session) => void
   close: (returnTo?: ReturnTo) => Promise<void>
   // The connection now logs in as `account` (`api.db.switchAccount`).
@@ -48,6 +51,7 @@ export const useSession = create<SessionState>()((set, get) => ({
   returnTo: null,
   lost: false,
   reconnects: 0,
+  accountSwitches: 0,
 
   open: (session) => {
     useTabs.getState().reset()
@@ -67,15 +71,17 @@ export const useSession = create<SessionState>()((set, get) => ({
   },
 
   accountSwitched: (account) => {
-    const { session, reconnects } = get()
+    const { session, reconnects, accountSwitches } = get()
     if (!session || session.config.type === 'sqlite') return
     const config = { ...session.config, user: account.user, password: account.password }
-    // Another account may see other tables, so what was loaded loads again.
+    // Another account may see other tables and other rows, so what was loaded loads again.
     set({
       session: { ...session, config, accountId: account.id },
       lost: false,
-      reconnects: reconnects + 1
+      reconnects: reconnects + 1,
+      accountSwitches: accountSwitches + 1
     })
+    useTabs.getState().forgetTableRows()
   },
 
   connectionChanged: (connectionId, lost) => {

@@ -19,6 +19,7 @@ interface Row {
   name: string
   config: string
   account: string | null
+  ai_account: string | null
   last_used: number | null
 }
 
@@ -33,7 +34,7 @@ export async function listConnections(): Promise<SavedConnection[]> {
   const db = store()
   const rows = db
     .prepare(
-      'select id, name, config, account, last_used from connections order by name collate nocase, id'
+      'select id, name, config, account, ai_account, last_used from connections order by name collate nocase, id'
     )
     .all() as Row[]
   const accounts = db
@@ -68,21 +69,21 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
     }))
   )
   const accountId = accounts[input.account]?.id ?? null
+  const aiAccountId = (input.aiAccount != null && accounts[input.aiAccount]?.id) || null
 
   const db = store()
   db.transaction(() => {
     if (input.id) {
       const { changes } = db
-        .prepare('update connections set name = ?, config = ?, account = ? where id = ?')
-        .run(name, stored, accountId, id)
+        .prepare(
+          'update connections set name = ?, config = ?, account = ?, ai_account = ? where id = ?'
+        )
+        .run(name, stored, accountId, aiAccountId, id)
       if (changes === 0) throw new Error('Saved connection not found')
     } else {
-      db.prepare('insert into connections (id, name, config, account) values (?, ?, ?, ?)').run(
-        id,
-        name,
-        stored,
-        accountId
-      )
+      db.prepare(
+        'insert into connections (id, name, config, account, ai_account) values (?, ?, ?, ?, ?)'
+      ).run(id, name, stored, accountId, aiAccountId)
     }
     // An account id from the renderer that isn't this connection's becomes a new account.
     const kept = new Set(
@@ -112,7 +113,8 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
     name,
     config: withLogin(config, saved, accountId),
     accounts: saved,
-    accountId: accountId ?? undefined
+    accountId: accountId ?? undefined,
+    aiAccountId: aiAccountId ?? undefined
   }
 }
 
@@ -123,6 +125,15 @@ export async function removeConnection(id: string): Promise<void> {
     db.prepare('delete from connections where id = ?').run(id)
   })()
   forgetSavedConnection(id)
+}
+
+// The login AI apps' queries use on a saved connection, if it has one chosen.
+export async function aiLogin(
+  id: string
+): Promise<Pick<SavedAccount, 'user' | 'password'> | undefined> {
+  const saved = (await listConnections()).find((c) => c.id === id)
+  const account = saved?.accounts.find((a) => a.id === saved.aiAccountId)
+  return account && { user: account.user, password: account.password }
 }
 
 // It was just connected to, as `accountId` (if that is one of its accounts), which puts it first
@@ -172,6 +183,7 @@ async function toSaved(row: Row, accountRows: AccountRow[]): Promise<SavedConnec
     config: withLogin(stored, accounts, accountId ?? null),
     accounts,
     accountId,
+    aiAccountId: accounts.find((a) => a.id === row.ai_account)?.id,
     lastUsedAt: row.last_used ?? undefined
   }
 }

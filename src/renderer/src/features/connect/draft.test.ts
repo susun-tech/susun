@@ -102,7 +102,34 @@ describe('accounts', () => {
       name: 'Shop',
       config: result.config,
       accounts: ACCOUNTS,
-      account: 0
+      account: 0,
+      aiAccount: null
     })
+  })
+})
+
+describe('the AI account', () => {
+  const saved = { id: 'x', name: 'Shop', config: CONFIG, accounts: ACCOUNTS }
+
+  it('is none until one is chosen', () => {
+    expect(draftFromSaved(saved).aiAccount).toBeNull()
+    expect(toSaveInput(draftFromSaved(saved), 'Shop', CONFIG).aiAccount).toBeNull()
+  })
+
+  it('opens on the saved one and saves it', () => {
+    const draft = draftFromSaved({ ...saved, aiAccountId: 'a2' })
+    expect(draft.aiAccount).toBe(1)
+    expect(toSaveInput(draft, 'Shop', CONFIG).aiAccount).toBe(1)
+  })
+
+  it('is none again when its account is removed', () => {
+    const draft = { ...draftFromSaved({ ...saved, aiAccountId: 'a2' }), account: 1 }
+    expect(removeAccount(draft).aiAccount).toBeNull()
+  })
+
+  it('follows its account when one before it is removed', () => {
+    const draft = { ...draftFromSaved({ ...saved, aiAccountId: 'a2' }), account: 0 }
+    const after = removeAccount(draft)
+    expect(after.accounts[after.aiAccount ?? -1]?.id).toBe('a2')
   })
 })

@@ -147,6 +147,8 @@ const TOOLS: Record<
         } else node.children.forEach(walk)
       }
       walk(root)
+      // The account its queries log in as: the one chosen for AI access, or else the user's.
+      const aiUser = await window.api.db.aiUser(session.connectionId)
       return {
         value: {
           connected: true,
@@ -154,7 +156,7 @@ const TOOLS: Record<
             name: session.name,
             database: session.type,
             address: session.detail,
-            ...(session.config.type !== 'sqlite' && { account: session.config.user })
+            ...(session.config.type !== 'sqlite' && { account: aiUser ?? session.config.user })
           },
           tabs: tabs.map((t) => ({
             title: t.title,

@@ -48,6 +48,9 @@ export interface SavedConnection {
   // In the order the form shows them. None for SQLite.
   accounts: SavedAccount[]
   accountId?: string
+  // The account AI apps' queries run as (AI access), whichever account the user is connected
+  // as. Unset, they run as the user's.
+  aiAccountId?: string
   // When it was last connected to, in ms since the epoch, if ever.
   lastUsedAt?: number
 }
@@ -55,13 +58,15 @@ export interface SavedConnection {
 // What `api.connections.save` takes: without an `id` it adds a connection, with one it replaces
 // that saved connection. A server connection's logins are in `accounts` (the user and password in
 // `config` are ignored): one without an `id` is added, and a saved one left out is deleted.
-// `account` is the index of the one to connect as next.
+// `account` is the index of the one to connect as next, and `aiAccount` of the one AI apps'
+// queries run as, if one is chosen.
 export interface SavedConnectionInput {
   id?: string
   name: string
   config: ConnectionConfig
   accounts: AccountInput[]
   account: number
+  aiAccount?: number | null
 }
 
 export interface AccountInput {

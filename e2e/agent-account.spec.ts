@@ -1,0 +1,133 @@
+import { expect, test, type Page } from '@playwright/test'
+import { Client } from 'pg'
+import type { AgentStatus } from '@shared/agent'
+import type { Api } from '@shared/api'
+import { launch, type TestApp } from './app'
+
+// The AI's account, which needs a server with accounts: this runs only when SUSUN_TEST_POSTGRES
+// names one (as in src/main/db/readonly.conformance.test.ts), as a login that may create roles.
+const URL_ = process.env.SUSUN_TEST_POSTGRES
+const admin = URL_ ? new URL(URL_) : undefined
+
+// Three logins: two the user switches between, and one kept for AI access.
+const ROLES = ['susun_e2e_owner', 'susun_e2e_viewer', 'susun_e2e_ai']
+const PASSWORD = 'e2e-only'
+
+let t: TestApp
+let page: Page
+let status: AgentStatus
+let nextId = 1
+
+async function asAdmin(statements: string[]): Promise<void> {
+  const client = new Client({ connectionString: URL_ })
+  await client.connect()
+  try {
+    for (const sql of statements) await client.query(sql)
+  } finally {
+    await client.end()
+  }
+}
+
+async function tool(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  const response = await fetch(status.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${status.token}` },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: nextId++,
+      method: 'tools/call',
+      params: { name, arguments: args }
+    })
+  })
+  const body = (await response.json()) as { result: { content: { text: string }[] } }
+  return JSON.parse(body.result.content[0].text)
+}
+
+const whoRuns = async (): Promise<unknown> =>
+  ((await tool('run_query', { sql: 'select current_user' })) as { rows: unknown[][] }).rows[0][0]
+
+// Saves the connection with its three accounts, the AI's chosen or not, and connects as the first.
+async function connect(aiAccount: number | null): Promise<void> {
+  await page.evaluate(
+    ([host, port, database, roles, password, aiAccount]) =>
+      (window as unknown as { api: Api }).api.connections.save({
+        name: 'accounts',
+        config: { type: 'postgres', host, port, database, user: '', password: '', ssl: 'off' },
+        accounts: roles.map((user) => ({ user, password })),
+        account: 0,
+        aiAccount
+      }),
+    [
+      admin?.hostname ?? '',
+      Number(admin?.port) || 5432,
+      decodeURIComponent(admin?.pathname.slice(1) ?? ''),
+      ROLES,
+      PASSWORD,
+      aiAccount
+    ] as const
+  )
+  await page.reload()
+  await page.getByText('accounts', { exact: true }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await page.getByRole('button', { name: /^Connection: / }).waitFor()
+  status = await page.evaluate(async () => {
+    const api = (window as unknown as { api: Api }).api
+    await api.settings.set({ aiAccess: true })
+    for (;;) {
+      const s = await api.agent.status()
+      if (s.listening || s.error) return s
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  })
+}
+
+test.skip(!URL_, 'SUSUN_TEST_POSTGRES is not set')
+
+test.beforeAll(async () => {
+  await asAdmin([
+    ...ROLES.map((role) => `drop role if exists ${role}`),
+    ...ROLES.map((role) => `create role ${role} login password '${PASSWORD}'`)
+  ])
+})
+test.afterAll(async () => {
+  await asAdmin(ROLES.map((role) => `drop role if exists ${role}`))
+})
+test.beforeEach(async () => {
+  t = await launch({ SUSUN_AGENT_PORT: '47899' })
+  page = t.page
+})
+test.afterEach(async () => {
+  await t.close()
+})
+
+test('the AI’s queries log in as the account chosen for it, and stay on it', async () => {
+  await connect(2)
+  expect(await whoRuns()).toBe('susun_e2e_ai')
+  expect(await tool('get_state')).toMatchObject({ connection: { account: 'susun_e2e_ai' } })
+
+  // The user switches their own account: the AI's session is not theirs to move.
+  await page.getByRole('button', { name: /^Connection: / }).click()
+  await page.getByRole('menuitem', { name: /^Switch account/ }).click()
+  await page.getByRole('menuitemradio', { name: 'susun_e2e_viewer' }).click()
+  await expect(page.getByRole('button', { name: /^Connection: / })).toContainText(
+    'susun_e2e_viewer'
+  )
+  expect(await whoRuns()).toBe('susun_e2e_ai')
+
+  await page.getByRole('tab', { name: /^AI activity/ }).click()
+  await expect(page.getByRole('note', { name: 'The AI’s account' })).toContainText(
+    'AI queries log in as susun_e2e_ai'
+  )
+  // Nothing of the user's is left unsaved at close.
+  await page.getByRole('tab', { name: 'Tables' }).click()
+})
+
+test('with none chosen they log in as the user’s account, and the app says so', async () => {
+  await connect(null)
+  expect(await whoRuns()).toBe('susun_e2e_owner')
+
+  await page.getByRole('tab', { name: /^AI activity/ }).click()
+  const note = page.getByRole('note', { name: 'The AI’s account' })
+  await expect(note).toContainText('AI queries log in as your account, susun_e2e_owner')
+  await expect(note.getByRole('button', { name: 'Copy SQL to make one' })).toBeVisible()
+})

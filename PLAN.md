@@ -664,6 +664,18 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       first-word check is what stops it. Not tried on MySQL itself, nor on Windows or Linux.
     - Not tried with a real AI app (Claude Code, Cursor) yet: only the SDK's client and the tests.
     - An AI app whose only way in is a local command (stdio), not an address, can't connect yet.
+  - [x] An account for the AI (the user's choice, 9 Dec 2026, after seeing that Susun's own checks
+    can't be complete and that Neon's MCP server leans on a pinned role the same way): a saved
+    connection names one of its accounts for AI access, the AI's queries log in as it, and the app
+    says which account that is and offers SQL to make a read-only one.
+    - One list of statements a read-only session must refuse per database
+      (`src/main/db/readonly.attacks.ts`), run against real servers and SQLite, so a database
+      added later has to pass it. Passed on PostgreSQL 18 and MariaDB 13, as a read-only session
+      and as the account the app's SQL makes. Not run on MySQL itself: the release workflow's
+      `databases` job will be the first to (it has not run yet).
+    - The AI's `list_tables` and `describe_table` still read through the user's own session, so
+      they show table and column names the AI's account may not be able to read rows from.
+    - Not done: a mode where the AI sees the schema but no rows.
   - [ ] Part 2: writes with the user's approval in the app, statement by statement.
   - [ ] Part 3: a chat sidebar in the app, with the user's own API key (Claude, and anything with an
     OpenAI-style API).

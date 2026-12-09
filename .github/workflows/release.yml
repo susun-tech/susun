@@ -150,10 +150,70 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The read-only session AI apps' queries run in, tried against real servers: every statement in
+  # src/main/db/readonly.attacks.ts must be refused and change nothing. (SQLite is tried in the
+  # end-to-end test.) The passwords are these throwaway containers' only.
+  databases:
+    name: Read-only on real databases
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: susun
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: susun
+          MYSQL_DATABASE: susun
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -psusun"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: susun
+          MARIADB_DATABASE: susun
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Try to write through a read-only session
+        env:
+          SUSUN_TEST_POSTGRES: postgres://postgres:susun@127.0.0.1:5432/postgres
+          SUSUN_TEST_MYSQL: mysql://root:susun@127.0.0.1:3306/susun
+          SUSUN_TEST_MARIADB: mysql://root:susun@127.0.0.1:3307/susun
+        run: pnpm exec vitest run src/main/db/readonly.conformance.test.ts
+
   release:
     name: Draft the release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, databases]
     runs-on: ubuntu-latest
     permissions:
       contents: write

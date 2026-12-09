@@ -31,7 +31,7 @@ import type {
 } from '@shared/api'
 import type { ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
-import { listConnections, markUsed, removeConnection, saveConnection } from './connections'
+import { aiLogin, listConnections, markUsed, removeConnection, saveConnection } from './connections'
 import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient } from './db'
 import { errorMessage } from './db/errors'
 import { sendFeedback } from './feedback'
@@ -83,6 +83,8 @@ interface OpenSession {
   connectionId: string
   // It can't change the database (`DbApi.openSession`).
   readOnly: boolean
+  // It logs in as the connection's AI account, so a switch of the user's account leaves it be.
+  pinned: boolean
 }
 
 const openConnections = new Map<string, OpenConnection>()
@@ -190,7 +192,9 @@ const db: Handlers<DbApi> = {
     const name = user ? `“${user}”` : 'the new account'
     for (const sessionId of open.sessions) {
       const session = openSessions.get(sessionId)
-      session?.client.switchLater(() => clientFor(config, session.readOnly), name)
+      if (session && !session.pinned) {
+        session.client.switchLater(() => clientFor(config, session.readOnly), name)
+      }
     }
     if (open.savedId) markUsed(open.savedId, accountId)
   },
@@ -207,7 +211,13 @@ const db: Handlers<DbApi> = {
       if (readOnly) throw new Error('An in-memory database has no read-only session.')
       return connectionId
     }
-    const { config } = open
+    // A read-only session is the AI's: it logs in as the account chosen for that, if one is.
+    const login =
+      readOnly && open.savedId && open.config.type !== 'sqlite'
+        ? await aiLogin(open.savedId)
+        : undefined
+    const pinned = login !== undefined
+    const config = login ? { ...open.config, ...login } : open.config
     const client = sessionClient(config, undefined, readOnly)
     await client.connect()
     // Disconnected (or the window closed) while this was connecting.
@@ -216,11 +226,18 @@ const db: Handlers<DbApi> = {
       throw new Error('Connection is closed')
     }
     // Switched account while this was connecting, so this is the old account's connection.
-    if (open.config !== config) await client.switchNow(() => clientFor(open.config, readOnly))
+    if (!pinned && open.config !== config) {
+      await client.switchNow(() => clientFor(open.config, readOnly))
+    }
     const id = randomUUID()
-    openSessions.set(id, { client, connectionId, readOnly })
+    openSessions.set(id, { client, connectionId, readOnly, pinned })
     open.sessions.add(id)
     return id
+  },
+  async aiUser(_event, connectionId) {
+    const open = openConnections.get(connectionId)
+    if (!open?.savedId || open.config.type === 'sqlite') return null
+    return (await aiLogin(open.savedId))?.user ?? null
   },
   closeSession: (_event, sessionId) => closeSession(sessionId),
   async applyChanges(_event, connectionId, statements) {

@@ -73,8 +73,9 @@ export async function launch(env: Record<string, string> = {}): Promise<TestApp>
   }
 }
 
-// A small SQLite database: authors, their books (with a foreign key) and a view.
-export function makeDatabase(dir: string): string {
+// A small SQLite database: authors, their books (with a foreign key) and a view. `more` is SQL to
+// run after that.
+export function makeDatabase(dir: string, more = ''): string {
   const file = join(dir, 'library.db')
   execFileSync(SQLITE3, [
     file,
@@ -82,7 +83,8 @@ export function makeDatabase(dir: string): string {
      create table books (id integer primary key, title text, author_id integer references authors(id));
      create view titles as select title from books;
      insert into authors (name) values ('Ursula K. Le Guin'), ('Octavia E. Butler');
-     insert into books (title, author_id) values ('The Dispossessed', 1), ('Kindred', 2), ('Lilith''s Brood', 2);`
+     insert into books (title, author_id) values ('The Dispossessed', 1), ('Kindred', 2), ('Lilith''s Brood', 2);
+     ${more}`
   ])
   return file
 }

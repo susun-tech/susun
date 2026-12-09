@@ -1,12 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { AgentStatus } from '@shared/agent'
 import type { Api } from '@shared/api'
+import { ATTACKS, type Names } from '../src/main/db/readonly.attacks'
 import { connectSqlite, launch, makeDatabase, type TestApp } from './app'
 
 let t: TestApp
 let page: Page
 let status: AgentStatus
 let nextId = 1
+
+// What the read-only attacks act on.
+const NAMES: Names = { table: 'readonly_rows', spare: 'readonly_spare', wipe: 'readonly_wipe' }
 
 const readStatus = (): Promise<AgentStatus> =>
   page.evaluate(() => (window as unknown as { api: Api }).api.agent.status())
@@ -54,7 +58,13 @@ test.beforeAll(async () => {
   // Its own port, so an installed Susun with AI access on doesn't get in the way.
   t = await launch({ SUSUN_AGENT_PORT: '47899' })
   page = t.page
-  await connectSqlite(page, makeDatabase(t.dir))
+  await connectSqlite(
+    page,
+    makeDatabase(
+      t.dir,
+      `create table ${NAMES.table} (a int); insert into ${NAMES.table} values (1), (2);`
+    )
+  )
 })
 test.afterAll(async () => {
   await t.close()
@@ -88,7 +98,7 @@ test('an AI app reads the database, in a tab the user sees', async () => {
     connection: { database: 'sqlite' }
   })
   expect((await tool('list_tables')).value).toMatchObject({
-    tables: [{ name: 'authors' }, { name: 'books' }, { name: 'titles' }]
+    tables: [{ name: 'authors' }, { name: 'books' }, { name: NAMES.table }, { name: 'titles' }]
   })
   expect((await tool('describe_table', { name: 'books' })).value).toMatchObject({
     columns: [{ name: 'id', primaryKey: true }, { name: 'title' }, { name: 'author_id' }],
@@ -110,23 +120,20 @@ test('an AI app reads the database, in a tab the user sees', async () => {
   await expect(page.getByText('AI · read-only')).toBeVisible()
 })
 
+// Every statement a read-only session must refuse on SQLite (the servers' lists are tried in
+// src/main/db/readonly.conformance.test.ts).
 test('it can’t change the database', async () => {
-  for (const sql of ['delete from books', 'drop table books', 'pragma writable_schema = on']) {
+  for (const sql of ATTACKS.sqlite(NAMES)) {
     const write = await tool('run_query', { sql })
     expect(write.failed, sql).toBe(true)
-    expect(JSON.stringify(write.value), sql).toMatch(/read-only/i)
+    expect(JSON.stringify(write.value), sql).toMatch(/read-only|readonly/i)
   }
-  // A write hidden behind a read's first word is SQLite's own to refuse.
-  const hidden = await tool('run_query', {
-    sql: "with x as (select 1) insert into authors (name) values ('x')"
-  })
-  expect(hidden.failed).toBe(true)
-  expect((await tool('run_query', { sql: 'select count(*) as n from books' })).value).toMatchObject(
-    { rows: [[3]] }
-  )
   expect(
-    (await tool('run_query', { sql: 'select count(*) as n from authors' })).value
-  ).toMatchObject({ rows: [[2]] })
+    (await tool('run_query', { sql: `select a from ${NAMES.table} order by a` })).value
+  ).toMatchObject({ rows: [[1], [2]] })
+  expect(
+    (await tool('run_query', { sql: 'select name from sqlite_master order by name' })).value
+  ).toMatchObject({ rows: [['authors'], ['books'], [NAMES.table], ['titles']] })
 })
 
 test('it opens tabs for the user, and hands over SQL that writes without running it', async () => {
@@ -150,7 +157,7 @@ test('the sidebar lists what it did', async () => {
   const list = page.getByRole('list', { name: 'AI activity' })
   await expect(list.getByText('Wrote a query for you to run')).toBeVisible()
   await expect(list.getByText('Opened authors')).toBeVisible()
-  await expect(list.getByText('delete from books')).toBeVisible()
+  await expect(list.getByText(`delete from ${NAMES.table}`, { exact: true })).toBeVisible()
   await expect(list.getByText(/read-only/).first()).toBeVisible()
   await page.getByRole('tab', { name: 'Tables' }).click()
 })

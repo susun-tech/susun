@@ -58,6 +58,7 @@ export function ConnectionFields({
       onChange({ ...draft, [key]: e.target.value })
   const account = currentAccount(draft)
   const accountLabelId = useId()
+  const aiLabelId = useId()
   const typeLabelId = useId()
 
   const chooseFile = async (): Promise<void> => {
@@ -188,6 +189,39 @@ export function ConnectionFields({
               >
                 Add another account
               </button>
+            )}
+            {draft.accounts.length > 1 && (
+              <div className="flex flex-col gap-1">
+                <span id={aiLabelId} className="text-[12px] text-muted">
+                  AI access uses
+                </span>
+                <Select
+                  items={[
+                    { value: 'own', label: 'The account you’re connected as' },
+                    ...draft.accounts.map((a, i) => ({ value: String(i), label: accountLabel(a) }))
+                  ]}
+                  value={draft.aiAccount === null ? 'own' : String(draft.aiAccount)}
+                  onValueChange={(v) =>
+                    v !== null && onChange({ ...draft, aiAccount: v === 'own' ? null : Number(v) })
+                  }
+                >
+                  <SelectTrigger aria-labelledby={aiLabelId} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="own">The account you’re connected as</SelectItem>
+                    {draft.accounts.map((a, i) => (
+                      <SelectItem key={i} value={String(i)}>
+                        {accountLabel(a)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="max-w-[46ch] text-[12px] text-muted">
+                  An AI app’s queries log in as this account, whichever one you use. Choose one that
+                  can only read. It applies once you save.
+                </p>
+              </div>
             )}
           </div>
           <Field label="Database">

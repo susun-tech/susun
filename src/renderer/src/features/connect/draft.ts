@@ -19,7 +19,8 @@ export interface DraftAccount {
 // The connection form's state. Server and SQLite fields sit side by side so switching the type
 // back and forth keeps what was typed. `id` is set when editing a saved connection. A server
 // connection has one or more accounts, and the User and Password fields edit the one at index
-// `account`, which is the one Connect connects as.
+// `account`, which is the one Connect connects as. `aiAccount` is the index of the one AI apps'
+// queries run as, or null for whichever the user is connected as.
 export interface Draft {
   id?: string
   name: string
@@ -28,6 +29,7 @@ export interface Draft {
   port: string
   accounts: DraftAccount[]
   account: number
+  aiAccount: number | null
   database: string
   ssl: SslMode
   file: string
@@ -41,6 +43,7 @@ export function emptyDraft(): Draft {
     port: DEFAULT_PORTS.postgres,
     accounts: [{ user: '', password: '' }],
     account: 0,
+    aiAccount: null,
     database: '',
     ssl: 'off',
     file: ''
@@ -49,7 +52,14 @@ export function emptyDraft(): Draft {
 
 // A saved connection's form, on the account `accountId` (or the one with config's user), or
 // (without an id) a form filled in from a connection not saved.
-export function draftFromSaved({ id, name, config, accounts, accountId }: ConnectionSource): Draft {
+export function draftFromSaved({
+  id,
+  name,
+  config,
+  accounts,
+  accountId,
+  aiAccountId
+}: ConnectionSource): Draft {
   if (config.type === 'sqlite')
     return { ...emptyDraft(), id, name, type: 'sqlite', file: config.file }
   const { host, port, user, password, database, ssl } = config
@@ -64,6 +74,7 @@ export function draftFromSaved({ id, name, config, accounts, accountId }: Connec
           0,
           drafts.findIndex((a) => a.user === user)
         )
+  const aiIndex = drafts.findIndex((a) => a.id !== undefined && a.id === aiAccountId)
   return {
     ...emptyDraft(),
     id,
@@ -73,6 +84,7 @@ export function draftFromSaved({ id, name, config, accounts, accountId }: Connec
     port: String(port),
     accounts: drafts,
     account,
+    aiAccount: aiIndex >= 0 ? aiIndex : null,
     database,
     // Connections saved before SSL modes existed have no `ssl`.
     ssl: ssl ?? 'off'
@@ -99,8 +111,12 @@ export function addAccount(draft: Draft): Draft {
 // it (or the new first one).
 export function removeAccount(draft: Draft): Draft {
   if (draft.accounts.length <= 1) return draft
-  const accounts = draft.accounts.filter((_, i) => i !== draft.account)
-  return { ...draft, accounts, account: Math.max(0, draft.account - 1) }
+  const removed = draft.account
+  const accounts = draft.accounts.filter((_, i) => i !== removed)
+  // The AI's account keeps pointing at the same one, or at none if it was the one removed.
+  const ai = draft.aiAccount
+  const aiAccount = ai === null || ai === removed ? null : ai > removed ? ai - 1 : ai
+  return { ...draft, accounts, account: Math.max(0, removed - 1), aiAccount }
 }
 
 // What the account picker calls an account.
@@ -115,7 +131,14 @@ export function toSaveInput(
   config: ConnectionConfig
 ): SavedConnectionInput {
   const accounts = draft.accounts.map(({ id, user, password }) => ({ id, user, password }))
-  return { id: draft.id, name, config, accounts, account: draft.account }
+  return {
+    id: draft.id,
+    name,
+    config,
+    accounts,
+    account: draft.account,
+    aiAccount: draft.aiAccount
+  }
 }
 
 // Switching between Postgres and MySQL also switches a default port to the other default.

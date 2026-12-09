@@ -54,7 +54,9 @@ const MIGRATIONS = [
   `create table secrets ( -- small secrets of the app's own, like the AI access token
     key text primary key,
     value blob not null -- encrypted with safeStorage
-  )`
+  )`,
+  // The account AI apps' queries run as (an accounts id), or null for the one connected as.
+  `alter table connections add column ai_account text`
 ]
 
 let db: Database.Database | undefined

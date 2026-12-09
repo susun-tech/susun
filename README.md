@@ -147,8 +147,12 @@ named **AI query**, and the sidebar's **AI activity** view lists everything it d
 - **The account you connect with is the real limit.** Read-only stops changes to the database's
   data and structure. It can't stop everything an account with wide rights may do: a superuser can
   call functions that read the server's files or end other sessions, for example. Susun refuses
-  the ones it knows, but for a database that matters, connect with an account that can only read
-  what the AI should see (on MySQL, one without the FILE privilege).
+  the ones it knows, but for a database that matters, give the AI an account that can only read
+  what it should see: add that account to the connection (**Edit connection**, **Add another
+  account**) and choose it under **AI access uses**. The AI's queries then log in as it, whichever
+  account you use yourself, and the database refuses the rest. The **AI activity** view says which
+  account the AI is using, and copies SQL that makes a read-only one on PostgreSQL or MySQL for
+  you to read and run. A SQLite file is opened read-only instead.
 - **It is local.** The server listens on this computer only and needs a token, which Settings
   copies for you. Settings can also replace the token.
 - **What it reads leaves your computer.** Rows a query returns go to the AI app, and from there to

@@ -1,14 +1,47 @@
+import { useEffect, useState } from 'react'
+import { readOnlyAccountSql } from '@shared/aiAccount'
 import { TrashIcon } from '@renderer/components/icons'
-import { IconButton } from '@renderer/components/ui'
+import { Button, IconButton } from '@renderer/components/ui'
 import { ranWhen } from '@renderer/features/sidebar/format'
 import { useAgent } from '@renderer/store/agent'
+import { useSession } from '@renderer/store/session'
 
 // The sidebar's AI activity view: what AI apps have done in this window since it opened, newest
 // first, each with the SQL it ran and how it went. It is the user's record of the AI's doings,
-// so its text can be selected and copied.
+// so its text can be selected and copied. Above the list it says which account the AI's queries
+// log in as, and when that is the user's own, how to give it one that can only read.
 export function AgentActivity(): React.JSX.Element {
   const activity = useAgent((s) => s.activity)
   const clear = useAgent((s) => s.clear)
+  const connectionId = useSession((s) => s.session?.connectionId)
+  const config = useSession((s) => s.session?.config)
+  // Undefined until read. Read again with each thing the AI does, as it is cheap.
+  const [aiUser, setAiUser] = useState<{ of: string; user: string | null }>()
+  const count = useAgent((s) => s.count)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!connectionId) return
+    let current = true
+    window.api.db.aiUser(connectionId).then(
+      (user) => current && setAiUser({ of: connectionId, user }),
+      () => undefined
+    )
+    return () => {
+      current = false
+    }
+  }, [connectionId, count])
+
+  const known = aiUser?.of === connectionId ? aiUser : undefined
+  const sql =
+    config && config.type !== 'sqlite' ? readOnlyAccountSql(config.type, config.database) : null
+  const copy = (): void => {
+    if (!sql) return
+    void navigator.clipboard.writeText(sql).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
 
   return (
     <section aria-label="AI activity" className="flex min-h-0 flex-1 flex-col">
@@ -20,6 +53,39 @@ export function AgentActivity(): React.JSX.Element {
           <TrashIcon />
         </IconButton>
       </div>
+      {known && config && config.type !== 'sqlite' && (
+        <div
+          role="note"
+          aria-label="The AI’s account"
+          className="mx-2 mb-2 flex flex-col items-start gap-1.5 rounded-[6px] border border-line px-2.5 py-2 text-[12px]"
+        >
+          {known.user !== null ? (
+            <p className="select-text">
+              AI queries log in as <span className="font-medium">{known.user || 'no user'}</span>,
+              the account this connection keeps for AI access.
+            </p>
+          ) : (
+            <>
+              <p className="select-text">
+                AI queries log in as your account
+                {config.user && (
+                  <>
+                    , <span className="font-medium">{config.user}</span>
+                  </>
+                )}
+                . They are read-only, but an account that can only read is the stronger limit: add
+                one to this connection (Edit connection) and choose it under “AI access uses”.
+              </p>
+              <Button
+                tooltip="SQL an admin runs to make such an account. Read it and set a password first."
+                onClick={copy}
+              >
+                {copied ? 'Copied' : 'Copy SQL to make one'}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {activity.length === 0 && (
           <p className="px-3 text-[12px] text-muted">

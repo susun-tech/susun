@@ -1,5 +1,6 @@
 import type { AgentCall, AgentResult, AgentStatus } from './agent'
 import type {
+  AiAccessState,
   ColumnInfo,
   ConnectionConfig,
   FeedbackDetails,
@@ -61,16 +62,15 @@ export interface DbApi {
   // Opens another session on the connection and returns its id. Each query tab has one. An
   // in-memory SQLite database exists only in the connection's own session, so for one this
   // returns the connection id. A `readOnly` session can't change the database (the AI's queries
-  // run in one): it runs only statements that read, each in a read-only transaction, and logs in
-  // as the saved connection's AI account if it has one, staying on it when the user's account
-  // switches. An in-memory
-  // SQLite database has none, so this rejects.
+  // run in one): it runs only statements that read, each in a read-only transaction. A server
+  // connection must allow it (`aiAccess`), or this rejects; it logs in as the saved connection's
+  // AI account if it has one, staying on it when the user's account switches. An in-memory SQLite
+  // database has none, so this rejects.
   openSession(connectionId: string, readOnly?: boolean): Promise<string>
-  // The user name of the account a read-only session on the connection logs in as: the one its
-  // saved connection has chosen for AI access (for a session already open, the one it did log
-  // in as, even if the saved connection has changed since). Null when it has none (or isn't saved, or is
-  // SQLite), and the session logs in as the connection's own account.
-  aiUser(connectionId: string): Promise<string | null>
+  // Whether AI apps may read the connection's database now, and as which account: what its saved
+  // connection says (for a session already open, the account it did log in as, even if the saved
+  // connection has changed since, unless that now says 'off'). SQLite is always 'own'.
+  aiAccess(connectionId: string): Promise<AiAccessState>
   // Closes a session from `openSession`, stopping its running query. Does nothing for a connection
   // id or a session already closed.
   closeSession(sessionId: string): Promise<void>

@@ -59,6 +59,12 @@ export function ConnectionFields({
   const account = currentAccount(draft)
   const accountLabelId = useId()
   const aiLabelId = useId()
+  // Whether AI apps may read the database, and as which account.
+  const aiChoices = [
+    { value: 'off', label: 'Not allowed' },
+    ...draft.accounts.map((a, i) => ({ value: String(i), label: accountLabel(a) })),
+    { value: 'own', label: 'The account you’re connected as' }
+  ]
   const typeLabelId = useId()
 
   const chooseFile = async (): Promise<void> => {
@@ -190,39 +196,38 @@ export function ConnectionFields({
                 Add another account
               </button>
             )}
-            {draft.accounts.length > 1 && (
-              <div className="flex flex-col gap-1">
-                <span id={aiLabelId} className="text-[12px] text-muted">
-                  AI access uses
-                </span>
-                <Select
-                  items={[
-                    { value: 'own', label: 'The account you’re connected as' },
-                    ...draft.accounts.map((a, i) => ({ value: String(i), label: accountLabel(a) }))
-                  ]}
-                  value={draft.aiAccount === null ? 'own' : String(draft.aiAccount)}
-                  onValueChange={(v) =>
-                    v !== null && onChange({ ...draft, aiAccount: v === 'own' ? null : Number(v) })
-                  }
-                >
-                  <SelectTrigger aria-labelledby={aiLabelId} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="own">The account you’re connected as</SelectItem>
-                    {draft.accounts.map((a, i) => (
-                      <SelectItem key={i} value={String(i)}>
-                        {accountLabel(a)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="max-w-[46ch] text-[12px] text-muted">
-                  An AI app’s queries log in as this account, whichever one you use. Choose one that
-                  can only read. It applies once you save.
-                </p>
-              </div>
-            )}
+            <div className="flex flex-col gap-1">
+              <span id={aiLabelId} className="text-[12px] text-muted">
+                AI access uses
+              </span>
+              <Select
+                items={aiChoices}
+                value={String(draft.aiAccess)}
+                onValueChange={(v) =>
+                  v !== null &&
+                  onChange({ ...draft, aiAccess: v === 'off' || v === 'own' ? v : Number(v) })
+                }
+              >
+                <SelectTrigger aria-labelledby={aiLabelId} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {aiChoices.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="max-w-[46ch] text-[12px] text-muted">
+                {draft.aiAccess === 'off'
+                  ? 'AI apps can’t read this database. To let them, choose an account, best one that can only read.'
+                  : draft.aiAccess === 'own'
+                    ? 'An AI app’s queries log in as whichever account you use. They are read-only, but an account that can only read is the stronger limit.'
+                    : 'An AI app’s queries log in as this account, whichever one you use. Choose one that can only read.'}{' '}
+                It applies once you save.
+              </p>
+            </div>
           </div>
           <Field label="Database">
             <TextInput

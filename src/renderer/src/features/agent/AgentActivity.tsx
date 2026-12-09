@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { readOnlyAccountSql } from '@shared/aiAccount'
+import type { AiAccessState } from '@shared/types'
 import { TrashIcon } from '@renderer/components/icons'
 import { Button, IconButton } from '@renderer/components/ui'
 import { ranWhen } from '@renderer/features/sidebar/format'
@@ -9,22 +10,22 @@ import { useSession } from '@renderer/store/session'
 // The sidebar's AI activity view: what AI apps have done in this window since it opened, newest
 // first, each with the SQL it ran and how it went. It is the user's record of the AI's doings,
 // so its text can be selected and copied. Above the list it says which account the AI's queries
-// log in as, and when that is the user's own, how to give it one that can only read.
+// log in as (or that AI apps may not read this database), and how to give it one that can only read.
 export function AgentActivity(): React.JSX.Element {
   const activity = useAgent((s) => s.activity)
   const clear = useAgent((s) => s.clear)
   const connectionId = useSession((s) => s.session?.connectionId)
   const config = useSession((s) => s.session?.config)
   // Undefined until read. Read again with each thing the AI does, as it is cheap.
-  const [aiUser, setAiUser] = useState<{ of: string; user: string | null }>()
+  const [access, setAccess] = useState<{ of: string; state: AiAccessState }>()
   const count = useAgent((s) => s.count)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     if (!connectionId) return
     let current = true
-    window.api.db.aiUser(connectionId).then(
-      (user) => current && setAiUser({ of: connectionId, user }),
+    window.api.db.aiAccess(connectionId).then(
+      (state) => current && setAccess({ of: connectionId, state }),
       () => undefined
     )
     return () => {
@@ -32,7 +33,7 @@ export function AgentActivity(): React.JSX.Element {
     }
   }, [connectionId, count])
 
-  const known = aiUser?.of === connectionId ? aiUser : undefined
+  const known = access && access.of === connectionId ? access.state : undefined
   const sql =
     config && config.type !== 'sqlite' ? readOnlyAccountSql(config.type, config.database) : null
   const copy = (): void => {
@@ -59,25 +60,34 @@ export function AgentActivity(): React.JSX.Element {
           aria-label="The AI’s account"
           className="mx-2 mb-2 flex flex-col items-start gap-1.5 rounded-[6px] border border-line px-2.5 py-2 text-[12px]"
         >
-          {known.user !== null ? (
+          {known.mode === 'account' ? (
             <p className="select-text">
               AI queries log in as <span className="font-medium">{known.user || 'no user'}</span>,
               the account this connection keeps for AI access.
             </p>
           ) : (
             <>
-              <p className="select-text">
-                AI queries log in as your account
-                {config.user && (
-                  <>
-                    , <span className="font-medium">{config.user}</span>
-                  </>
-                )}
-                . They are read-only, but an account that can only read is the stronger limit: add
-                one to this connection (Edit connection) and choose it under “AI access uses”.
-              </p>
+              {known.mode === 'own' ? (
+                <p className="select-text">
+                  AI queries log in as your account
+                  {config.user && (
+                    <>
+                      , <span className="font-medium">{config.user}</span>
+                    </>
+                  )}
+                  . They are read-only, but an account that can only read is the stronger limit: add
+                  one to this connection (Edit connection) and choose it under “AI access uses”.
+                </p>
+              ) : (
+                <p className="select-text">
+                  AI apps can’t read this database.{' '}
+                  {known.mode === 'unsaved'
+                    ? 'To let them, save this connection (Edit connection) and choose an account under “AI access uses”.'
+                    : 'To let them, choose an account under “AI access uses” (Edit connection), best one that can only read.'}
+                </p>
+              )}
               <Button
-                tooltip="SQL an admin runs to make such an account. Read it and set a password first."
+                tooltip="SQL an admin runs to make an account that can only read. Read it and set a password first."
                 onClick={copy}
               >
                 {copied ? 'Copied' : 'Copy SQL to make one'}

@@ -55,7 +55,8 @@ const MIGRATIONS = [
     key text primary key,
     value blob not null -- encrypted with safeStorage
   )`,
-  // The account AI apps' queries run as (an accounts id), or null for the one connected as.
+  // AI access: an accounts id (AI apps' queries log in as it), 'own' (as the account connected
+  // as), or null (AI apps may not read this database).
   `alter table connections add column ai_account text`
 ]
 

@@ -29,6 +29,21 @@ function connected(): Session {
   return session
 }
 
+// The connection, once it allows AI apps to read its database. Every tool that reads anything of
+// the database, the open tabs included, starts here.
+async function allowed(): Promise<Session> {
+  const session = connected()
+  const { mode } = await window.api.db.aiAccess(session.connectionId)
+  if (mode === 'unsaved') throw new ToolError(NOT_SAVED)
+  if (mode === 'off') throw new ToolError(NOT_ALLOWED)
+  return session
+}
+
+const NOT_ALLOWED =
+  'AI access is not allowed on this connection, so nothing of its database can be read. The user can allow it in Susun: Edit connection, then choose an account under “AI access uses”.'
+const NOT_SAVED =
+  'AI access needs a saved connection, so nothing of this database can be read. Ask the user to save the connection in Susun and choose an account under “AI access uses”.'
+
 function text(args: Record<string, unknown>, name: string): string {
   const value = args[name]
   if (typeof value !== 'string' || !value.trim()) throw new ToolError(`“${name}” is required.`)
@@ -150,8 +165,18 @@ const TOOLS: Record<
     run: async () => {
       const session = useSession.getState().session
       if (!session) return { value: { connected: false }, outcome: 'Not connected' }
-      // The account its queries log in as: the one chosen for AI access, or else the user's.
-      const aiUser = await window.api.db.aiUser(session.connectionId)
+      // The account its queries log in as: the one kept for AI access, or else the user's.
+      const access = await window.api.db.aiAccess(session.connectionId)
+      if (access.mode === 'off' || access.mode === 'unsaved') {
+        return {
+          value: {
+            connected: true,
+            connection: { name: session.name, database: session.type },
+            aiAccess: access.mode === 'off' ? NOT_ALLOWED : NOT_SAVED
+          },
+          outcome: `${session.name}: AI access not allowed`
+        }
+      }
       return {
         value: {
           connected: true,
@@ -159,7 +184,9 @@ const TOOLS: Record<
             name: session.name,
             database: session.type,
             address: session.detail,
-            ...(session.config.type !== 'sqlite' && { account: aiUser ?? session.config.user })
+            ...(session.config.type !== 'sqlite' && {
+              account: access.user ?? session.config.user
+            })
           },
           tabs: listTabs(useTabs.getState()).map((t) => t.listed)
         },
@@ -170,7 +197,7 @@ const TOOLS: Record<
   read_tab: {
     title: () => 'Read a tab',
     run: async (args) => {
-      connected()
+      await allowed()
       const { tab, listed } = picked(args)
       const selection = tab.type === 'query' ? selectedText(tab.id) : undefined
       return {
@@ -182,7 +209,7 @@ const TOOLS: Record<
   show_tab: {
     title: () => 'Showed a tab',
     run: async (args) => {
-      connected()
+      await allowed()
       if (args['tab'] === undefined) throw new ToolError('“tab” is required.')
       const { tab } = picked(args)
       useTabs.getState().activate(tab.id)
@@ -192,14 +219,14 @@ const TOOLS: Record<
   list_tables: {
     title: () => 'Listed the tables',
     run: async () => {
-      const tables = await window.api.db.listTables(connected().connectionId)
+      const tables = await window.api.db.listTables((await allowed()).connectionId)
       return { value: { tables }, outcome: plural(tables.length, 'table') }
     }
   },
   describe_table: {
     title: (args) => `Read the structure of ${named(args)}`,
     run: async (args) => {
-      const session = connected()
+      const session = await allowed()
       const table = await findTable(session, args)
       const same = (a: TableRef): boolean => a.name === table.name && a.schema === table.schema
       const [columns, keys] = await Promise.all([
@@ -220,12 +247,12 @@ const TOOLS: Record<
   run_query: {
     title: () => 'Ran a query',
     detail: (args) => (typeof args['sql'] === 'string' ? args['sql'] : undefined),
-    run: (args) => runSql(connected(), text(args, 'sql'))
+    run: async (args) => runSql(await allowed(), text(args, 'sql'))
   },
   open_table: {
     title: (args) => `Opened ${named(args)}`,
     run: async (args) => {
-      const table = await findTable(connected(), args)
+      const table = await findTable(await allowed(), args)
       const view = args['view'] === 'structure' ? 'structure' : 'data'
       useTabs.getState().openTable({ schema: table.schema, name: table.name }, view)
       return { value: { opened: label(table), showing: view } }
@@ -234,7 +261,7 @@ const TOOLS: Record<
   open_diagram: {
     title: (args) => `Opened a diagram of ${named(args)}`,
     run: async (args) => {
-      const table = await findTable(connected(), args)
+      const table = await findTable(await allowed(), args)
       useTabs.getState().openDiagram({ schema: table.schema, name: table.name })
       return { value: { opened: `ER diagram of ${label(table)}` } }
     }
@@ -243,7 +270,7 @@ const TOOLS: Record<
     title: () => 'Wrote a query for you to run',
     detail: (args) => (typeof args['sql'] === 'string' ? args['sql'] : undefined),
     run: async (args) => {
-      connected()
+      await allowed()
       useTabs.getState().openQuery(undefined, text(args, 'sql'))
       return {
         value: {

@@ -679,6 +679,16 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       account may create tables in schema public, which that SQL can't take from one account
       alone; it says so, with the statement that ends it for all. Not tried on those versions.
     - Not done: a mode where the AI sees the schema but no rows.
+  - [x] Off until the user chooses (9 Dec 2026, the user's choice): a PostgreSQL or MySQL
+    connection's “AI access uses” is Not allowed, an account of the connection, or the account
+    connected as. It starts as Not allowed and is always on the form.
+    - Not allowed, or a connection that isn't saved, refuses every tool but `get_state`, which
+      then tells only the connection's name and type. SQLite is not affected.
+    - The main process refuses to open the AI's session; the page refuses the tools that read
+      through the user's own session. An AI session already open stays logged in after a change
+      to Not allowed, but the page stops using it.
+    - Susun doesn't check that the chosen account can only read.
+    - Tried on PostgreSQL 18 (`e2e/agent-account.spec.ts`). Not tried on MySQL.
   - [x] The user's tabs (9 Dec 2026): `get_state` numbers the tabs as the user sees them (through
     the panes in reading order, along each tab bar) and marks the one in front; `read_tab` reads a
     tab by number, or the one in front; `show_tab` brings one forward.

@@ -103,33 +103,42 @@ describe('accounts', () => {
       config: result.config,
       accounts: ACCOUNTS,
       account: 0,
-      aiAccount: null
+      aiAccess: 'off'
     })
   })
 })
 
-describe('the AI account', () => {
+describe('AI access', () => {
   const saved = { id: 'x', name: 'Shop', config: CONFIG, accounts: ACCOUNTS }
+  const kept = { ...saved, aiAccess: 'account' as const, aiAccountId: 'a2' }
 
-  it('is none until one is chosen', () => {
-    expect(draftFromSaved(saved).aiAccount).toBeNull()
-    expect(toSaveInput(draftFromSaved(saved), 'Shop', CONFIG).aiAccount).toBeNull()
+  it('is off until the user chooses', () => {
+    expect(emptyDraft().aiAccess).toBe('off')
+    expect(draftFromSaved(saved).aiAccess).toBe('off')
+    expect(toSaveInput(draftFromSaved(saved), 'Shop', CONFIG).aiAccess).toBe('off')
   })
 
-  it('opens on the saved one and saves it', () => {
-    const draft = draftFromSaved({ ...saved, aiAccountId: 'a2' })
-    expect(draft.aiAccount).toBe(1)
-    expect(toSaveInput(draft, 'Shop', CONFIG).aiAccount).toBe(1)
+  it('can be the account the user is connected as', () => {
+    const draft = draftFromSaved({ ...saved, aiAccess: 'own' })
+    expect(draft.aiAccess).toBe('own')
+    expect(toSaveInput(draft, 'Shop', CONFIG).aiAccess).toBe('own')
+    expect(removeAccount({ ...draft, account: 1 }).aiAccess).toBe('own')
   })
 
-  it('is none again when its account is removed', () => {
-    const draft = { ...draftFromSaved({ ...saved, aiAccountId: 'a2' }), account: 1 }
-    expect(removeAccount(draft).aiAccount).toBeNull()
+  it('opens on the saved account and saves it', () => {
+    const draft = draftFromSaved(kept)
+    expect(draft.aiAccess).toBe(1)
+    expect(toSaveInput(draft, 'Shop', CONFIG).aiAccess).toBe(1)
+  })
+
+  it('is off again when its account is removed, or is gone', () => {
+    expect(removeAccount({ ...draftFromSaved(kept), account: 1 }).aiAccess).toBe('off')
+    expect(draftFromSaved({ ...kept, aiAccountId: 'nope' }).aiAccess).toBe('off')
   })
 
   it('follows its account when one before it is removed', () => {
-    const draft = { ...draftFromSaved({ ...saved, aiAccountId: 'a2' }), account: 0 }
-    const after = removeAccount(draft)
-    expect(after.accounts[after.aiAccount ?? -1]?.id).toBe('a2')
+    const after = removeAccount({ ...draftFromSaved(kept), account: 0 })
+    expect(after.aiAccess).toBe(0)
+    expect(after.accounts[0].id).toBe('a2')
   })
 })

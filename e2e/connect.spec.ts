@@ -80,3 +80,30 @@ test('the password field shows and hides its text', async () => {
     'true'
   )
 })
+
+test('AI access is not allowed on a server connection until an account is chosen', async () => {
+  const { page } = t
+  const type = page.getByRole('combobox', { name: 'Type' })
+  await type.click()
+  await page.getByRole('option', { name: 'PostgreSQL' }).click()
+  await page.getByRole('textbox', { name: 'User' }).fill('owner')
+
+  const ai = page.getByRole('combobox', { name: 'AI access uses' })
+  await expect(ai).toHaveText(/Not allowed/)
+  await expect(page.getByText('AI apps can’t read this database.')).toBeVisible()
+  await ai.click()
+  await expect(page.getByRole('option')).toHaveText([
+    'Not allowed',
+    'owner',
+    'The account you’re connected as'
+  ])
+  await page.getByRole('option', { name: 'owner' }).click()
+  await expect(ai).toHaveText(/owner/)
+  await expect(page.getByText(/Choose one that can only read/)).toBeVisible()
+
+  // A SQLite file has no accounts.
+  await type.click()
+  await page.getByRole('option', { name: 'SQLite' }).click()
+  await expect(ai).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'User' }).or(type).first().waitFor()
+})

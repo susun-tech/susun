@@ -6,6 +6,7 @@
 import { randomUUID } from 'crypto'
 import { safeStorage } from 'electron'
 import type {
+  AiAccess,
   ConnectionConfig,
   SavedAccount,
   SavedConnection,
@@ -13,6 +14,9 @@ import type {
 } from '@shared/types'
 import { forgetSavedConnection } from './library'
 import { store } from './store'
+
+// In the ai_account column: AI apps' queries log in as the account connected as.
+const OWN = 'own'
 
 interface Row {
   id: string
@@ -69,7 +73,10 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
     }))
   )
   const accountId = accounts[input.account]?.id ?? null
-  const aiAccountId = (input.aiAccount != null && accounts[input.aiAccount]?.id) || null
+  // What the ai_account column holds: an account's id, 'own', or null for 'off'.
+  const aiAccountId =
+    typeof input.aiAccess === 'number' ? (accounts[input.aiAccess]?.id ?? null) : null
+  const ai = aiAccountId ?? (input.aiAccess === 'own' ? OWN : null)
 
   const db = store()
   db.transaction(() => {
@@ -78,12 +85,12 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
         .prepare(
           'update connections set name = ?, config = ?, account = ?, ai_account = ? where id = ?'
         )
-        .run(name, stored, accountId, aiAccountId, id)
+        .run(name, stored, accountId, ai, id)
       if (changes === 0) throw new Error('Saved connection not found')
     } else {
       db.prepare(
         'insert into connections (id, name, config, account, ai_account) values (?, ?, ?, ?, ?)'
-      ).run(id, name, stored, accountId, aiAccountId)
+      ).run(id, name, stored, accountId, ai)
     }
     // An account id from the renderer that isn't this connection's becomes a new account.
     const kept = new Set(
@@ -114,6 +121,8 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
     config: withLogin(config, saved, accountId),
     accounts: saved,
     accountId: accountId ?? undefined,
+    aiAccess:
+      config.type === 'sqlite' ? 'own' : aiAccountId ? 'account' : ai === OWN ? 'own' : 'off',
     aiAccountId: aiAccountId ?? undefined
   }
 }
@@ -127,13 +136,18 @@ export async function removeConnection(id: string): Promise<void> {
   forgetSavedConnection(id)
 }
 
-// The login AI apps' queries use on a saved connection, if it has one chosen.
-export async function aiLogin(
+// Whether AI apps may read a saved connection's database, with the login their queries use when
+// it keeps an account for them. A connection that is gone allows nothing.
+export async function aiAccessOf(
   id: string
-): Promise<Pick<SavedAccount, 'user' | 'password'> | undefined> {
+): Promise<{ mode: AiAccess; login?: Pick<SavedAccount, 'user' | 'password'> }> {
   const saved = (await listConnections()).find((c) => c.id === id)
-  const account = saved?.accounts.find((a) => a.id === saved.aiAccountId)
-  return account && { user: account.user, password: account.password }
+  if (!saved) return { mode: 'off' }
+  const account = saved.accounts.find((a) => a.id === saved.aiAccountId)
+  if (saved.aiAccess !== 'account') return { mode: saved.aiAccess }
+  return account
+    ? { mode: 'account', login: { user: account.user, password: account.password } }
+    : { mode: 'off' }
 }
 
 // It was just connected to, as `accountId` (if that is one of its accounts), which puts it first
@@ -177,13 +191,22 @@ async function toSaved(row: Row, accountRows: AccountRow[]): Promise<SavedConnec
   const accountId = accounts.some((a) => a.id === row.account)
     ? (row.account ?? undefined)
     : accounts[0]?.id
+  const aiAccountId = accounts.find((a) => a.id === row.ai_account)?.id
   return {
     id: row.id,
     name: row.name,
     config: withLogin(stored, accounts, accountId ?? null),
     accounts,
     accountId,
-    aiAccountId: accounts.find((a) => a.id === row.ai_account)?.id,
+    aiAccess:
+      stored.type === 'sqlite'
+        ? 'own'
+        : aiAccountId
+          ? 'account'
+          : row.ai_account === OWN
+            ? 'own'
+            : 'off',
+    aiAccountId,
     lastUsedAt: row.last_used ?? undefined
   }
 }

@@ -19,8 +19,9 @@ export interface DraftAccount {
 // The connection form's state. Server and SQLite fields sit side by side so switching the type
 // back and forth keeps what was typed. `id` is set when editing a saved connection. A server
 // connection has one or more accounts, and the User and Password fields edit the one at index
-// `account`, which is the one Connect connects as. `aiAccount` is the index of the one AI apps'
-// queries run as, or null for whichever the user is connected as.
+// `account`, which is the one Connect connects as. `aiAccess` says whether AI apps may read
+// the database: 'off', 'own' (as the account the user is connected as) or the index of the account
+// their queries log in as.
 export interface Draft {
   id?: string
   name: string
@@ -29,7 +30,7 @@ export interface Draft {
   port: string
   accounts: DraftAccount[]
   account: number
-  aiAccount: number | null
+  aiAccess: 'off' | 'own' | number
   database: string
   ssl: SslMode
   file: string
@@ -43,7 +44,7 @@ export function emptyDraft(): Draft {
     port: DEFAULT_PORTS.postgres,
     accounts: [{ user: '', password: '' }],
     account: 0,
-    aiAccount: null,
+    aiAccess: 'off',
     database: '',
     ssl: 'off',
     file: ''
@@ -58,6 +59,7 @@ export function draftFromSaved({
   config,
   accounts,
   accountId,
+  aiAccess,
   aiAccountId
 }: ConnectionSource): Draft {
   if (config.type === 'sqlite')
@@ -84,7 +86,7 @@ export function draftFromSaved({
     port: String(port),
     accounts: drafts,
     account,
-    aiAccount: aiIndex >= 0 ? aiIndex : null,
+    aiAccess: aiAccess === 'account' ? (aiIndex >= 0 ? aiIndex : 'off') : (aiAccess ?? 'off'),
     database,
     // Connections saved before SSL modes existed have no `ssl`.
     ssl: ssl ?? 'off'
@@ -113,10 +115,10 @@ export function removeAccount(draft: Draft): Draft {
   if (draft.accounts.length <= 1) return draft
   const removed = draft.account
   const accounts = draft.accounts.filter((_, i) => i !== removed)
-  // The AI's account keeps pointing at the same one, or at none if it was the one removed.
-  const ai = draft.aiAccount
-  const aiAccount = ai === null || ai === removed ? null : ai > removed ? ai - 1 : ai
-  return { ...draft, accounts, account: Math.max(0, removed - 1), aiAccount }
+  // The AI's account keeps pointing at the same one. If it was the one removed, AI access is off.
+  const ai = draft.aiAccess
+  const aiAccess = typeof ai !== 'number' ? ai : ai === removed ? 'off' : ai > removed ? ai - 1 : ai
+  return { ...draft, accounts, account: Math.max(0, removed - 1), aiAccess }
 }
 
 // What the account picker calls an account.
@@ -137,7 +139,7 @@ export function toSaveInput(
     config,
     accounts,
     account: draft.account,
-    aiAccount: draft.aiAccount
+    aiAccess: draft.aiAccess
   }
 }
 

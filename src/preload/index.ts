@@ -30,7 +30,7 @@ const api: Api = {
       invoke('db:switchAccount', connectionId, login, accountId),
     reconnect: (connectionId) => invoke('db:reconnect', connectionId),
     openSession: (connectionId, readOnly) => invoke('db:openSession', connectionId, readOnly),
-    aiUser: (connectionId) => invoke('db:aiUser', connectionId),
+    aiAccess: (connectionId) => invoke('db:aiAccess', connectionId),
     closeSession: (sessionId) => invoke('db:closeSession', sessionId),
     applyChanges: (connectionId, statements) => invoke('db:applyChanges', connectionId, statements),
     listTables: (connectionId) => invoke('db:listTables', connectionId),

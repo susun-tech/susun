@@ -29,9 +29,15 @@ import type {
   SqlFile,
   UpdatesApi
 } from '@shared/api'
-import type { ConnectionConfig, FeedbackDetails } from '@shared/types'
+import type { AiAccessState, ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
-import { aiLogin, listConnections, markUsed, removeConnection, saveConnection } from './connections'
+import {
+  aiAccessOf,
+  listConnections,
+  markUsed,
+  removeConnection,
+  saveConnection
+} from './connections'
 import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient } from './db'
 import { errorMessage } from './db/errors'
 import { sendFeedback } from './feedback'
@@ -86,6 +92,16 @@ interface OpenSession {
   // The user name it logs in as when that is the connection's AI account, which a switch of the
   // user's account leaves be. Undefined when it logs in as the connection's own account.
   pinnedUser?: string
+}
+
+// Whether AI apps may read an open connection's database, and the login their queries use. A
+// SQLite file has no accounts and is opened read-only for them, so it is always allowed; a server
+// connection says in its saved connection, and one not saved has nowhere to.
+async function savedAiAccess(
+  open: OpenConnection
+): Promise<{ mode: AiAccessState['mode']; login?: { user: string; password: string } }> {
+  if (open.config.type === 'sqlite') return { mode: 'own' }
+  return open.savedId ? aiAccessOf(open.savedId) : { mode: 'unsaved' }
 }
 
 const openConnections = new Map<string, OpenConnection>()
@@ -212,11 +228,20 @@ const db: Handlers<DbApi> = {
       if (readOnly) throw new Error('An in-memory database has no read-only session.')
       return connectionId
     }
-    // A read-only session is the AI's: it logs in as the account chosen for that, if one is.
-    const login =
-      readOnly && open.savedId && open.config.type !== 'sqlite'
-        ? await aiLogin(open.savedId)
-        : undefined
+    // A read-only session is the AI's: a server connection must allow it, and it logs in as the
+    // account kept for that, if one is.
+    const access = readOnly ? await savedAiAccess(open) : undefined
+    if (access?.mode === 'unsaved') {
+      throw new Error(
+        'AI access needs a saved connection. Ask the user to save this connection in Susun and choose an account under “AI access uses”.'
+      )
+    }
+    if (access?.mode === 'off') {
+      throw new Error(
+        'AI access is not allowed on this connection. The user can allow it in Susun: Edit connection, then “AI access uses”.'
+      )
+    }
+    const login = access?.login
     const pinned = login !== undefined
     const config = login ? { ...open.config, ...login } : open.config
     const client = sessionClient(config, undefined, readOnly)
@@ -235,16 +260,23 @@ const db: Handlers<DbApi> = {
     open.sessions.add(id)
     return id
   },
-  async aiUser(_event, connectionId) {
+  async aiAccess(_event, connectionId) {
     const open = openConnections.get(connectionId)
-    if (!open?.savedId || open.config.type === 'sqlite') return null
+    if (!open) throw new Error('Connection is closed')
+    const { mode, login } = await savedAiAccess(open)
+    // Not allowed now, whatever a session opened earlier logged in as.
+    if (mode === 'off' || mode === 'unsaved') return { mode }
     // What an open read-only session really logged in as, which a later change to the saved
     // connection doesn't alter; with none open, what the next one will.
     for (const sessionId of open.sessions) {
       const session = openSessions.get(sessionId)
-      if (session?.readOnly) return session.pinnedUser ?? null
+      if (session?.readOnly) {
+        return session.pinnedUser === undefined
+          ? { mode: 'own' }
+          : { mode: 'account', user: session.pinnedUser }
+      }
     }
-    return (await aiLogin(open.savedId))?.user ?? null
+    return login ? { mode, user: login.user } : { mode }
   },
   closeSession: (_event, sessionId) => closeSession(sessionId),
   async applyChanges(_event, connectionId, statements) {

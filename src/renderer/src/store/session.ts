@@ -20,7 +20,7 @@ export interface Session {
 // What the connection form is filled in from: a saved connection, or (without an id) one that
 // isn't saved, as `config` says.
 export type ConnectionSource = Pick<SavedConnection, 'name' | 'config'> &
-  Partial<Pick<SavedConnection, 'id' | 'accounts' | 'accountId' | 'aiAccountId'>>
+  Partial<Pick<SavedConnection, 'id' | 'accounts' | 'accountId' | 'aiAccess' | 'aiAccountId'>>
 
 // What the connect screen opens on after a connection closes: a connection's form (Edit
 // Connection, or a switch to it that failed), with the error if connecting failed.

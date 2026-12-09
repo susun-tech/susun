@@ -40,22 +40,28 @@ async function tool(name: string, args: Record<string, unknown> = {}): Promise<u
     })
   })
   const body = (await response.json()) as { result: { content: { text: string }[] } }
-  return JSON.parse(body.result.content[0].text)
+  const [{ text }] = body.result.content
+  try {
+    return JSON.parse(text)
+  } catch {
+    // An error in plain words.
+    return text
+  }
 }
 
 const whoRuns = async (): Promise<unknown> =>
   ((await tool('run_query', { sql: 'select current_user' })) as { rows: unknown[][] }).rows[0][0]
 
-// Saves the connection with its three accounts, the AI's chosen or not, and connects as the first.
-async function connect(aiAccount: number | null): Promise<void> {
+// Saves the connection with its three accounts and what AI access uses, and connects as the first.
+async function connect(aiAccess: 'off' | 'own' | number): Promise<void> {
   await page.evaluate(
-    ([host, port, database, roles, password, aiAccount]) =>
+    ([host, port, database, roles, password, aiAccess]) =>
       (window as unknown as { api: Api }).api.connections.save({
         name: 'accounts',
         config: { type: 'postgres', host, port, database, user: '', password: '', ssl: 'off' },
         accounts: roles.map((user) => ({ user, password })),
         account: 0,
-        aiAccount
+        aiAccess
       }),
     [
       admin?.hostname ?? '',
@@ -63,7 +69,7 @@ async function connect(aiAccount: number | null): Promise<void> {
       decodeURIComponent(admin?.pathname.slice(1) ?? ''),
       ROLES,
       PASSWORD,
-      aiAccount
+      aiAccess
     ] as const
   )
   await page.reload()
@@ -122,12 +128,61 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
   await page.getByRole('tab', { name: 'Tables' }).click()
 })
 
-test('with none chosen they log in as the user’s account, and the app says so', async () => {
-  await connect(null)
+test('they log in as the user’s account when the user chooses that, and the app says so', async () => {
+  await connect('own')
   expect(await whoRuns()).toBe('susun_e2e_owner')
 
   await page.getByRole('tab', { name: /^AI activity/ }).click()
   const note = page.getByRole('note', { name: 'The AI’s account' })
   await expect(note).toContainText('AI queries log in as your account, susun_e2e_owner')
   await expect(note.getByRole('button', { name: 'Copy SQL to make one' })).toBeVisible()
+})
+
+test('until the user chooses, an AI app reads nothing of the database', async () => {
+  await connect('off')
+  expect(await tool('get_state')).toEqual({
+    connected: true,
+    connection: { name: 'accounts', database: 'postgres' },
+    aiAccess: expect.stringMatching(/not allowed/)
+  })
+  for (const [name, args] of [
+    ['list_tables', {}],
+    ['describe_table', { name: 'pg_class' }],
+    ['run_query', { sql: 'select 1' }],
+    ['open_table', { name: 'pg_class' }],
+    ['open_query', { sql: 'select 1' }],
+    ['read_tab', {}]
+  ] as const) {
+    expect(await tool(name, args), name).toMatch(/AI access is not allowed on this connection/)
+  }
+  await expect(page.getByRole('tab')).toHaveCount(4)
+
+  await page.getByRole('tab', { name: /^AI activity/ }).click()
+  const note = page.getByRole('note', { name: 'The AI’s account' })
+  await expect(note).toContainText('AI apps can’t read this database')
+  await expect(note.getByRole('button', { name: 'Copy SQL to make one' })).toBeVisible()
+})
+
+test('a connection that isn’t saved has nowhere to allow it, so it is refused', async () => {
+  await page.getByLabel('Host').fill(admin?.hostname ?? '')
+  await page.getByLabel('Port').fill(admin?.port || '5432')
+  await page.getByRole('textbox', { name: 'User' }).fill(ROLES[0])
+  await page.locator('input[type="password"]').fill(PASSWORD)
+  await page.getByLabel('Database').fill(decodeURIComponent(admin?.pathname.slice(1) ?? ''))
+  // Even with an account chosen: the choice is kept only by saving.
+  await page.getByRole('combobox', { name: 'AI access uses' }).click()
+  await page.getByRole('option', { name: 'The account you’re connected as' }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await page.getByRole('button', { name: /^Connection: / }).waitFor()
+  status = await page.evaluate(async () => {
+    const api = (window as unknown as { api: Api }).api
+    await api.settings.set({ aiAccess: true })
+    for (;;) {
+      const s = await api.agent.status()
+      if (s.listening || s.error) return s
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  })
+  expect(await tool('run_query', { sql: 'select 1' })).toMatch(/needs a saved connection/)
+  expect(await tool('list_tables')).toMatch(/needs a saved connection/)
 })

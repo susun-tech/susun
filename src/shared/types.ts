@@ -38,6 +38,18 @@ export interface SavedAccount {
   password: string
 }
 
+// Whether AI apps may read a connection's database: not at all, as the account the user is
+// connected as, or as an account kept for it.
+export type AiAccess = 'off' | 'own' | 'account'
+
+// What AI apps may do on an open connection now (`DbApi.aiAccess`). 'unsaved' is a server
+// connection that isn't saved, which has nowhere to say, so it is refused like 'off'. `user` is
+// the account's user name with 'account'.
+export interface AiAccessState {
+  mode: AiAccess | 'unsaved'
+  user?: string
+}
+
 // A connection saved on the connect screen. A server connection has one or more accounts, the
 // logins it can connect as; `config` has the user and password of `accountId`'s, the one last
 // connected as (or the first).
@@ -48,8 +60,10 @@ export interface SavedConnection {
   // In the order the form shows them. None for SQLite.
   accounts: SavedAccount[]
   accountId?: string
-  // The account AI apps' queries run as (AI access), whichever account the user is connected
-  // as. Unset, they run as the user's.
+  // Whether AI apps may read the database (AI access), which a server connection must say:
+  // 'off' until the user chooses. SQLite has no accounts and is always readable.
+  aiAccess: AiAccess
+  // With 'account', the account AI apps' queries log in as, whichever one the user is on.
   aiAccountId?: string
   // When it was last connected to, in ms since the epoch, if ever.
   lastUsedAt?: number
@@ -58,15 +72,15 @@ export interface SavedConnection {
 // What `api.connections.save` takes: without an `id` it adds a connection, with one it replaces
 // that saved connection. A server connection's logins are in `accounts` (the user and password in
 // `config` are ignored): one without an `id` is added, and a saved one left out is deleted.
-// `account` is the index of the one to connect as next, and `aiAccount` of the one AI apps'
-// queries run as, if one is chosen.
+// `account` is the index of the one to connect as next. `aiAccess` is 'off', 'own', or the index
+// of the account AI apps' queries log in as; left out, it is 'off'.
 export interface SavedConnectionInput {
   id?: string
   name: string
   config: ConnectionConfig
   accounts: AccountInput[]
   account: number
-  aiAccount?: number | null
+  aiAccess?: 'off' | 'own' | number
 }
 
 export interface AccountInput {

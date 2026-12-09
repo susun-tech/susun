@@ -1,7 +1,10 @@
-import { HistoryIcon, SavedQueriesIcon, TablesIcon } from '@renderer/components/icons'
+import { useState } from 'react'
+import { AiIcon, HistoryIcon, SavedQueriesIcon, TablesIcon } from '@renderer/components/icons'
 import { moveFocus } from '@renderer/components/roving'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui-sdk/tooltip'
 import { SidePanel } from '@renderer/components/SidePanel'
+import { AgentActivity } from '@renderer/features/agent/AgentActivity'
+import { useAgent } from '@renderer/store/agent'
 import { useLayout, type SidebarView } from '@renderer/store/layout'
 import type { Session } from '@renderer/store/session'
 import { ConnectionBar } from './ConnectionBar'
@@ -12,15 +15,21 @@ import { TableList } from './TableList'
 const VIEWS: { id: SidebarView; label: string; icon: React.JSX.Element }[] = [
   { id: 'tables', label: 'Tables', icon: <TablesIcon /> },
   { id: 'saved', label: 'Saved queries', icon: <SavedQueriesIcon /> },
-  { id: 'history', label: 'Recent queries', icon: <HistoryIcon /> }
+  { id: 'history', label: 'Recent queries', icon: <HistoryIcon /> },
+  { id: 'ai', label: 'AI activity', icon: <AiIcon /> }
 ]
 
 // The workspace's left side: the activity bar, which picks a view (tables, saved queries, recent
-// queries), the view, and the connection bar beneath both. The views stay mounted while hidden,
+// queries, AI activity), the view, and the connection bar beneath both. The AI activity button
+// shows a dot when an AI app has done something since that view was last open. The views stay mounted while hidden,
 // so each keeps its filter and scroll, and the tables aren't fetched again.
 export function Sidebar({ session }: { session: Session }): React.JSX.Element {
   const view = useLayout((s) => s.sidebarView)
   const setView = useLayout((s) => s.setSidebarView)
+  const aiCount = useAgent((s) => s.count)
+  const [aiSeen, setAiSeen] = useState(aiCount)
+  if (view === 'ai' && aiSeen !== aiCount) setAiSeen(aiCount)
+  const aiNew = aiCount > aiSeen
 
   return (
     <SidePanel id="sidebar" side="left" resizeLabel="Resize the sidebar" className="select-none">
@@ -42,7 +51,7 @@ export function Sidebar({ session }: { session: Session }): React.JSX.Element {
                       type="button"
                       role="tab"
                       aria-selected={selected}
-                      aria-label={v.label}
+                      aria-label={v.id === 'ai' && aiNew ? `${v.label} (new)` : v.label}
                       tabIndex={selected ? 0 : -1}
                       onClick={() => setView(v.id)}
                       className={`focus-ring relative flex h-10 w-full items-center justify-center ${
@@ -53,6 +62,9 @@ export function Sidebar({ session }: { session: Session }): React.JSX.Element {
                         <span className="absolute inset-y-2 left-0 w-0.5 rounded-r bg-accent" />
                       )}
                       {v.icon}
+                      {v.id === 'ai' && aiNew && (
+                        <span className="absolute top-2 right-2.5 size-1.5 rounded-full bg-accent" />
+                      )}
                     </button>
                   }
                 />
@@ -70,6 +82,9 @@ export function Sidebar({ session }: { session: Session }): React.JSX.Element {
           </div>
           <div className={view === 'history' ? 'contents' : 'hidden'}>
             <History connectionId={session.connectionId} />
+          </div>
+          <div className={view === 'ai' ? 'contents' : 'hidden'}>
+            <AgentActivity />
           </div>
         </div>
       </div>

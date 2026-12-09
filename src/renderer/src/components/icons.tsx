@@ -24,12 +24,13 @@ import {
   Plus,
   Power,
   RotateCw,
+  Sparkles,
   Table2,
   Trash2,
+  type LucideIcon,
   Unplug,
   UserRound,
-  X,
-  type LucideIcon
+  X
 } from 'lucide-react'
 
 // Susun's icons, from Lucide (lucide-react). Each is named for what
@@ -91,3 +92,4 @@ export const ExpandAllIcon = sized(ChevronsUpDown, NORMAL)
 export const TablesIcon = sized(Database, LARGE)
 export const SavedQueriesIcon = sized(FileCode, LARGE)
 export const HistoryIcon = sized(History, LARGE)
+export const AiIcon = sized(Sparkles, LARGE)

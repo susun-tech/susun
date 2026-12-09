@@ -10,6 +10,7 @@ function connectionId(): string | null {
 // Whether the tab has SQL that isn't saved: changed since it was read from or saved to its file,
 // or, for a tab not on a file, any SQL other than what it was opened with.
 export function isDirty(tab: QueryTabState): boolean {
+  if (tab.ai) return false
   if (tab.file) return tab.sql !== tab.file.savedSql
   return tab.sql.trim() !== '' && tab.sql !== tab.initialSql
 }

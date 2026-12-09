@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AllCommunityModule, ModuleRegistry } from 'ag-grid-community'
 import App from './App'
+import { listenForAgent } from './features/agent/actions'
 import { listenForCommands } from './commands'
 import { FeedbackWindow } from './features/feedback/FeedbackWindow'
 import { SettingsWindow } from './features/settings/SettingsWindow'
@@ -20,7 +21,10 @@ const page =
   ) : location.hash === '#feedback' ? (
     <FeedbackWindow />
   ) : null
-if (!page) listenForCommands()
+if (!page) {
+  listenForCommands()
+  listenForAgent()
+}
 followUpdates()
 
 createRoot(document.getElementById('root')!).render(<StrictMode>{page ?? <App />}</StrictMode>)

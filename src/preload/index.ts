@@ -29,7 +29,7 @@ const api: Api = {
     switchAccount: (connectionId, login, accountId) =>
       invoke('db:switchAccount', connectionId, login, accountId),
     reconnect: (connectionId) => invoke('db:reconnect', connectionId),
-    openSession: (connectionId) => invoke('db:openSession', connectionId),
+    openSession: (connectionId, readOnly) => invoke('db:openSession', connectionId, readOnly),
     closeSession: (sessionId) => invoke('db:closeSession', sessionId),
     applyChanges: (connectionId, statements) => invoke('db:applyChanges', connectionId, statements),
     listTables: (connectionId) => invoke('db:listTables', connectionId),
@@ -78,6 +78,11 @@ const api: Api = {
     details: () => invoke('feedback:details'),
     send: (input) => invoke('feedback:send', input)
   },
+  agent: {
+    status: () => invoke('agent:status'),
+    newToken: () => invoke('agent:newToken'),
+    reply: (id, result) => invoke('agent:reply', id, result)
+  },
   app: {
     confirmSave: (titles, reason) => invoke('app:confirmSave', titles, reason),
     closeWindow: () => invoke('app:closeWindow'),
@@ -85,7 +90,9 @@ const api: Api = {
     onCommand: (listener) => listen('app:command', listener),
     onSettingsChanged: (listener) => listen('app:settingsChanged', listener),
     onConnectionChanged: (listener) => listen('app:connectionChanged', listener),
-    onUpdateChanged: (listener) => listen('app:updateChanged', listener)
+    onUpdateChanged: (listener) => listen('app:updateChanged', listener),
+    onAgentChanged: (listener) => listen('app:agentChanged', listener),
+    onAgentCall: (listener) => listen('app:agentCall', listener)
   }
 }
 

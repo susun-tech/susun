@@ -16,7 +16,8 @@ const isBoolean = (value: unknown): boolean => typeof value === 'boolean'
 // Whether a value is one the setting can have.
 const VALID: Record<Key, (value: unknown) => boolean> = {
   askToSaveQueries: isBoolean,
-  checkForUpdates: (value) => value === null || isBoolean(value)
+  checkForUpdates: (value) => value === null || isBoolean(value),
+  aiAccess: isBoolean
 }
 
 // Told of every change, in this process (the updater follows its setting).

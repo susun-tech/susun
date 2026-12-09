@@ -50,7 +50,11 @@ const MIGRATIONS = [
   update connections set
     account = (select a.id from accounts a where a.connection = connections.id),
     config = json_remove(config, '$.user');
-  alter table connections drop column password;`
+  alter table connections drop column password;`,
+  `create table secrets ( -- small secrets of the app's own, like the AI access token
+    key text primary key,
+    value blob not null -- encrypted with safeStorage
+  )`
 ]
 
 let db: Database.Database | undefined

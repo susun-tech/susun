@@ -1,3 +1,4 @@
+import type { AgentCall, AgentResult, AgentStatus } from './agent'
 import type {
   ColumnInfo,
   ConnectionConfig,
@@ -29,6 +30,7 @@ export interface Api {
   settings: SettingsApi
   updates: UpdatesApi
   feedback: FeedbackApi
+  agent: AgentApi
   app: AppApi
 }
 
@@ -58,8 +60,10 @@ export interface DbApi {
   reconnect(connectionId: string): Promise<void>
   // Opens another session on the connection and returns its id. Each query tab has one. An
   // in-memory SQLite database exists only in the connection's own session, so for one this
-  // returns the connection id.
-  openSession(connectionId: string): Promise<string>
+  // returns the connection id. A `readOnly` session can't change the database (the AI's queries
+  // run in one): it runs only statements that read, each in a read-only transaction. An in-memory
+  // SQLite database has none, so this rejects.
+  openSession(connectionId: string, readOnly?: boolean): Promise<string>
   // Closes a session from `openSession`, stopping its running query. Does nothing for a connection
   // id or a session already closed.
   closeSession(sessionId: string): Promise<void>
@@ -171,6 +175,16 @@ export interface FeedbackApi {
   send(input: FeedbackInput): Promise<void>
 }
 
+// AI access: the MCP server AI apps connect to (src/main/agent). It is on while the `aiAccess`
+// setting is; its state reaches every window through `AppApi.onAgentChanged`.
+export interface AgentApi {
+  status(): Promise<AgentStatus>
+  // Replaces the token, so an AI app set up with the old one can no longer connect.
+  newToken(): Promise<AgentStatus>
+  // This page's answer to a tool call it was sent (`AppApi.onAgentCall`).
+  reply(id: string, result: AgentResult): Promise<void>
+}
+
 // Why query tabs with unsaved SQL are about to close.
 export type CloseReason = 'close-tab' | 'disconnect' | 'switch' | 'close-window'
 
@@ -201,6 +215,9 @@ export interface AppEvents {
   'app:settingsChanged': Settings
   'app:connectionChanged': ConnectionChange
   'app:updateChanged': UpdateState
+  'app:agentChanged': AgentStatus
+  // A tool call from an AI app for this window's page to carry out and answer.
+  'app:agentCall': AgentCall
 }
 
 export interface AppApi {
@@ -217,6 +234,8 @@ export interface AppApi {
   onSettingsChanged(listener: (settings: Settings) => void): () => void
   onConnectionChanged(listener: (change: ConnectionChange) => void): () => void
   onUpdateChanged(listener: (state: UpdateState) => void): () => void
+  onAgentChanged(listener: (status: AgentStatus) => void): () => void
+  onAgentCall(listener: (call: AgentCall) => void): () => void
 }
 
 // How a handler's outcome crosses IPC. An error thrown in a handler would reach the renderer

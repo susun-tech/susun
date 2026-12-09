@@ -31,9 +31,12 @@ export class SqliteClient implements DbClient {
   private nextId = 0
   private pending = new Map<number, Pending>()
   private lostListener?: (reason: string) => void
+  // Opens the file read-only, so SQLite itself refuses a write.
+  private readOnly: boolean
 
-  constructor(config: SqliteConnectionConfig) {
+  constructor(config: SqliteConnectionConfig, readOnly = false) {
     this.config = config
+    this.readOnly = readOnly
   }
 
   async connect(): Promise<void> {
@@ -112,7 +115,7 @@ export class SqliteClient implements DbClient {
       child.once('spawn', resolve)
       child.once('exit', () => reject(new Error('The SQLite process failed to start')))
     })
-    await this.post(child, 'open', this.config.file)
+    await this.post(child, 'open', this.config.file, this.readOnly)
   }
 
   private async call<M extends keyof SqliteMethods>(

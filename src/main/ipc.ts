@@ -14,6 +14,7 @@ import {
   type WebContents
 } from 'electron'
 import type {
+  AgentApi,
   AppApi,
   AppEvents,
   ConnectionsApi,
@@ -29,8 +30,9 @@ import type {
   UpdatesApi
 } from '@shared/api'
 import type { ConnectionConfig, FeedbackDetails } from '@shared/types'
+import { agentReply, agentStatus, resetAgentToken } from './agent/server'
 import { listConnections, markUsed, removeConnection, saveConnection } from './connections'
-import { ReconnectingClient, createClient } from './db'
+import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient } from './db'
 import { errorMessage } from './db/errors'
 import { sendFeedback } from './feedback'
 import {
@@ -79,6 +81,8 @@ interface OpenConnection {
 interface OpenSession {
   client: ReconnectingClient
   connectionId: string
+  // It can't change the database (`DbApi.openSession`).
+  readOnly: boolean
 }
 
 const openConnections = new Map<string, OpenConnection>()
@@ -93,12 +97,17 @@ function isInMemory(config: ConnectionConfig): boolean {
 // A client for a session, which replaces its connection if it is lost.
 function sessionClient(
   config: ConnectionConfig,
-  onChange?: (lost: boolean) => void
+  onChange?: (lost: boolean) => void,
+  readOnly = false
 ): ReconnectingClient {
-  return new ReconnectingClient(() => createClient(config), {
+  return new ReconnectingClient(() => clientFor(config, readOnly), {
     inMemory: isInMemory(config),
     onChange
   })
+}
+
+function clientFor(config: ConnectionConfig, readOnly: boolean): DbClient {
+  return readOnly ? createReadOnlyClient(config) : createClient(config)
 }
 
 // The client of a session, or of a connection's own session.
@@ -180,7 +189,8 @@ const db: Handlers<DbApi> = {
     open.key = connectionKey(config, open.savedId)
     const name = user ? `“${user}”` : 'the new account'
     for (const sessionId of open.sessions) {
-      openSessions.get(sessionId)?.client.switchLater(() => createClient(config), name)
+      const session = openSessions.get(sessionId)
+      session?.client.switchLater(() => clientFor(config, session.readOnly), name)
     }
     if (open.savedId) markUsed(open.savedId, accountId)
   },
@@ -189,13 +199,16 @@ const db: Handlers<DbApi> = {
     if (!open) throw new Error('Connection is closed')
     await open.client.reconnect()
   },
-  async openSession(_event, connectionId) {
+  async openSession(_event, connectionId, readOnly = false) {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
     // A second connection to ':memory:' would be a new, empty database.
-    if (isInMemory(open.config)) return connectionId
+    if (isInMemory(open.config)) {
+      if (readOnly) throw new Error('An in-memory database has no read-only session.')
+      return connectionId
+    }
     const { config } = open
-    const client = sessionClient(config)
+    const client = sessionClient(config, undefined, readOnly)
     await client.connect()
     // Disconnected (or the window closed) while this was connecting.
     if (openConnections.get(connectionId) !== open) {
@@ -203,9 +216,9 @@ const db: Handlers<DbApi> = {
       throw new Error('Connection is closed')
     }
     // Switched account while this was connecting, so this is the old account's connection.
-    if (open.config !== config) await client.switchNow(() => createClient(open.config))
+    if (open.config !== config) await client.switchNow(() => clientFor(open.config, readOnly))
     const id = randomUUID()
-    openSessions.set(id, { client, connectionId })
+    openSessions.set(id, { client, connectionId, readOnly })
     open.sessions.add(id)
     return id
   },
@@ -430,12 +443,23 @@ const feedback: Handlers<FeedbackApi> = {
     sendFeedback((url, init) => net.fetch(url, init), input, feedbackDetails())
 }
 
+const agent: Handlers<AgentApi> = {
+  status: async () => agentStatus(),
+  newToken: () => resetAgentToken(),
+  reply: async (event, id, result) => agentReply(event.sender, id, result)
+}
+
 const IS_MAC = process.platform === 'darwin'
 
 // The `on...` methods listen in preload; they aren't handlers.
 type AppHandlersApi = Omit<
   AppApi,
-  'onCommand' | 'onSettingsChanged' | 'onConnectionChanged' | 'onUpdateChanged'
+  | 'onCommand'
+  | 'onSettingsChanged'
+  | 'onConnectionChanged'
+  | 'onUpdateChanged'
+  | 'onAgentChanged'
+  | 'onAgentCall'
 >
 
 const appHandlers: Handlers<AppHandlersApi> = {
@@ -504,5 +528,6 @@ export function registerIpc(): void {
   handle<SettingsApi>('settings', settings)
   handle<UpdatesApi>('updates', updates)
   handle<FeedbackApi>('feedback', feedback)
+  handle<AgentApi>('agent', agent)
   handle<AppHandlersApi>('app', appHandlers)
 }

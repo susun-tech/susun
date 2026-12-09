@@ -63,6 +63,8 @@ export function sendCommand(contents: WebContents, command: AppCommand): void {
 // hold their close without asking. Once that window is let close, quitting starts again (and the
 // next window is asked); if its user cancels, the page says so (`cancelClose`) and the quit stops.
 const mainWindows = new Set<BrowserWindow>()
+// The main window last focused, which an AI app's tool calls act in (src/main/agent).
+let front: BrowserWindow | null = null
 const mayClose = new WeakSet<WebContents>()
 const quitAfterClose = new WeakSet<WebContents>()
 // A quit is under way: from before-quit until the window it asked is let close, or cancels.
@@ -90,8 +92,15 @@ export function createMainWindow(from?: BrowserWindow | null): BrowserWindow {
   const contents = window.webContents
   mainWindows.add(window)
 
+  front ??= window
+  window.on('focus', () => {
+    front = window
+  })
   window.on('ready-to-show', () => window.show())
-  window.on('closed', () => mainWindows.delete(window))
+  window.on('closed', () => {
+    mainWindows.delete(window)
+    if (front === window) front = [...mainWindows].at(-1) ?? null
+  })
   window.on('close', (e) => {
     // A page that crashed or is still loading can't answer.
     if (mayClose.has(contents) || contents.isCrashed() || contents.isLoading()) return
@@ -110,6 +119,10 @@ export function createMainWindow(from?: BrowserWindow | null): BrowserWindow {
   })
   load(window)
   return window
+}
+
+export function frontMainWindow(): BrowserWindow | null {
+  return front
 }
 
 export function hasMainWindow(): boolean {
@@ -152,7 +165,7 @@ export function openSettingsWindow(): void {
   }
   const window = new BrowserWindow({
     width: 520,
-    height: 390,
+    height: 620,
     resizable: false,
     minimizable: false,
     maximizable: false,

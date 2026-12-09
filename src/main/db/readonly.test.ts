@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import type { QueryResult } from '@shared/types'
+import type { DbClient } from './client'
+import { assertReads, ReadOnlyClient } from './readonly'
+
+const RESULT: QueryResult = { columns: ['a'], rows: [[1]], rowCount: 1, durationMs: 0 }
+
+// A stand-in for a driver's client: keeps the statements it was sent, and fails those in `fail`.
+function fake(fail: string[] = []): { client: DbClient; sent: string[] } {
+  const sent: string[] = []
+  const client = {
+    query: async (sql: string) => {
+      sent.push(sql)
+      if (fail.includes(sql)) throw new Error(`failed: ${sql}`)
+      return RESULT
+    }
+  } as unknown as DbClient
+  return { client, sent }
+}
+
+describe('assertReads', () => {
+  it('lets statements that read through', () => {
+    for (const sql of [
+      'select 1',
+      '  -- why\n  SELECT * from t',
+      '/* a */ with x as (select 1) select * from x',
+      '(select 1) union (select 2)',
+      'values (1)',
+      'table t',
+      'show tables',
+      'explain select 1',
+      'describe t'
+    ]) {
+      expect(() => assertReads(sql), sql).not.toThrow()
+    }
+  })
+
+  it('refuses everything else', () => {
+    for (const sql of [
+      '',
+      'delete from t',
+      'insert into t values (1)',
+      'update t set a = 1',
+      'drop table t',
+      'commit',
+      'begin',
+      'set transaction read write',
+      'call p()',
+      'do $$ begin delete from t; end $$',
+      'pragma query_only = off',
+      "attach 'x.db' as x",
+      'BEGIN NOT ATOMIC COMMIT; DELETE FROM t; END',
+      '/*!50000 delete from t */',
+      'select 1 /*! union select 2 */',
+      "select * from t into outfile '/tmp/x'",
+      "select a INTO  DUMPFILE '/tmp/x' from t"
+    ]) {
+      expect(() => assertReads(sql), sql).toThrow(/read-only/)
+    }
+  })
+})
+
+describe('ReadOnlyClient', () => {
+  it('runs a statement alone in a read-only transaction, then rolls it back', async () => {
+    const pg = fake()
+    expect(await new ReadOnlyClient(pg.client, 'postgres').query('select * from t')).toBe(RESULT)
+    expect(pg.sent).toEqual(['begin read only', 'select 1', 'select * from t', 'rollback'])
+
+    const mysql = fake()
+    await new ReadOnlyClient(mysql.client, 'mysql').query('select * from t')
+    expect(mysql.sent).toEqual(['start transaction read only', 'select * from t', 'rollback'])
+  })
+
+  it('rolls back after a statement that fails, and gives its error', async () => {
+    const { client, sent } = fake(['select boom'])
+    await expect(new ReadOnlyClient(client, 'postgres').query('select boom')).rejects.toThrow(
+      'failed: select boom'
+    )
+    expect(sent.at(-1)).toBe('rollback')
+  })
+
+  it('sends nothing for a statement that writes', async () => {
+    const { client, sent } = fake()
+    await expect(new ReadOnlyClient(client, 'mysql').query('delete from t')).rejects.toThrow(
+      /read-only/
+    )
+    expect(sent).toEqual([])
+  })
+
+  it('leaves SQLite to its read-only connection', async () => {
+    const { client, sent } = fake()
+    await new ReadOnlyClient(client, 'sqlite').query('select 1')
+    expect(sent).toEqual(['select 1'])
+  })
+})

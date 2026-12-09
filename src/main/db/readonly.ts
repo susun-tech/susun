@@ -1,0 +1,93 @@
+import type {
+  ColumnInfo,
+  DbType,
+  ForeignKeyInfo,
+  QueryResult,
+  TableInfo,
+  TableRef
+} from '@shared/types'
+import type { DbClient } from './client'
+import { FIRST_WORD } from './limit'
+
+// What a read-only session may start a statement with. This is the first of two checks; the
+// second is the database, which refuses a write itself (below), whatever the statement looks
+// like. MariaDB needs both: in a read-only transaction it still runs CREATE and DROP (tried on
+// 13.0), and its BEGIN NOT ATOMIC block could commit and then write.
+const READS = new Set(['select', 'with', 'values', 'table', 'show', 'explain', 'describe', 'desc'])
+// A MySQL executable comment, which runs whatever is in it.
+const EXECUTABLE_COMMENT = /\/\*M?!/
+// MySQL writes a file on the server with these, which a read-only transaction allows.
+const INTO_FILE = /\binto\s+(?:outfile|dumpfile)\b/i
+
+export const READ_ONLY_REFUSAL =
+  'This session is read-only: it runs only statements that read (SELECT, WITH, VALUES, TABLE, ' +
+  'SHOW, EXPLAIN, DESCRIBE).'
+
+// Throws unless the statement is one a read-only session runs.
+export function assertReads(sql: string): void {
+  const first = FIRST_WORD.exec(sql)?.[1].toLowerCase()
+  if (!first || !READS.has(first) || EXECUTABLE_COMMENT.test(sql) || INTO_FILE.test(sql)) {
+    throw new Error(READ_ONLY_REFUSAL)
+  }
+}
+
+// How each database is told a transaction may only read. Postgres then takes its snapshot with a
+// first query: before one, a statement could still turn the transaction read-write. SQLite has
+// no such transaction: its connection is opened read-only instead (sqlite.process.ts).
+const BEGIN: Record<DbType, string[]> = {
+  postgres: ['begin read only', 'select 1'],
+  mysql: ['start transaction read only'],
+  sqlite: []
+}
+
+// A session that can't change the database, for what isn't the user's own doing (the AI's
+// queries). Each statement runs alone in a read-only transaction that is then rolled back, so the
+// database itself refuses a write, even one inside a function, a subquery or EXPLAIN ANALYZE, and
+// nothing a statement sets lasts to the next. Each driver sends one statement at a time, so a
+// statement can't end the transaction and carry on outside it.
+export class ReadOnlyClient implements DbClient {
+  private inner: DbClient
+  private begin: string[]
+
+  constructor(inner: DbClient, type: DbType) {
+    this.inner = inner
+    this.begin = BEGIN[type]
+  }
+
+  async query(sql: string, params?: unknown[]): Promise<QueryResult> {
+    assertReads(sql)
+    if (this.begin.length === 0) return this.inner.query(sql, params)
+    for (const statement of this.begin) await this.inner.query(statement)
+    try {
+      return await this.inner.query(sql, params)
+    } finally {
+      // Also leaves a transaction the statement's error aborted. A lost connection has none.
+      await this.inner.query('rollback').catch(() => undefined)
+    }
+  }
+
+  connect(): Promise<void> {
+    return this.inner.connect()
+  }
+  disconnect(): Promise<void> {
+    return this.inner.disconnect()
+  }
+  listTables(): Promise<TableInfo[]> {
+    return this.inner.listTables()
+  }
+  listColumns(table: TableRef): Promise<ColumnInfo[]> {
+    return this.inner.listColumns(table)
+  }
+  listColumnsOf(tables: TableRef[]): Promise<ColumnInfo[][]> {
+    return this.inner.listColumnsOf(tables)
+  }
+  listForeignKeys(): Promise<ForeignKeyInfo[]> {
+    return this.inner.listForeignKeys()
+  }
+  cancel(): Promise<void> {
+    return this.inner.cancel()
+  }
+  onLost(listener: (reason: string) => void): void {
+    this.inner.onLost(listener)
+  }
+}

@@ -1,0 +1,162 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { AgentStatus } from '@shared/agent'
+import type { Api } from '@shared/api'
+import { connectSqlite, launch, makeDatabase, type TestApp } from './app'
+
+let t: TestApp
+let page: Page
+let status: AgentStatus
+let nextId = 1
+
+const readStatus = (): Promise<AgentStatus> =>
+  page.evaluate(() => (window as unknown as { api: Api }).api.agent.status())
+
+const setAccess = (on: boolean): Promise<unknown> =>
+  page.evaluate((on) => (window as unknown as { api: Api }).api.settings.set({ aiAccess: on }), on)
+
+// One JSON-RPC request to the app's MCP server, as an AI app would send it.
+async function rpc(
+  method: string,
+  params?: unknown,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; result?: Record<string, unknown> }> {
+  const response = await fetch(status.url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${status.token}`,
+      ...headers
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params })
+  })
+  const body = (await response.json().catch(() => ({}))) as { result?: Record<string, unknown> }
+  return { status: response.status, result: body.result }
+}
+
+// A tool call's value (its text, parsed when the call succeeded) and whether it failed.
+async function tool(
+  name: string,
+  args: Record<string, unknown> = {}
+): Promise<{ value: unknown; failed: boolean }> {
+  const { result } = await rpc('tools/call', { name, arguments: args })
+  const [{ text }] = (result?.['content'] ?? [{ text: '' }]) as { text: string }[]
+  const failed = result?.['isError'] === true
+  let value: unknown = text
+  try {
+    value = JSON.parse(text)
+  } catch {
+    // An error in plain words.
+  }
+  return { value, failed }
+}
+
+test.beforeAll(async () => {
+  // Its own port, so an installed Susun with AI access on doesn't get in the way.
+  t = await launch({ SUSUN_AGENT_PORT: '47899' })
+  page = t.page
+  await connectSqlite(page, makeDatabase(t.dir))
+})
+test.afterAll(async () => {
+  await t.close()
+})
+
+test('AI access is off until it is turned on, and then needs the token', async () => {
+  status = await readStatus()
+  expect(status).toMatchObject({ enabled: false, listening: false })
+  await expect(fetch(status.url, { method: 'POST', body: '{}' })).rejects.toThrow()
+
+  await setAccess(true)
+  await expect.poll(async () => (await readStatus()).listening).toBe(true)
+  status = await readStatus()
+  expect(status.token).toMatch(/^[\w-]{40,}$/)
+
+  expect((await rpc('ping', undefined, { Authorization: 'Bearer nope' })).status).toBe(401)
+  expect((await rpc('ping', undefined, { Origin: 'https://example.com' })).status).toBe(403)
+  const { result } = await rpc('initialize', {
+    protocolVersion: '2025-06-18',
+    capabilities: {},
+    clientInfo: { name: 'test', version: '1' }
+  })
+  expect(result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'susun' } })
+  const listed = (await rpc('tools/list')).result?.['tools'] as { name: string }[]
+  expect(listed.map((x) => x.name)).toContain('run_query')
+})
+
+test('an AI app reads the database, in a tab the user sees', async () => {
+  expect((await tool('get_state')).value).toMatchObject({
+    connected: true,
+    connection: { database: 'sqlite' }
+  })
+  expect((await tool('list_tables')).value).toMatchObject({
+    tables: [{ name: 'authors' }, { name: 'books' }, { name: 'titles' }]
+  })
+  expect((await tool('describe_table', { name: 'books' })).value).toMatchObject({
+    columns: [{ name: 'id', primaryKey: true }, { name: 'title' }, { name: 'author_id' }],
+    foreignKeys: [{ references: { name: 'authors' } }]
+  })
+
+  const read = await tool('run_query', { sql: 'select title from books order by id' })
+  expect(read).toEqual({
+    failed: false,
+    value: {
+      sql: 'select title from books order by id',
+      columns: ['title'],
+      rows: [['The Dispossessed'], ['Kindred'], ["Lilith's Brood"]],
+      rowCount: 3
+    }
+  })
+  await expect(page.getByRole('tab', { name: /AI query/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('gridcell', { name: 'Kindred' })).toBeVisible()
+  await expect(page.getByText('AI · read-only')).toBeVisible()
+})
+
+test('it can’t change the database', async () => {
+  for (const sql of ['delete from books', 'drop table books', 'pragma writable_schema = on']) {
+    const write = await tool('run_query', { sql })
+    expect(write.failed, sql).toBe(true)
+    expect(JSON.stringify(write.value), sql).toMatch(/read-only/i)
+  }
+  // A write hidden behind a read's first word is SQLite's own to refuse.
+  const hidden = await tool('run_query', {
+    sql: "with x as (select 1) insert into authors (name) values ('x')"
+  })
+  expect(hidden.failed).toBe(true)
+  expect((await tool('run_query', { sql: 'select count(*) as n from books' })).value).toMatchObject(
+    { rows: [[3]] }
+  )
+  expect(
+    (await tool('run_query', { sql: 'select count(*) as n from authors' })).value
+  ).toMatchObject({ rows: [[2]] })
+})
+
+test('it opens tabs for the user, and hands over SQL that writes without running it', async () => {
+  await tool('open_table', { name: 'authors' })
+  await expect(page.getByRole('tab', { name: /authors/ })).toHaveAttribute('aria-selected', 'true')
+  expect((await tool('open_table', { name: 'nope' })).value).toMatch(/no table or view named nope/)
+
+  await tool('open_query', { sql: "update books set title = 'x'" })
+  await expect(page.getByRole('tab', { name: /Query 1/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.cm-content').last()).toHaveText("update books set title = 'x'")
+  expect(
+    (await tool('run_query', { sql: 'select title from books where id = 2' })).value
+  ).toMatchObject({ rows: [['Kindred']] })
+})
+
+test('the sidebar lists what it did', async () => {
+  const button = page.getByRole('tab', { name: /^AI activity/ })
+  await expect(button).toHaveAccessibleName('AI activity (new)')
+  await button.click()
+  await expect(button).toHaveAccessibleName('AI activity')
+  const list = page.getByRole('list', { name: 'AI activity' })
+  await expect(list.getByText('Wrote a query for you to run')).toBeVisible()
+  await expect(list.getByText('Opened authors')).toBeVisible()
+  await expect(list.getByText('delete from books')).toBeVisible()
+  await expect(list.getByText(/read-only/).first()).toBeVisible()
+  await page.getByRole('tab', { name: 'Tables' }).click()
+})
+
+test('turning AI access off stops the server', async () => {
+  await setAccess(false)
+  await expect.poll(async () => (await readStatus()).listening).toBe(false)
+  await expect(rpc('ping')).rejects.toThrow()
+})

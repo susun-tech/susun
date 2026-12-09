@@ -70,6 +70,9 @@ export interface QueryTabState {
   // The SQL it was opened with from elsewhere (a history entry, a table's menu), if any: until it
   // changes, closing the tab loses nothing, so it isn't unsaved.
   initialSql?: string
+  // The AI's tab (features/agent): its SQL is the AI's, so closing it loses nothing of the
+  // user's, and its session is read-only.
+  ai?: true
   // The .sql file the tab was opened from or last saved to, and the SQL as read or written then,
   // which tells whether the tab has unsaved changes. A tab on a file is titled with its name.
   file?: { path: string; savedSql: string }
@@ -149,6 +152,10 @@ interface TabsState {
   editorFraction: number
   // In the given pane, or else the focused one, with the SQL if given.
   openQuery: (paneId?: string, sql?: string) => void
+  // Puts the AI's SQL in its tab, titled “AI query”, and returns the tab's id: the one it has, if
+  // that isn't running a query (left where it is, so the user's place isn't taken from them), or
+  // else a new one in the focused pane.
+  openAiQuery: (sql: string) => string
   // Opens a query tab on the file in the focused pane, or activates the tab already open on it.
   openFile: (file: SqlFile) => void
   // The tab has been saved to the file, with this SQL.
@@ -299,7 +306,7 @@ function updateQueryTab(
   return { tabs: s.tabs.map((t) => (t.id === id && t.type === 'query' ? update(t) : t)) }
 }
 
-export const useTabs = create<TabsState>()((set) => ({
+export const useTabs = create<TabsState>()((set, get) => ({
   ...initial(),
   editorFraction: 0.4,
 
@@ -312,6 +319,24 @@ export const useTabs = create<TabsState>()((set) => ({
         ...addTab(s, targetPane(s, paneId).id, tab.id)
       }
     }),
+
+  openAiQuery: (sql) => {
+    const s = get()
+    const existing = s.tabs.find(
+      (t) => t.type === 'query' && t.ai && t.run?.state !== 'running' && paneOfTab(s.root, t.id)
+    )
+    if (existing) {
+      set({
+        tabs: s.tabs.map((t) =>
+          t === existing ? { ...t, sql, run: undefined, selectedRow: undefined } : t
+        )
+      })
+      return existing.id
+    }
+    const tab: QueryTabState = { ...newQueryTab(s, sql), title: 'AI query', ai: true }
+    set({ tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) })
+    return tab.id
+  },
 
   openFile: (file) =>
     set((s) => {

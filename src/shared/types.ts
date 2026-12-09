@@ -136,11 +136,15 @@ export interface Settings {
   // downloads only when the user chooses to). Null until the user has answered the first launch's
   // question: Susun doesn't check before then.
   checkForUpdates: boolean | null
+  // Let AI apps on this computer use Susun over MCP (src/main/agent): read the connected
+  // database and open tabs. Off until the user turns it on.
+  aiAccess: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   askToSaveQueries: true,
-  checkForUpdates: null
+  checkForUpdates: null,
+  aiAccess: false
 }
 
 // Where the app's updater is (src/main/updates.ts). Every window shows the same.

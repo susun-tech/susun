@@ -20,6 +20,8 @@ const LIST_TABLES = `
   order by name`
 
 let db: Database.Database | undefined
+// The file was opened read-only: a statement that could write isn't run.
+let readOnly = false
 
 function database(): Database.Database {
   if (!db) throw new Error('Not connected')
@@ -27,9 +29,10 @@ function database(): Database.Database {
 }
 
 const methods = {
-  open(file: string): void {
+  open(file: string, readonly = false): void {
     // Opening a path that doesn't exist would silently create an empty database.
-    db = new Database(file, { fileMustExist: true })
+    db = new Database(file, { fileMustExist: true, readonly })
+    readOnly = readonly
   },
 
   close(): void {
@@ -111,6 +114,9 @@ const methods = {
   query(sql: string, params: unknown[] = []): QueryResult {
     const start = performance.now()
     const stmt = database().prepare(sql)
+    // SQLite's own word on whether the statement writes to the database. (A read-only file
+    // already refuses that; this also covers what it attaches.)
+    if (readOnly && !stmt.readonly) throw new Error('This session is read-only.')
     if (!stmt.reader) {
       const { changes } = stmt.run(...params)
       return { columns: [], rows: [], rowCount: changes, durationMs: performance.now() - start }

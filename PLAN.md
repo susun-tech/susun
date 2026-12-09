@@ -648,3 +648,25 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   - Not done: the app's side is tested against a stand-in for the site (unit tests and the e2e
     test), not against the real endpoint, which was still being built. Try a real send once it is
     deployed. The 0.1.0 draft on GitHub was built before this step.
+- [ ] **16. AI access** — the user's choice (9 Dec 2026): AI apps work in Susun over MCP, and later a
+  chat sidebar in the app, with the user able to see what the AI does. One set of actions
+  (`src/shared/agent.ts`) serves both. Wanted before 0.1.0.
+  - [x] Part 1, read-only: the MCP server (off by default, this machine only, a token), the tools
+    (`get_state`, `list_tables`, `describe_table`, `run_query`, `open_table`, `open_diagram`,
+    `open_query`), read-only sessions, the “AI query” tab and the sidebar's AI activity view.
+    - The protocol is written in the app (`src/main/agent/mcp.ts`), not taken from the MCP SDK,
+      which would bring a web framework with it. Checked with the official SDK's client (1.32.2):
+      it connected, listed the tools and called them.
+    - Read-only was tried for real on PostgreSQL 18 and MariaDB 13 through that client: a plain
+      write, a write in a CTE, EXPLAIN ANALYZE of a write, a function that writes, turning the
+      transaction read-write, and on MariaDB DDL and a BEGIN NOT ATOMIC block were all refused and
+      the rows were still there. MariaDB runs DDL inside a read-only transaction, so there the
+      first-word check is what stops it. Not tried on MySQL itself, nor on Windows or Linux.
+    - Not tried with a real AI app (Claude Code, Cursor) yet: only the SDK's client and the tests.
+    - An AI app whose only way in is a local command (stdio), not an address, can't connect yet.
+  - [ ] Part 2: writes with the user's approval in the app, statement by statement.
+  - [ ] Part 3: a chat sidebar in the app, with the user's own API key (Claude, and anything with an
+    OpenAI-style API).
+  - Later: more tools (filter and sort a table tab, export), a tool to connect to a saved
+    connection (with the user's approval), a stdio bridge, and the UI SDK's own agent tools
+    (`createAgent`), which drive any of its components by name.

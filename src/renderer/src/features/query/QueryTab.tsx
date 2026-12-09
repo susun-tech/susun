@@ -102,6 +102,14 @@ export function QueryTab({
           <span role="status" className="min-w-0 flex-1 truncate text-[12px]">
             <RunStatus run={tab.run} />
           </span>
+          {tab.ai && (
+            <span
+              className="shrink-0 text-[12px] text-muted select-none"
+              title="This tab is an AI app’s. Its session only reads: a statement that changes anything is refused."
+            >
+              AI · read-only
+            </span>
+          )}
           {tab.run?.state === 'running' ? (
             <Button
               onClick={() => cancelRun(tab.id)}

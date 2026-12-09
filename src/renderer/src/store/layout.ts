@@ -19,9 +19,9 @@ const DEFAULT_WIDTHS = Object.fromEntries(
 ) as Widths
 
 // What the sidebar shows, chosen in its activity bar.
-export type SidebarView = 'tables' | 'saved' | 'history'
+export type SidebarView = 'tables' | 'saved' | 'history' | 'ai'
 
-const SIDEBAR_VIEWS: SidebarView[] = ['tables', 'saved', 'history']
+const SIDEBAR_VIEWS: SidebarView[] = ['tables', 'saved', 'history', 'ai']
 
 interface LayoutState {
   widths: Widths

@@ -131,6 +131,27 @@ until you choose **Download**. A downloaded update installs when you quit, or so
 **Restart now**; Susun never restarts by itself, and sends nothing about your connections. **Check
 for Updates…** in the menu works either way, and Settings turns the automatic checks on or off.
 
+## AI access
+
+Susun can let an AI app on your computer work in it, through the Model Context Protocol (MCP),
+which Claude Code, Cursor and other AI apps speak. It is off until you turn it on in **Settings >
+AI access**.
+
+With it on, the AI app can look at what you're connected to, list and describe tables, run queries
+that read, and open tables, diagrams and queries in tabs. You see it happen: its SQL runs in a tab
+named **AI query**, and the sidebar's **AI activity** view lists everything it did.
+
+- **It can't change your data.** Its queries run in a read-only session, where the database itself
+  refuses a write. When it wants to change something, it puts the SQL in a query tab for you to
+  read and run yourself.
+- **It is local.** The server listens on this computer only and needs a token, which Settings
+  copies for you. Settings can also replace the token.
+- **What it reads leaves your computer.** Rows a query returns go to the AI app, and from there to
+  its AI provider. Susun sends the app at most 200 rows of a result.
+
+To connect an AI app, give it the address Settings shows (`http://127.0.0.1:47811/mcp`) and the
+token as an `Authorization: Bearer` header. For Claude Code, Settings copies the whole command.
+
 ## Feedback
 
 **Help > Send Feedback…** sends a message to the people who make Susun. With it go Susun's version

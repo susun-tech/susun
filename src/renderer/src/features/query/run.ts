@@ -32,7 +32,8 @@ function closeQuietly(sessionId: string): void {
 async function tabSession(connectionId: string, tabId: string): Promise<string | null> {
   const existing = queryTab(tabId)?.sessionId
   if (existing) return existing
-  const sessionId = await window.api.db.openSession(connectionId)
+  // The AI's tab can't change the database.
+  const sessionId = await window.api.db.openSession(connectionId, queryTab(tabId)?.ai)
   if (!isOpen(tabId)) {
     closeQuietly(sessionId)
     return null
@@ -152,7 +153,8 @@ export async function runQuery(
     cancelled.delete(id)
     dropped.delete(id)
     // A run that got going and finished (not one whose tab closed, or that couldn't connect).
-    if (started && finalState !== 'running') {
+    // The AI's runs are in its activity list, not the user's history.
+    if (started && finalState !== 'running' && !tab.ai) {
       const durationMs = performance.now() - started
       remember(connectionId, historyEntry(tab.sql, statements, ran, finalState, durationMs))
     }

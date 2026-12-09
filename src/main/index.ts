@@ -1,5 +1,6 @@
 import { app, nativeTheme, BrowserWindow } from 'electron'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
+import { startAgent } from './agent/server'
 import { registerIpc } from './ipc'
 import { setAppMenu } from './menu'
 import icon from '../../resources/icon.png?asset'
@@ -35,6 +36,7 @@ void app.whenReady().then(() => {
 
   createMainWindow()
   startUpdates()
+  startAgent()
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the

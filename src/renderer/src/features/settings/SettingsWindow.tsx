@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { AgentStatus } from '@shared/agent'
 import type { Settings, UpdateState } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { Switch } from '@renderer/components/ui-sdk/switch'
@@ -11,6 +12,8 @@ export function SettingsWindow(): React.JSX.Element {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const updates = useUpdates((s) => s.state)
+  const [agent, setAgent] = useState<AgentStatus | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
 
   useEffect(() => {
     let current = true
@@ -19,6 +22,8 @@ export function SettingsWindow(): React.JSX.Element {
       (err: Error) => current && setError(err.message)
     )
     const stop = window.api.app.onSettingsChanged(setSettings)
+    const stopAgent = window.api.app.onAgentChanged(setAgent)
+    void window.api.agent.status().then((status) => current && setAgent((now) => now ?? status))
     // Cmd+W closes this window; it has no tabs.
     const stopCommands = window.api.app.onCommand((command) => {
       if (command === 'close-tab') void window.api.app.closeWindow()
@@ -26,6 +31,7 @@ export function SettingsWindow(): React.JSX.Element {
     return () => {
       current = false
       stop()
+      stopAgent()
       stopCommands()
     }
   }, [])
@@ -33,6 +39,13 @@ export function SettingsWindow(): React.JSX.Element {
   const change = (changes: Partial<Settings>): void => {
     setError(null)
     window.api.settings.set(changes).catch((err: Error) => setError(err.message))
+  }
+
+  const copy = (what: string, text: string): void => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(what)
+      setTimeout(() => setCopied((now) => (now === what ? null : now)), 1500)
+    })
   }
 
   return (
@@ -110,6 +123,67 @@ export function SettingsWindow(): React.JSX.Element {
             </Button>
           )}
         </div>
+
+        <h2 className="mt-3 text-[12px] text-muted">AI access</h2>
+        <label className="flex items-start justify-between gap-6">
+          <span>
+            Let AI apps on this computer use Susun
+            <span className="mt-0.5 block text-[12px] text-muted">
+              An AI app that speaks MCP can then read the database you’re connected to and open
+              tabs, while you watch. It can’t change anything: its queries run read-only. What it
+              reads goes to that app and its AI provider.
+            </span>
+          </span>
+          <Switch
+            checked={settings?.aiAccess ?? false}
+            disabled={!settings}
+            onCheckedChange={(checked) => change({ aiAccess: checked })}
+            className="mt-0.5"
+          />
+        </label>
+        {settings?.aiAccess && agent && (
+          <div className="flex flex-col gap-2">
+            <p
+              role="status"
+              className={`text-[12px] select-text ${agent.error ? 'text-danger' : 'text-muted'}`}
+            >
+              {agent.error ??
+                (agent.listening
+                  ? `Listening at ${agent.url}, on this computer only. An AI app also needs the token, sent as “Authorization: Bearer” followed by it.`
+                  : 'Starting…')}
+            </p>
+            {agent.listening && agent.token && (
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => copy('address', agent.url)}>
+                  {copied === 'address' ? 'Copied' : 'Copy address'}
+                </Button>
+                <Button onClick={() => copy('token', agent.token ?? '')}>
+                  {copied === 'token' ? 'Copied' : 'Copy token'}
+                </Button>
+                <Button
+                  tooltip="A command that adds Susun to Claude Code. Run it in a terminal."
+                  onClick={() =>
+                    copy(
+                      'claude',
+                      `claude mcp add --transport http susun ${agent.url} --header "Authorization: Bearer ${agent.token}"`
+                    )
+                  }
+                >
+                  {copied === 'claude' ? 'Copied' : 'Copy Claude Code command'}
+                </Button>
+                <Button
+                  tooltip="Replaces the token. AI apps set up with the old one can no longer connect."
+                  onClick={() => {
+                    setError(null)
+                    window.api.agent.newToken().catch((err: Error) => setError(err.message))
+                  }}
+                >
+                  New token
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {error && <p className="text-[12px] text-danger select-text">{error}</p>}
       </main>
     </div>

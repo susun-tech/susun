@@ -131,6 +131,22 @@ until you choose **Download**. A downloaded update installs when you quit, or so
 **Restart now**; Susun never restarts by itself, and sends nothing about your connections. **Check
 for Updates…** in the menu works either way, and Settings turns the automatic checks on or off.
 
+## AI chat
+
+A workspace's top bar opens an **AI chat** panel on the right, where you ask about the database
+you're connected to in plain words. It uses your own account with an AI provider: in **Settings >
+AI chat**, choose **Claude (Anthropic)**, **OpenAI**, or **Custom** for anything that speaks
+OpenAI's format at an address you give (xAI's Grok, OpenRouter, a local model in Ollama, ...), then
+save your API key and pick a model. You pay the provider for what you use; Susun adds nothing.
+
+The model works through the same tools as an AI app does (below), under the same limits: its
+queries run read-only in a tab named **AI query** where you see them, it reads the SQL in your
+tabs but not their results, and on a PostgreSQL or MySQL connection it reads nothing until the
+connection's **AI access uses** allows it. For a change to your data it puts the SQL in a tab for
+you to run. What it reads goes to the provider you chose. Your API key is kept encrypted on your
+computer and goes only to that provider. A conversation isn't saved: it ends with **New chat** or
+when the window closes.
+
 ## AI access
 
 Susun can let an AI app on your computer work in it, through the Model Context Protocol (MCP),

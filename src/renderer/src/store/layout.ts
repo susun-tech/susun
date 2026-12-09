@@ -7,7 +7,9 @@ export const SIDE_PANELS = {
   connections: { width: 256, min: 180 },
   // The workspace's left side: the activity bar and its view (tables, saved queries, history).
   sidebar: { width: 288, min: 216 },
-  row: { width: 288, min: 200 }
+  row: { width: 288, min: 200 },
+  // The AI chat, at the workspace's right edge.
+  chat: { width: 360, min: 280 }
 }
 
 export type SidePanelId = keyof typeof SIDE_PANELS

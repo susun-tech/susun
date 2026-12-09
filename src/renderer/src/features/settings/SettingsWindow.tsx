@@ -4,6 +4,7 @@ import type { Settings, UpdateState } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { Switch } from '@renderer/components/ui-sdk/switch'
 import { FRAMELESS } from '@renderer/platform'
+import { ChatSettings } from './ChatSettings'
 import { useUpdates } from '@renderer/store/updates'
 
 // The Settings window's page (the window's URL ends in #settings). A change applies at once; there
@@ -56,7 +57,7 @@ export function SettingsWindow(): React.JSX.Element {
           Settings
         </h1>
       )}
-      <main className="flex flex-col gap-3 px-6 pt-3 pb-6">
+      <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pt-3 pb-6">
         <h2 className="text-[12px] text-muted">Query tabs</h2>
         <label className="flex items-start justify-between gap-6">
           <span>
@@ -184,6 +185,7 @@ export function SettingsWindow(): React.JSX.Element {
             )}
           </div>
         )}
+        {settings && <ChatSettings settings={settings} change={change} />}
         {error && <p className="text-[12px] text-danger select-text">{error}</p>}
       </main>
     </div>

@@ -697,8 +697,20 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       data it runs a query itself, as the AI's account.
     - An error message can quote a value (a duplicate key's, say). It is sent as it is.
   - [ ] Part 2: writes with the user's approval in the app, statement by statement.
-  - [ ] Part 3: a chat sidebar in the app, with the user's own API key (Claude, and anything with an
-    OpenAI-style API).
+  - [x] Part 3 (9 Dec 2026): a chat panel in the app, with the user's own API key. The user chose a
+    panel on the right, opened from the top bar, and three providers: Claude, OpenAI, and a custom
+    address for anything that speaks OpenAI's chat completions format.
+    - The page keeps the conversation and carries out the tools (the same `carryOut` as MCP, so
+      the same limits and the same activity view); the main process holds the keys and makes the
+      requests, since the page's policy allows no remote connections.
+    - Claude goes through `@anthropic-ai/sdk` (streaming, its own turns sent back unchanged,
+      refusal fallbacks where the model takes them, `claude-opus-5-5` by default). OpenAI and
+      custom are written against the wire format with no SDK.
+    - Tested with stand-in providers only (`e2e/chat.spec.ts`): never against Anthropic, OpenAI or
+      any real server, since that needs the user's key.
+    - Not done: saving conversations, showing the model's thinking, attaching a table or tab by
+      hand, token counts or cost, OpenAI's Responses API (reasoning models keep less between
+      tool calls over chat completions).
   - Later: more tools (filter and sort a table tab, export), a tool to connect to a saved
     connection (with the user's approval), a stdio bridge, and the UI SDK's own agent tools
     (`createAgent`), which drive any of its components by name.

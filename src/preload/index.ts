@@ -79,6 +79,13 @@ const api: Api = {
     details: () => invoke('feedback:details'),
     send: (input) => invoke('feedback:send', input)
   },
+  chat: {
+    keys: () => invoke('chat:keys'),
+    setKey: (provider, key) => invoke('chat:setKey', provider, key),
+    models: (provider) => invoke('chat:models', provider),
+    send: (id, turns, context) => invoke('chat:send', id, turns, context),
+    cancel: (id) => invoke('chat:cancel', id)
+  },
   agent: {
     status: () => invoke('agent:status'),
     newToken: () => invoke('agent:newToken'),
@@ -93,7 +100,10 @@ const api: Api = {
     onConnectionChanged: (listener) => listen('app:connectionChanged', listener),
     onUpdateChanged: (listener) => listen('app:updateChanged', listener),
     onAgentChanged: (listener) => listen('app:agentChanged', listener),
-    onAgentCall: (listener) => listen('app:agentCall', listener)
+    onAgentCall: (listener) => listen('app:agentCall', listener),
+    onChatDelta: (listener) => listen('app:chatDelta', listener),
+    onChatKeysChanged: (listener) => listen('app:chatKeysChanged', listener),
+    openSettings: () => invoke('app:openSettings')
   }
 }
 

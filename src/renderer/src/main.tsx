@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { AllCommunityModule, ModuleRegistry } from 'ag-grid-community'
 import App from './App'
 import { listenForAgent } from './features/agent/actions'
+import { listenForChat } from './features/chat/chat'
 import { listenForCommands } from './commands'
 import { FeedbackWindow } from './features/feedback/FeedbackWindow'
 import { SettingsWindow } from './features/settings/SettingsWindow'
@@ -24,6 +25,7 @@ const page =
 if (!page) {
   listenForCommands()
   listenForAgent()
+  listenForChat()
 }
 followUpdates()
 

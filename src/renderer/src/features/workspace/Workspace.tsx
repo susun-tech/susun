@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { PanelRightIcon } from '@renderer/components/icons'
+import { ChatIcon, PanelRightIcon } from '@renderer/components/icons'
 import { MainArea } from '@renderer/components/SidePanel'
 import { IconButton } from '@renderer/components/ui'
+import { ChatPanel } from '@renderer/features/chat/ChatPanel'
 import { RowPanel } from '@renderer/features/json-viewer/RowPanel'
 import { FRAMELESS } from '@renderer/platform'
 import { Sidebar } from '@renderer/features/sidebar/Sidebar'
@@ -12,6 +13,7 @@ import { useWorkspaceShortcuts } from './shortcuts'
 
 export function Workspace({ session }: { session: Session }): React.JSX.Element {
   const [showRow, setShowRow] = useState(true)
+  const [showChat, setShowChat] = useState(false)
   useWorkspaceShortcuts()
 
   useEffect(
@@ -37,6 +39,13 @@ export function Workspace({ session }: { session: Session }): React.JSX.Element 
         <div className="relative ml-auto flex shrink-0 items-center gap-2 app-no-drag">
           <UpdateBadge offer />
           <IconButton
+            label="AI chat"
+            aria-pressed={showChat}
+            onClick={() => setShowChat((v) => !v)}
+          >
+            <ChatIcon />
+          </IconButton>
+          <IconButton
             label="Row panel"
             aria-pressed={showRow}
             onClick={() => setShowRow((v) => !v)}
@@ -52,6 +61,7 @@ export function Workspace({ session }: { session: Session }): React.JSX.Element 
           <Panes connectionId={session.connectionId} dbType={session.type} />
         </MainArea>
         {showRow && <RowPanel />}
+        {showChat && <ChatPanel />}
       </div>
     </div>
   )

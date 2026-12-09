@@ -12,12 +12,18 @@ function isKey(key: string): key is Key {
 }
 
 const isBoolean = (value: unknown): boolean => typeof value === 'boolean'
+const isShortText = (value: unknown): boolean => typeof value === 'string' && value.length <= 500
 
 // Whether a value is one the setting can have.
 const VALID: Record<Key, (value: unknown) => boolean> = {
   askToSaveQueries: isBoolean,
   checkForUpdates: (value) => value === null || isBoolean(value),
-  aiAccess: isBoolean
+  aiAccess: isBoolean,
+  chatProvider: (value) => value === 'anthropic' || value === 'openai' || value === 'custom',
+  chatModelAnthropic: isShortText,
+  chatModelOpenai: isShortText,
+  chatModelCustom: isShortText,
+  chatBaseUrl: isShortText
 }
 
 // Told of every change, in this process (the updater follows its setting).

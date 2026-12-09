@@ -282,6 +282,11 @@ const TOOLS: Record<
   }
 }
 
+// What a call does, in a few words, as the activity view and the chat panel put it.
+export function toolTitle(tool: string, args: Record<string, unknown>): string {
+  return TOOLS[tool]?.title(args) ?? tool
+}
+
 // Carries out one call, listing it in the activity view from start to finish.
 export async function carryOut({ tool, args }: AgentCall): Promise<AgentResult> {
   const known = TOOLS[tool]

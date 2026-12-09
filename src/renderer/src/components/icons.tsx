@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  ArrowUp,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -18,6 +19,7 @@ import {
   Link,
   Link2,
   Maximize2,
+  MessageSquare,
   Minimize2,
   PanelRight,
   Pencil,
@@ -25,6 +27,7 @@ import {
   Power,
   RotateCw,
   Sparkles,
+  Square,
   Table2,
   Trash2,
   type LucideIcon,
@@ -70,6 +73,9 @@ export const HidePasswordIcon = sized(EyeOff, SMALL)
 export const PlusIcon = sized(Plus, NORMAL)
 export const RefreshIcon = sized(RotateCw, NORMAL)
 export const PanelRightIcon = sized(PanelRight, NORMAL)
+export const ChatIcon = sized(MessageSquare, NORMAL)
+export const SendIcon = sized(ArrowUp, NORMAL)
+export const StopIcon = sized(Square, SMALL)
 export const SplitRightIcon = sized(Columns2, NORMAL)
 export const MaximizeIcon = sized(Maximize2, NORMAL)
 export const RestoreIcon = sized(Minimize2, NORMAL)

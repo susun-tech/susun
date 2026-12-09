@@ -15,6 +15,7 @@ import {
 } from 'electron'
 import type {
   AgentApi,
+  ChatApi,
   AppApi,
   AppEvents,
   ConnectionsApi,
@@ -31,6 +32,7 @@ import type {
 } from '@shared/api'
 import type { AiAccessState, ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
+import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
 import {
   aiAccessOf,
   listConnections,
@@ -60,7 +62,7 @@ import {
   installUpdate,
   updateState
 } from './updates'
-import { allowClose, cancelClose, closingToQuit } from './windows'
+import { allowClose, cancelClose, closingToQuit, openSettingsWindow } from './windows'
 
 // The main-process side of an API group in @shared/api: the same methods, each also given the
 // invoking event.
@@ -505,6 +507,14 @@ const agent: Handlers<AgentApi> = {
   reply: async (event, id, result) => agentReply(event.sender, id, result)
 }
 
+const chat: Handlers<ChatApi> = {
+  keys: () => chatKeys(),
+  setKey: (_event, provider, key) => saveChatKey(provider, key),
+  models: (_event, provider) => chatModels(provider),
+  send: (event, id, turns, context) => sendChat(event.sender, id, turns, context),
+  cancel: async (_event, id) => cancelChat(id)
+}
+
 const IS_MAC = process.platform === 'darwin'
 
 // The `on...` methods listen in preload; they aren't handlers.
@@ -516,6 +526,8 @@ type AppHandlersApi = Omit<
   | 'onUpdateChanged'
   | 'onAgentChanged'
   | 'onAgentCall'
+  | 'onChatDelta'
+  | 'onChatKeysChanged'
 >
 
 const appHandlers: Handlers<AppHandlersApi> = {
@@ -554,6 +566,7 @@ const appHandlers: Handlers<AppHandlersApi> = {
     if (checkboxChecked && choice !== 'cancel') setSettings({ askToSaveQueries: false })
     return choice
   },
+  openSettings: async () => openSettingsWindow(),
   closeWindow: async (event) => allowClose(event.sender),
   cancelClose: async (event) => {
     cancelClose(event.sender)
@@ -585,5 +598,6 @@ export function registerIpc(): void {
   handle<UpdatesApi>('updates', updates)
   handle<FeedbackApi>('feedback', feedback)
   handle<AgentApi>('agent', agent)
+  handle<ChatApi>('chat', chat)
   handle<AppHandlersApi>('app', appHandlers)
 }

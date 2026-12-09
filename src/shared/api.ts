@@ -1,5 +1,13 @@
 import type { AgentCall, AgentResult, AgentStatus } from './agent'
 import type {
+  AssistantTurn,
+  ChatContext,
+  ChatDelta,
+  ChatKeys,
+  ChatProvider,
+  ChatTurn
+} from './chat'
+import type {
   AiAccessState,
   ColumnInfo,
   ConnectionConfig,
@@ -32,6 +40,7 @@ export interface Api {
   updates: UpdatesApi
   feedback: FeedbackApi
   agent: AgentApi
+  chat: ChatApi
   app: AppApi
 }
 
@@ -182,6 +191,22 @@ export interface FeedbackApi {
   send(input: FeedbackInput): Promise<void>
 }
 
+// The chat panel's side in the main process (src/main/chat): the API keys and the requests to
+// the model. The provider and model are settings.
+export interface ChatApi {
+  // Which providers have a key saved. A change reaches every window (`AppApi.onChatKeysChanged`).
+  keys(): Promise<ChatKeys>
+  // Saves the provider's key, encrypted, or forgets it (null or empty).
+  setKey(provider: ChatProvider, key: string | null): Promise<ChatKeys>
+  // The ids of the models the provider offers this key.
+  models(provider: ChatProvider): Promise<string[]>
+  // Sends the conversation to the chosen provider's model and returns its next turn. Its text
+  // also arrives as it is written (`AppApi.onChatDelta`, with this `id`).
+  send(id: string, turns: ChatTurn[], context: ChatContext): Promise<AssistantTurn>
+  // Stops a request under way, which then rejects.
+  cancel(id: string): Promise<void>
+}
+
 // AI access: the MCP server AI apps connect to (src/main/agent). It is on while the `aiAccess`
 // setting is; its state reaches every window through `AppApi.onAgentChanged`.
 export interface AgentApi {
@@ -225,6 +250,8 @@ export interface AppEvents {
   'app:agentChanged': AgentStatus
   // A tool call from an AI app for this window's page to carry out and answer.
   'app:agentCall': AgentCall
+  'app:chatDelta': ChatDelta
+  'app:chatKeysChanged': ChatKeys
 }
 
 export interface AppApi {
@@ -243,6 +270,10 @@ export interface AppApi {
   onUpdateChanged(listener: (state: UpdateState) => void): () => void
   onAgentChanged(listener: (status: AgentStatus) => void): () => void
   onAgentCall(listener: (call: AgentCall) => void): () => void
+  onChatDelta(listener: (delta: ChatDelta) => void): () => void
+  onChatKeysChanged(listener: (keys: ChatKeys) => void): () => void
+  // Opens the Settings window, as the app menu's Settings… does.
+  openSettings(): Promise<void>
 }
 
 // How a handler's outcome crosses IPC. An error thrown in a handler would reach the renderer

@@ -158,12 +158,25 @@ export interface Settings {
   // Let AI apps on this computer use Susun over MCP (src/main/agent): read the connected
   // database and open tabs. Off until the user turns it on.
   aiAccess: boolean
+  // The chat panel (src/shared/chat.ts): who serves the model, the model to use with each
+  // provider, and the custom provider's address. The API keys are not settings: they are kept
+  // encrypted, and no page ever reads them.
+  chatProvider: 'anthropic' | 'openai' | 'custom'
+  chatModelAnthropic: string
+  chatModelOpenai: string
+  chatModelCustom: string
+  chatBaseUrl: string
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   askToSaveQueries: true,
   checkForUpdates: null,
-  aiAccess: false
+  aiAccess: false,
+  chatProvider: 'anthropic',
+  chatModelAnthropic: 'claude-opus-5-5',
+  chatModelOpenai: '',
+  chatModelCustom: '',
+  chatBaseUrl: ''
 }
 
 // Where the app's updater is (src/main/updates.ts). Every window shows the same.

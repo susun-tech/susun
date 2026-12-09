@@ -76,7 +76,13 @@ describe('what an AI app reads of a tab', () => {
           rowCount: 1
         } as never
       },
-      { sql: 'selec 1', from: 25, to: 32, line: 2, error: 'syntax error at or near "selec"' }
+      {
+        sql: 'selec 1',
+        from: 25,
+        to: 32,
+        line: 2,
+        error: 'syntax error at or near "selec"\nFailing row contains (Ada)'
+      }
     ]
   }
 

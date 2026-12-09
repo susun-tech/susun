@@ -104,6 +104,8 @@ export function tabContents(tab: Tab, listed: ListedTab, selection?: string): un
   if (tab.type === 'diagram') return { ...listed, scope: tab.scope }
 
   const run = tab.run
+  // Of the user's own run, only an error's first line: what follows it may quote a row.
+  const error = (message: string): string => (tab.ai ? message : message.split('\n')[0])
   return {
     ...listed,
     sql: cut(tab.sql),
@@ -111,9 +113,9 @@ export function tabContents(tab: Tab, listed: ListedTab, selection?: string): un
     ...(run && {
       lastRun: {
         state: run.state,
-        ...(run.connectError && { error: run.connectError }),
+        ...(run.connectError && { error: error(run.connectError) }),
         statements: run.statements.map((s) => {
-          if ('error' in s) return { sql: cut(s.sql), error: s.error }
+          if ('error' in s) return { sql: cut(s.sql), error: error(s.error) }
           const { columns, rows, rowCount } = s.result
           return columns.length === 0
             ? { sql: cut(s.sql), rowsChanged: rowCount ?? 0 }

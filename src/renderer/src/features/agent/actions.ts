@@ -170,6 +170,7 @@ const TOOLS: Record<
   read_tab: {
     title: () => 'Read a tab',
     run: async (args) => {
+      connected()
       const { tab, listed } = picked(args)
       const selection = tab.type === 'query' ? selectedText(tab.id) : undefined
       return {
@@ -181,6 +182,7 @@ const TOOLS: Record<
   show_tab: {
     title: () => 'Showed a tab',
     run: async (args) => {
+      connected()
       if (args['tab'] === undefined) throw new ToolError('“tab” is required.')
       const { tab } = picked(args)
       useTabs.getState().activate(tab.id)

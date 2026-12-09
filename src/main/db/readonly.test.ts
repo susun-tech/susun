@@ -29,7 +29,10 @@ describe('assertReads', () => {
       'table t',
       'show tables',
       'explain select 1',
-      'describe t'
+      'describe t',
+      // A lock that goes with the transaction, and names that only look like the refused ones.
+      'select pg_advisory_xact_lock(1)',
+      'select lo_exported, my_dblinks from t'
     ]) {
       expect(() => assertReads(sql), sql).not.toThrow()
     }
@@ -56,7 +59,19 @@ describe('assertReads', () => {
       "select a INTO  DUMPFILE '/tmp/x' from t",
       "select 1 into/**/outfile '/tmp/x'",
       "select 1 into -- x\n outfile '/tmp/x'",
-      "select 1 into\n#x\nDumpFile '/tmp/x'"
+      "select 1 into\n#x\nDumpFile '/tmp/x'",
+      "select dblink_exec('dbname=postgres', 'delete from t')",
+      "select * from dblink('dbname=x', 'select 1') as t(a int)",
+      "select \"dblink_exec\"('dbname=postgres', 'delete from t')",
+      "select U&\"d\\0062link_exec\"('dbname=postgres', 'delete from t')",
+      "select query_to_xml('select db' || 'link_exec(1)', true, false, '')",
+      'select pg_terminate_backend(pid) from pg_stat_activity',
+      "select pg_read_file('/etc/passwd')",
+      "select lo_export(1, '/tmp/x')",
+      'select pg_advisory_lock(1)',
+      'select pg_try_advisory_lock_shared(1)',
+      "select load_file('/etc/passwd')",
+      "select get_lock('x', 10)"
     ]) {
       expect(() => assertReads(sql), sql).toThrow(/read-only/)
     }

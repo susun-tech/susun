@@ -144,6 +144,11 @@ named **AI query**, and the sidebar's **AI activity** view lists everything it d
 - **It can't change your data.** Its queries run in a read-only session, where the database itself
   refuses a write. When it wants to change something, it puts the SQL in a query tab for you to
   read and run yourself.
+- **The account you connect with is the real limit.** Read-only stops changes to the database's
+  data and structure. It can't stop everything an account with wide rights may do: a superuser can
+  call functions that read the server's files or end other sessions, for example. Susun refuses
+  the ones it knows, but for a database that matters, connect with an account that can only read
+  what the AI should see (on MySQL, one without the FILE privilege).
 - **It is local.** The server listens on this computer only and needs a token, which Settings
   copies for you. Settings can also replace the token.
 - **What it reads leaves your computer.** Rows a query returns go to the AI app, and from there to

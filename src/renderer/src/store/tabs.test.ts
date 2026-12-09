@@ -133,15 +133,29 @@ describe('switching account', () => {
   beforeEach(() => useTabs.getState().reset())
 
   it("drops table tabs' selected rows, read as the old account, and keeps unsaved changes", () => {
-    const { openTable, selectRow, updateTable, forgetTableRows } = useTabs.getState()
+    const { openTable, selectRow, updateTable, forgetRows } = useTabs.getState()
     openTable({ name: 't' })
     const { id } = useTabs.getState().tabs[0]
     const edits = { '[1]': { key: [{ column: 'id', value: 1 }], changes: { a: 'x' } } }
     selectRow(id, { columns: ['a'], values: [1] })
     updateTable(id, { edits })
-    forgetTableRows()
+    forgetRows()
     const tab = useTabs.getState().tabs[0]
     expect(tab.selectedRow).toBeUndefined()
     expect(tab.type === 'table' && tab.edits).toEqual(edits)
+  })
+
+  it("drops query tabs' results and keeps their SQL", () => {
+    const { openQuery, setSql, setRun, selectRow, forgetRows } = useTabs.getState()
+    openQuery()
+    const { id } = useTabs.getState().tabs[0]
+    setSql(id, 'select 1')
+    setRun(id, { id: 1, state: 'done', total: 1, statements: [] })
+    selectRow(id, { columns: ['a'], values: [1] })
+    forgetRows()
+    const tab = useTabs.getState().tabs[0]
+    expect(tab.type === 'query' && tab.run).toBeUndefined()
+    expect(tab.selectedRow).toBeUndefined()
+    expect(tab.type === 'query' && tab.sql).toBe('select 1')
   })
 })

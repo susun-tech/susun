@@ -10,6 +10,8 @@ const PROGRESS_INTERVAL_MS = 100
 let lastRunId = 0
 // Runs that Cancel has been asked to stop.
 const cancelled = new Set<number>()
+// Runs whose tab has forgotten them (a switch of account): they record nothing more.
+const dropped = new Set<number>()
 
 function queryTab(tabId: string): QueryTabState | undefined {
   const tab = useTabs.getState().tabs.find((t) => t.id === tabId)
@@ -94,6 +96,8 @@ export async function runQuery(
   // Keeps what the user changed meanwhile: the result shown, a failed cancel.
   const record = (state: QueryRun['state'], connectError?: string): void => {
     finalState = state
+    // Its tab has let go of it (`dropRuns`): nothing more of it is shown.
+    if (dropped.has(id)) return
     const current = queryTab(tabId)?.run
     useTabs.getState().setRun(tabId, {
       ...(current?.id === id ? current : {}),
@@ -146,11 +150,23 @@ export async function runQuery(
     record(cancelled.has(id) ? 'cancelled' : 'done')
   } finally {
     cancelled.delete(id)
+    dropped.delete(id)
     // A run that got going and finished (not one whose tab closed, or that couldn't connect).
     if (started && finalState !== 'running') {
       const durationMs = performance.now() - started
       remember(connectionId, historyEntry(tab.sql, statements, ran, finalState, durationMs))
     }
+  }
+}
+
+// For a switch of account, before the tabs forget their runs (`forgetRows` in the tabs store):
+// stops the runs still going, which were started as the old account, and keeps them from showing
+// anything more. Switching has stopped their running statements; this stops the next from starting.
+export function dropRuns(): void {
+  for (const tab of useTabs.getState().tabs) {
+    if (tab.type !== 'query' || tab.run?.state !== 'running') continue
+    dropped.add(tab.run.id)
+    cancelled.add(tab.run.id)
   }
 }
 

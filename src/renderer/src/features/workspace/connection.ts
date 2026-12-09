@@ -1,5 +1,6 @@
 import type { SavedAccount, SavedConnection } from '@shared/types'
 import { describe } from '@renderer/features/connect/draft'
+import { dropRuns } from '@renderer/features/query/run'
 import { useSession } from '@renderer/store/session'
 import { settleUnsaved } from './closing'
 
@@ -44,7 +45,9 @@ export async function editConnection(): Promise<void> {
 }
 
 // Logs the connection in as another of its saved connection's accounts, keeping every tab: query
-// tabs reconnect as it on their next run. If logging in fails, nothing changes.
+// tabs reconnect as it on their next run. What the tabs read as the old account goes, since the
+// new one may not be allowed to see it: table tabs read their rows again, and query tabs lose
+// their results (a run still going is stopped). If logging in fails, nothing changes.
 export async function switchAccount(account: SavedAccount): Promise<boolean> {
   const session = useSession.getState().session
   if (!session) return false
@@ -58,6 +61,7 @@ export async function switchAccount(account: SavedAccount): Promise<boolean> {
     )
     return false
   }
+  dropRuns()
   useSession.getState().accountSwitched(account)
   return true
 }

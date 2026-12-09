@@ -36,8 +36,8 @@ interface SessionState {
   lost: boolean
   // Goes up each time it reconnects, so that what failed to load from it can load again.
   reconnects: number
-  // Goes up each time the connection logs in as another account. What a table tab read as the
-  // old one is dropped, since the new one may not be allowed to see it (or may see more).
+  // Goes up each time the connection logs in as another account. What the tabs read as the old
+  // one is dropped, since the new one may not be allowed to see it (or may see more).
   accountSwitches: number
   open: (session: Session) => void
   close: (returnTo?: ReturnTo) => Promise<void>
@@ -81,7 +81,7 @@ export const useSession = create<SessionState>()((set, get) => ({
       reconnects: reconnects + 1,
       accountSwitches: accountSwitches + 1
     })
-    useTabs.getState().forgetTableRows()
+    useTabs.getState().forgetRows()
   },
 
   connectionChanged: (connectionId, lost) => {

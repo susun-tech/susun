@@ -188,9 +188,11 @@ interface TabsState {
   setRunView: (id: string, view: NonNullable<QueryRun['view']>) => void
   setSession: (id: string, sessionId: string) => void
   selectRow: (id: string, row: SelectedRow | undefined) => void
-  // Drops the row each table tab has selected, which the Row panel shows: after a switch of
-  // account it was read as the old one. Unsaved changes stay.
-  forgetTableRows: () => void
+  // Drops what the tabs read from the database, after a switch of account, since it was read as
+  // the old one: each query tab's run with its results, and the row each tab has selected, which
+  // the Row panel shows. Unsaved SQL and unsaved changes to a table stay. (A table tab's page is
+  // its component's, which follows the session's `accountSwitches`.)
+  forgetRows: () => void
   reset: () => void
 }
 
@@ -520,9 +522,15 @@ export const useTabs = create<TabsState>()((set) => ({
       tabs: s.tabs.map((t) => (t.id === id && t.type !== 'diagram' ? { ...t, selectedRow } : t))
     })),
 
-  forgetTableRows: () =>
+  forgetRows: () =>
     set((s) => ({
-      tabs: s.tabs.map((t) => (t.type === 'table' ? { ...t, selectedRow: undefined } : t))
+      tabs: s.tabs.map((t) =>
+        t.type === 'table'
+          ? { ...t, selectedRow: undefined }
+          : t.type === 'query'
+            ? { ...t, run: undefined, selectedRow: undefined }
+            : t
+      )
     })),
 
   reset: () => set(initial())

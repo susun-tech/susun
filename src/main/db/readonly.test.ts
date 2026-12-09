@@ -53,7 +53,10 @@ describe('assertReads', () => {
       '/*!50000 delete from t */',
       'select 1 /*! union select 2 */',
       "select * from t into outfile '/tmp/x'",
-      "select a INTO  DUMPFILE '/tmp/x' from t"
+      "select a INTO  DUMPFILE '/tmp/x' from t",
+      "select 1 into/**/outfile '/tmp/x'",
+      "select 1 into -- x\n outfile '/tmp/x'",
+      "select 1 into\n#x\nDumpFile '/tmp/x'"
     ]) {
       expect(() => assertReads(sql), sql).toThrow(/read-only/)
     }

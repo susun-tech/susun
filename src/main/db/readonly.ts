@@ -16,8 +16,11 @@ import { FIRST_WORD } from './limit'
 const READS = new Set(['select', 'with', 'values', 'table', 'show', 'explain', 'describe', 'desc'])
 // A MySQL executable comment, which runs whatever is in it.
 const EXECUTABLE_COMMENT = /\/\*M?!/
-// MySQL writes a file on the server with these, which a read-only transaction allows.
-const INTO_FILE = /\binto\s+(?:outfile|dumpfile)\b/i
+// MySQL's SELECT ... INTO OUTFILE and INTO DUMPFILE write a file on the server, which a read-only
+// transaction allows. Either word anywhere refuses the statement, rather than a pattern for the
+// clause, which a comment between its words (`into/**/outfile`) would slip past. A query that only
+// mentions one, in a string or a name, is refused too: the cost of not parsing SQL here.
+const WRITES_FILE = /\b(?:outfile|dumpfile)\b/i
 
 export const READ_ONLY_REFUSAL =
   'This session is read-only: it runs only statements that read (SELECT, WITH, VALUES, TABLE, ' +
@@ -26,7 +29,7 @@ export const READ_ONLY_REFUSAL =
 // Throws unless the statement is one a read-only session runs.
 export function assertReads(sql: string): void {
   const first = FIRST_WORD.exec(sql)?.[1].toLowerCase()
-  if (!first || !READS.has(first) || EXECUTABLE_COMMENT.test(sql) || INTO_FILE.test(sql)) {
+  if (!first || !READS.has(first) || EXECUTABLE_COMMENT.test(sql) || WRITES_FILE.test(sql)) {
     throw new Error(READ_ONLY_REFUSAL)
   }
 }

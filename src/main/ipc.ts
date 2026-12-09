@@ -83,8 +83,9 @@ interface OpenSession {
   connectionId: string
   // It can't change the database (`DbApi.openSession`).
   readOnly: boolean
-  // It logs in as the connection's AI account, so a switch of the user's account leaves it be.
-  pinned: boolean
+  // The user name it logs in as when that is the connection's AI account, which a switch of the
+  // user's account leaves be. Undefined when it logs in as the connection's own account.
+  pinnedUser?: string
 }
 
 const openConnections = new Map<string, OpenConnection>()
@@ -192,7 +193,7 @@ const db: Handlers<DbApi> = {
     const name = user ? `“${user}”` : 'the new account'
     for (const sessionId of open.sessions) {
       const session = openSessions.get(sessionId)
-      if (session && !session.pinned) {
+      if (session && session.pinnedUser === undefined) {
         session.client.switchLater(() => clientFor(config, session.readOnly), name)
       }
     }
@@ -230,13 +231,19 @@ const db: Handlers<DbApi> = {
       await client.switchNow(() => clientFor(open.config, readOnly))
     }
     const id = randomUUID()
-    openSessions.set(id, { client, connectionId, readOnly, pinned })
+    openSessions.set(id, { client, connectionId, readOnly, pinnedUser: login?.user })
     open.sessions.add(id)
     return id
   },
   async aiUser(_event, connectionId) {
     const open = openConnections.get(connectionId)
     if (!open?.savedId || open.config.type === 'sqlite') return null
+    // What an open read-only session really logged in as, which a later change to the saved
+    // connection doesn't alter; with none open, what the next one will.
+    for (const sessionId of open.sessions) {
+      const session = openSessions.get(sessionId)
+      if (session?.readOnly) return session.pinnedUser ?? null
+    }
     return (await aiLogin(open.savedId))?.user ?? null
   },
   closeSession: (_event, sessionId) => closeSession(sessionId),

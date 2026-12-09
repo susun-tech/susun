@@ -67,7 +67,8 @@ export interface DbApi {
   // SQLite database has none, so this rejects.
   openSession(connectionId: string, readOnly?: boolean): Promise<string>
   // The user name of the account a read-only session on the connection logs in as: the one its
-  // saved connection has chosen for AI access. Null when it has none (or isn't saved, or is
+  // saved connection has chosen for AI access (for a session already open, the one it did log
+  // in as, even if the saved connection has changed since). Null when it has none (or isn't saved, or is
   // SQLite), and the session logs in as the connection's own account.
   aiUser(connectionId: string): Promise<string | null>
   // Closes a session from `openSession`, stopping its running query. Does nothing for a connection

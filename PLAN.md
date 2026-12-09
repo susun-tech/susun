@@ -675,6 +675,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       `databases` job will be the first to (it has not run yet).
     - The AI's `list_tables` and `describe_table` still read through the user's own session, so
       they show table and column names the AI's account may not be able to read rows from.
+    - The SQL for a read-only account was tried on PostgreSQL 18 only. On 14 and older every
+      account may create tables in schema public, which that SQL can't take from one account
+      alone; it says so, with the statement that ends it for all. Not tried on those versions.
     - Not done: a mode where the AI sees the schema but no rows.
   - [ ] Part 2: writes with the user's approval in the app, statement by statement.
   - [ ] Part 3: a chat sidebar in the app, with the user's own API key (Claude, and anything with an

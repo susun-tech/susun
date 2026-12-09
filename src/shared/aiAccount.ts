@@ -22,8 +22,15 @@ grant connect on database ${quoteIdent('postgres', database || 'your_database')}
 grant usage on schema public to ${AI_ACCOUNT_NAME};
 grant select on all tables in schema public to ${AI_ACCOUNT_NAME};
 alter default privileges in schema public grant select on tables to ${AI_ACCOUNT_NAME};
--- Its transactions start read-only, whatever opens them.
+-- Its transactions start read-only. This is a default the account could turn off again (Susun's
+-- own read-only session doesn't let it): the grants above are what limit it.
 alter role ${AI_ACCOUNT_NAME} set default_transaction_read_only = on;
+-- On PostgreSQL 14 and older, every account may create tables in schema public. To end that,
+-- for every account that wasn't granted it by name (PostgreSQL 15 and newer already do this):
+--   revoke create on schema public from public;
+-- Every account may also make temporary tables, which hold nothing once it disconnects. To end
+-- that too, for every account:
+--   revoke temporary on database ${quoteIdent('postgres', database || 'your_database')} from public;
 -- A new account may still call most functions. If one of yours acts outside the database
 -- (sends a message, calls a service), take that right away:
 --   revoke execute on function your_function(argument_types) from public;

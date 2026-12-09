@@ -679,6 +679,13 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       account may create tables in schema public, which that SQL can't take from one account
       alone; it says so, with the statement that ends it for all. Not tried on those versions.
     - Not done: a mode where the AI sees the schema but no rows.
+  - [x] The user's tabs (9 Dec 2026): `get_state` numbers the tabs as the user sees them (through
+    the panes in reading order, along each tab bar) and marks the one in front; `read_tab` reads a
+    tab by number, or the one in front; `show_tab` brings one forward.
+    - The user's choice, following Neon's SQL editor: an AI app reads a tab's SQL, the selection
+      and each statement's error or row count, never the rows the user's own run read. To see
+      data it runs a query itself, as the AI's account.
+    - An error message can quote a value (a duplicate key's, say). It is sent as it is.
   - [ ] Part 2: writes with the user's approval in the app, statement by statement.
   - [ ] Part 3: a chat sidebar in the app, with the user's own API key (Claude, and anything with an
     OpenAI-style API).

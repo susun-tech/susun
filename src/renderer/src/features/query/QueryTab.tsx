@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { closeCompletion } from '@codemirror/autocomplete'
 import CodeMirror, { Prec, keymap, type ReactCodeMirrorRef } from '@uiw/react-codemirror'
 import type { DbType } from '@shared/types'
@@ -6,6 +6,7 @@ import { Button } from '@renderer/components/ui'
 import { IS_MAC } from '@renderer/platform'
 import { useTabs, type QueryTabState } from '@renderer/store/tabs'
 import { editorLook, sqlLanguage, statementsToRun } from './editor'
+import { forgetEditor, rememberEditor } from './editors'
 import { Results, RunStatus } from './Results'
 import { cancelRun, runQuery } from './run'
 
@@ -29,6 +30,11 @@ export function QueryTab({
   const setEditorFraction = (fraction: number): void => setFraction(tab.id, fraction)
   const editor = useRef<ReactCodeMirrorRef>(null)
   const container = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const held = editor
+    return () => forgetEditor(tab.id, held.current?.view)
+  }, [tab.id])
 
   const extensions = useMemo(
     () => [
@@ -88,6 +94,7 @@ export function QueryTab({
             ref={editor}
             value={tab.sql}
             onChange={(sql) => setSql(tab.id, sql)}
+            onCreateEditor={(view) => rememberEditor(tab.id, view)}
             extensions={extensions}
             basicSetup={BASIC_SETUP}
             theme="none"

@@ -137,8 +137,9 @@ Susun can let an AI app on your computer work in it, through the Model Context P
 which Claude Code, Cursor and other AI apps speak. It is off until you turn it on in **Settings >
 AI access**.
 
-With it on, the AI app can look at what you're connected to, list and describe tables, run queries
-that read, and open tables, diagrams and queries in tabs. You see it happen: its SQL runs in a tab
+With it on, the AI app can look at what you're connected to and which tabs are open, read the SQL
+in a tab, list and describe tables, run queries that read, and open tables, diagrams and queries in
+tabs. You see it happen: its SQL runs in a tab
 named **AI query**, and the sidebar's **AI activity** view lists everything it did.
 
 - **It can't change your data.** Its queries run in a read-only session, where the database itself
@@ -157,6 +158,10 @@ named **AI query**, and the sidebar's **AI activity** view lists everything it d
   copies for you. Settings can also replace the token.
 - **What it reads leaves your computer.** Rows a query returns go to the AI app, and from there to
   its AI provider. Susun sends the app at most 200 rows of a result.
+- **It reads your SQL, not your results.** Ask it about “this query” or “my second tab” and it
+  reads that tab's SQL, what you've selected in it, and the error or row count of its last run.
+  The rows your own run returned are never sent: to see data, the AI runs a query itself, as its
+  own account, in a tab you can see.
 
 To connect an AI app, give it the address Settings shows (`http://127.0.0.1:47811/mcp`) and the
 token as an `Authorization: Bearer` header. For Claude Code, Settings copies the whole command.

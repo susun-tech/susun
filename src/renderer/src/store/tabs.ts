@@ -135,7 +135,7 @@ export type DiagramTabChanges = Partial<Pick<DiagramTabState, 'scope' | 'positio
 
 export type Tab = QueryTabState | TableTabState | DiagramTabState
 
-interface TabsState {
+export interface TabsState {
   tabs: Tab[]
   // How the tab area is split into panes, and each pane's tabs.
   root: LayoutNode

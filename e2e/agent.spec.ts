@@ -149,6 +149,35 @@ test('it opens tabs for the user, and hands over SQL that writes without running
   ).toMatchObject({ rows: [['Kindred']] })
 })
 
+test('it reads the tab the user is on and finds tabs by number, without the user’s rows', async () => {
+  const { tabs } = (await tool('get_state')).value as {
+    tabs: { tab: number; title: string; inFront?: boolean }[]
+  }
+  expect(tabs.map((x) => x.title)).toEqual(['AI query', 'authors', 'Query 1'])
+  expect(tabs[2]).toMatchObject({ tab: 3, inFront: true })
+
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.press('ControlOrMeta+a')
+  expect((await tool('read_tab')).value).toMatchObject({
+    title: 'Query 1',
+    sql: "update books set title = 'x'",
+    selectedText: "update books set title = 'x'"
+  })
+
+  const first = await tool('read_tab', { tab: 1 })
+  expect(first.value).toMatchObject({
+    title: 'AI query',
+    ai: true,
+    lastRun: { state: 'done', statements: [{ rowCount: 1 }] }
+  })
+  expect(JSON.stringify(first.value)).not.toContain('Kindred')
+
+  await tool('show_tab', { tab: 2 })
+  await expect(page.getByRole('tab', { name: /authors/ })).toHaveAttribute('aria-selected', 'true')
+  expect((await tool('read_tab')).value).toMatchObject({ title: 'authors', table: 'authors' })
+  expect((await tool('show_tab', { tab: 9 })).value).toMatch(/no tab 9/)
+})
+
 test('the sidebar lists what it did', async () => {
   const button = page.getByRole('tab', { name: /^AI activity/ })
   await expect(button).toHaveAccessibleName('AI activity (new)')

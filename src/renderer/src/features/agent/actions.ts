@@ -1,10 +1,12 @@
 import type { AgentCall, AgentResult } from '@shared/agent'
 import { splitStatements } from '@shared/split'
 import type { TableInfo, TableRef } from '@shared/types'
+import { selectedText } from '@renderer/features/query/editors'
 import { runQuery } from '@renderer/features/query/run'
 import { useAgent } from '@renderer/store/agent'
 import { useSession, type Session } from '@renderer/store/session'
 import { useTabs } from '@renderer/store/tabs'
+import { listTabs, pickTab, tabContents } from './tabs'
 
 // Carries out an AI app's tool calls in this window (the tools are in @shared/agent), where the
 // user sees them: SQL runs in a tab, tables open in tabs, and each call is listed in the AI
@@ -69,6 +71,15 @@ function cell(value: unknown): unknown {
     return json.length > MAX_CELL_CHARS ? `${json.slice(0, MAX_CELL_CHARS)}…` : value
   }
   return value
+}
+
+// The tab a call means, by its number, or the one the user is on.
+function picked(args: Record<string, unknown>): ReturnType<typeof pickTab> {
+  try {
+    return pickTab(useTabs.getState(), args['tab'])
+  } catch (err) {
+    throw new ToolError((err as Error).message)
+  }
 }
 
 const plural = (n: number, noun: string): string =>
@@ -139,14 +150,6 @@ const TOOLS: Record<
     run: async () => {
       const session = useSession.getState().session
       if (!session) return { value: { connected: false }, outcome: 'Not connected' }
-      const { tabs, root, focusedPaneId } = useTabs.getState()
-      const active = new Set<string>()
-      const walk = (node: typeof root): void => {
-        if (node.type === 'pane') {
-          if (node.activeId && node.id === focusedPaneId) active.add(node.activeId)
-        } else node.children.forEach(walk)
-      }
-      walk(root)
       // The account its queries log in as: the one chosen for AI access, or else the user's.
       const aiUser = await window.api.db.aiUser(session.connectionId)
       return {
@@ -158,15 +161,30 @@ const TOOLS: Record<
             address: session.detail,
             ...(session.config.type !== 'sqlite' && { account: aiUser ?? session.config.user })
           },
-          tabs: tabs.map((t) => ({
-            title: t.title,
-            kind: t.type,
-            ...(t.type !== 'query' && { table: label(t.table) }),
-            ...(active.has(t.id) && { inFront: true })
-          }))
+          tabs: listTabs(useTabs.getState()).map((t) => t.listed)
         },
         outcome: session.name
       }
+    }
+  },
+  read_tab: {
+    title: () => 'Read a tab',
+    run: async (args) => {
+      const { tab, listed } = picked(args)
+      const selection = tab.type === 'query' ? selectedText(tab.id) : undefined
+      return {
+        value: tabContents(tab, listed, selection),
+        outcome: tab.type === 'query' ? `${tab.title}: its SQL, not its rows` : tab.title
+      }
+    }
+  },
+  show_tab: {
+    title: () => 'Showed a tab',
+    run: async (args) => {
+      if (args['tab'] === undefined) throw new ToolError('“tab” is required.')
+      const { tab } = picked(args)
+      useTabs.getState().activate(tab.id)
+      return { value: { showing: tab.title }, outcome: tab.title }
     }
   },
   list_tables: {

@@ -27,8 +27,35 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'get_state',
     description:
-      'What Susun’s front window is connected to (the connection’s name, the database type and the account) and the tabs open in it. Call this first. If no database is connected, ask the user to connect in Susun.',
+      'What Susun’s front window is connected to (the connection’s name, the database type and the account) and the tabs open in it. Call this first. If no database is connected, ask the user to connect in Susun. Each tab has a number: they count through the panes in reading order (left to right, top to bottom) and along each pane’s tab bar, so they are the order the user sees. “inFront” marks the tab the user is on, and “showing” the tab showing in each pane. The numbers change as tabs open, close and move, so call this again before using one.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'read_tab',
+    description:
+      'Reads a tab: a query tab’s SQL, the text selected in its editor, and how its last run went (each statement’s error or row count). Use it when the user speaks of “this query”, “my tab” or an error they got. It never returns the rows of the user’s own run: to see data, run a query yourself with run_query. For a table tab it says which table, view, page, order and filter.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tab: {
+          type: 'integer',
+          description: 'The tab’s number from get_state. Leave it out for the tab the user is on.'
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'show_tab',
+    description: 'Brings an open tab to the front for the user, by its number from get_state.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tab: { type: 'integer', description: 'The tab’s number from get_state.' }
+      },
+      required: ['tab'],
+      additionalProperties: false
+    }
   },
   {
     name: 'list_tables',

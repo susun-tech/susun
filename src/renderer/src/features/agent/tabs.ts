@@ -1,0 +1,133 @@
+import type { TableRef } from '@shared/types'
+import { panesOf } from '@renderer/store/panes'
+import { fileName, type Tab, type TabsState } from '@renderer/store/tabs'
+
+// The open tabs as an AI app is told of them: numbered as the user sees them, so that “my second
+// tab” or “the tab on the right” can be found. And what it may read of one: a query tab's SQL and
+// how its last run went, but never the rows the user's own run read.
+
+// The most SQL of one tab that goes to the model.
+const MAX_SQL_CHARS = 50_000
+
+type Layout = Pick<TabsState, 'tabs' | 'root' | 'focusedPaneId'>
+
+export interface ListedTab {
+  // Its number: from 1, through the panes in reading order and along each pane's tab bar.
+  tab: number
+  // Its pane's number, in reading order (left to right, top to bottom). Left out with one pane.
+  pane?: number
+  title: string
+  kind: Tab['type']
+  table?: string
+  // The .sql file a query tab is on.
+  file?: string
+  // An AI app's own query tab.
+  ai?: true
+  // It is the tab showing in its pane.
+  showing?: true
+  // It is the tab the user is on: the one showing in the pane they last used.
+  inFront?: true
+}
+
+const label = (table: TableRef): string =>
+  table.schema ? `${table.schema}.${table.name}` : table.name
+
+function cut(sql: string): string {
+  return sql.length > MAX_SQL_CHARS
+    ? `${sql.slice(0, MAX_SQL_CHARS)}… (${sql.length.toLocaleString()} characters in all)`
+    : sql
+}
+
+// Every open tab with its number, in that order.
+export function listTabs(s: Layout): { id: string; listed: ListedTab }[] {
+  const panes = panesOf(s.root)
+  const out: { id: string; listed: ListedTab }[] = []
+  panes.forEach((pane, at) => {
+    for (const id of pane.tabIds) {
+      const tab = s.tabs.find((t) => t.id === id)
+      if (!tab) continue
+      const showing = pane.activeId === id
+      out.push({
+        id,
+        listed: {
+          tab: out.length + 1,
+          ...(panes.length > 1 && { pane: at + 1 }),
+          title: tab.title,
+          kind: tab.type,
+          ...(tab.type !== 'query' && { table: label(tab.table) }),
+          ...(tab.type === 'query' && tab.file && { file: fileName(tab.file.path) }),
+          ...(tab.type === 'query' && tab.ai && { ai: true as const }),
+          ...(showing && { showing: true as const }),
+          ...(showing && pane.id === s.focusedPaneId && { inFront: true as const })
+        }
+      })
+    }
+  })
+  return out
+}
+
+// The tab with that number, or the one the user is on when no number is given. Throws, in words
+// for the model, when there is none.
+export function pickTab(s: Layout, given: unknown): { tab: Tab; listed: ListedTab } {
+  const number = typeof given === 'string' && given.trim() ? Number(given) : given
+  const all = listTabs(s)
+  if (all.length === 0) throw new Error('No tab is open in Susun.')
+  const found =
+    number === undefined || number === null
+      ? all.find((t) => t.listed.inFront)
+      : all.find((t) => t.listed.tab === number)
+  const tab = found && s.tabs.find((t) => t.id === found.id)
+  if (!found || !tab) {
+    throw new Error(
+      number === undefined || number === null
+        ? 'The pane the user is on has no tab. Call get_state and give a tab’s number.'
+        : `There is no tab ${typeof number === 'number' ? number : JSON.stringify(number)}: ${all.length === 1 ? 'only one tab is' : `${all.length} tabs are`} open. Call get_state for their numbers, which change as tabs open, close and move.`
+    )
+  }
+  return { tab, listed: found.listed }
+}
+
+// What an AI app may read of a tab. `selection` is the text selected in a query tab's editor.
+export function tabContents(tab: Tab, listed: ListedTab, selection?: string): unknown {
+  if (tab.type === 'table') {
+    return {
+      ...listed,
+      view: tab.view,
+      ...(tab.view === 'data' && {
+        page: tab.page + 1,
+        ...(tab.order && { order: tab.order }),
+        ...(tab.filter && { filter: tab.filter })
+      }),
+      note: 'The rows the user sees are not shared. Use run_query to read the table yourself.'
+    }
+  }
+  if (tab.type === 'diagram') return { ...listed, scope: tab.scope }
+
+  const run = tab.run
+  return {
+    ...listed,
+    sql: cut(tab.sql),
+    ...(selection && { selectedText: cut(selection) }),
+    ...(run && {
+      lastRun: {
+        state: run.state,
+        ...(run.connectError && { error: run.connectError }),
+        statements: run.statements.map((s) => {
+          if ('error' in s) return { sql: cut(s.sql), error: s.error }
+          const { columns, rows, rowCount } = s.result
+          return columns.length === 0
+            ? { sql: cut(s.sql), rowsChanged: rowCount ?? 0 }
+            : { sql: cut(s.sql), rowCount: rowCount ?? `more than ${rows.length}` }
+        }),
+        ...(run.total > run.statements.length &&
+          run.state !== 'running' && {
+            notRun: run.total - run.statements.length
+          })
+      }
+    }),
+    ...(!tab.ai &&
+      run && {
+        note: 'The rows of the user’s own run are not shared. Use run_query to read data yourself.'
+      })
+  }
+}

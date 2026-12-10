@@ -628,10 +628,12 @@ function exported(contents: WebContents, result: ExportResult): ExportResult {
 
 const exportHandlers: Handlers<ExportApi> = {
   async rows(event, format, name, columns, rows) {
+    // A window has one connection. SQL is written for its database, whose quoting differs from
+    // the others', so without one there is no safe guess.
+    const open = [...openConnections.values()].find((o) => o.owner === event.sender)
+    if (!open && format === 'sql') throw new Error('Connection is closed')
     const path = await exportPath(event, name, format)
     if (!path) return null
-    // The SQL is written for the database of the window's connection, if it has one open.
-    const open = [...openConnections.values()].find((o) => o.owner === event.sender)
     const writer = exportWriter(format, { type: open?.config.type ?? 'postgres' })
     const written = await writeExport(path, writer, rowsSource(columns, rows))
     return exported(event.sender, { path, rows: written })

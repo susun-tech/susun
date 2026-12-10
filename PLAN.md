@@ -730,7 +730,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       first), a MariaDB export through the app's UI, Windows or Linux, a table of millions of rows
       (memory was not measured), a disk that fills.
     - Not done: options (delimiter, line ending, a byte order mark for Excel, no header, NULL's
-      spelling), Excel, HTML, XML and Markdown, a table's CREATE statement in SQL (needs the DDL
+      spelling, guarding cells that a spreadsheet would read as a formula: CSV is written as the
+      data is, so a value starting with `=`, `+`, `-` or `@` runs as one when opened in Excel), Excel, HTML, XML and Markdown, a table's CREATE statement in SQL (needs the DDL
       work below), several tables or a whole database in one file, copying rows to the clipboard,
       exporting a query's whole result beyond the 10,000 rows kept (it would mean running it
       again), an in-memory SQLite database beyond 10,000 rows.

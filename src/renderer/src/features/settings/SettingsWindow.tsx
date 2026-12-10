@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AgentStatus } from '@shared/agent'
 import type { Settings, UpdateState } from '@shared/types'
-import { Button } from '@renderer/components/ui'
+import { Button, SwapLabel } from '@renderer/components/ui'
 import { Switch } from '@renderer/components/ui-sdk/switch'
 import { FRAMELESS } from '@renderer/platform'
 import { ChatSettings } from './ChatSettings'
@@ -156,10 +156,10 @@ export function SettingsWindow(): React.JSX.Element {
             {agent.listening && agent.token && (
               <div className="flex flex-wrap gap-2">
                 <Button onClick={() => copy('address', agent.url)}>
-                  {copied === 'address' ? 'Copied' : 'Copy address'}
+                  <SwapLabel swapped={copied === 'address'} label="Copy address" other="Copied" />
                 </Button>
                 <Button onClick={() => copy('token', agent.token ?? '')}>
-                  {copied === 'token' ? 'Copied' : 'Copy token'}
+                  <SwapLabel swapped={copied === 'token'} label="Copy token" other="Copied" />
                 </Button>
                 <Button
                   tooltip="A command that adds Susun to Claude Code. Run it in a terminal."
@@ -170,7 +170,11 @@ export function SettingsWindow(): React.JSX.Element {
                     )
                   }
                 >
-                  {copied === 'claude' ? 'Copied' : 'Copy Claude Code command'}
+                  <SwapLabel
+                    swapped={copied === 'claude'}
+                    label="Copy Claude Code command"
+                    other="Copied"
+                  />
                 </Button>
                 <Button
                   tooltip="Replaces the token. AI apps set up with the old one can no longer connect."

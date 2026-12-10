@@ -1,3 +1,4 @@
+import { APPEAR } from '@renderer/lib/motion'
 import { useEffect, useState } from 'react'
 import type { Settings } from '@shared/types'
 import { Button } from '@renderer/components/ui'
@@ -34,7 +35,7 @@ export function UpdateQuestion(): React.JSX.Element | null {
   return (
     <section
       aria-labelledby="update-question"
-      className="absolute right-4 bottom-4 z-10 w-72 rounded-[6px] bg-surface p-3 shadow-md ring-1 ring-line"
+      className={`absolute right-4 bottom-4 z-10 w-72 rounded-[6px] bg-surface p-3 shadow-md ring-1 ring-line ${APPEAR}`}
     >
       <h2 id="update-question" className="font-semibold">
         Check for updates automatically?

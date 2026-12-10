@@ -70,6 +70,30 @@ export function Button({
   )
 }
 
+// A button's label that gives way to another for a moment (Copy, then Copied). Both are laid out,
+// one over the other, so the button keeps the wider one's width, and they cross-fade.
+export function SwapLabel({
+  swapped,
+  label,
+  other
+}: {
+  swapped: boolean
+  label: string
+  other: string
+}): React.JSX.Element {
+  const layer = 'col-start-1 row-start-1 transition-opacity duration-[160ms] ease-out'
+  return (
+    <span className="inline-grid justify-items-center">
+      <span aria-hidden={swapped} className={cn(layer, swapped && 'opacity-0')}>
+        {label}
+      </span>
+      <span aria-hidden={!swapped} className={cn(layer, !swapped && 'opacity-0')}>
+        {other}
+      </span>
+    </span>
+  )
+}
+
 const ICON_BUTTON_SIZES = {
   md: 'size-7 rounded-[5px]',
   sm: 'size-5 rounded-[4px]'

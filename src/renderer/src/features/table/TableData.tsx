@@ -26,6 +26,7 @@ import {
   MenuSeparator
 } from '@renderer/components/ui-sdk/menu'
 import { Button, IconButton } from '@renderer/components/ui'
+import { FADE_IN } from '@renderer/lib/motion'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type RowEdit, type TableTabState } from '@renderer/store/tabs'
 import { editable, rowKey, saveEdits } from './edits'
@@ -390,7 +391,7 @@ export function TableData({
           </span>
         )}
         {changedRows > 0 && (
-          <span className="ml-2 flex items-center gap-2 text-ink">
+          <span className={`ml-2 flex items-center gap-2 text-ink ${FADE_IN}`}>
             {saving ? 'Saving…' : `${changedRows} ${changedRows === 1 ? 'row' : 'rows'} changed`}
             <Button
               disabled={saving}

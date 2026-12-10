@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { readOnlyAccountSql } from '@shared/aiAccount'
 import type { AiAccessState } from '@shared/types'
 import { TrashIcon } from '@renderer/components/icons'
-import { Button, IconButton } from '@renderer/components/ui'
+import { Button, IconButton, SwapLabel } from '@renderer/components/ui'
 import { ranWhen } from '@renderer/features/sidebar/format'
 import { useAgent } from '@renderer/store/agent'
 import { useSession } from '@renderer/store/session'
@@ -90,7 +90,7 @@ export function AgentActivity(): React.JSX.Element {
                 tooltip="SQL an admin runs to make an account that can only read. Read it and set a password first."
                 onClick={copy}
               >
-                {copied ? 'Copied' : 'Copy SQL to make one'}
+                <SwapLabel swapped={copied} label="Copy SQL to make one" other="Copied" />
               </Button>
             </>
           )}

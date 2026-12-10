@@ -8,14 +8,12 @@ import {
   PopoverTitle,
   PopoverTrigger
 } from '@renderer/components/ui-sdk/popover'
+import { APPEAR } from '@renderer/lib/motion'
 import { IS_MAC } from '@renderer/platform'
 import { useExports, type ExportJob } from '@renderer/store/exports'
 import { cancelExport } from './exports'
 
-// It fades in, growing slightly, so the top band's buttons don't jump when it arrives; with
-// reduced motion it only fades.
-const PILL =
-  'focus-ring flex h-6 items-center rounded-full bg-ink/10 px-2.5 text-[12px] font-medium whitespace-nowrap transition-[opacity,scale] duration-[160ms] ease-out hover:bg-ink/15 starting:scale-[0.97] starting:opacity-0 motion-reduce:starting:scale-100'
+const PILL = `focus-ring flex h-6 items-center rounded-full bg-ink/10 px-2.5 text-[12px] font-medium whitespace-nowrap hover:bg-ink/15 ${APPEAR}`
 
 function rowCount(n: number): string {
   return `${n.toLocaleString()} ${n === 1 ? 'row' : 'rows'}`

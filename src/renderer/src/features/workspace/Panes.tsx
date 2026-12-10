@@ -269,12 +269,13 @@ function zoneAt(e: React.DragEvent<HTMLElement>): Zone {
 }
 
 // The part of the pane a zone shades: the half a new pane would take, or all of it.
+// Each names all four sides, so the shade slides from one zone to the next.
 const ZONE_AREA: Record<Zone, string> = {
-  centre: 'inset-0',
-  left: 'inset-y-0 left-0 w-1/2',
-  right: 'inset-y-0 right-0 w-1/2',
-  up: 'inset-x-0 top-0 h-1/2',
-  down: 'inset-x-0 bottom-0 h-1/2'
+  centre: 'top-0 right-0 bottom-0 left-0',
+  left: 'top-0 right-1/2 bottom-0 left-0',
+  right: 'top-0 right-0 bottom-0 left-1/2',
+  up: 'top-0 right-0 bottom-1/2 left-0',
+  down: 'top-1/2 right-0 bottom-0 left-0'
 }
 
 // While a tab is dragged, a layer over the pane's content (above its editor or grid, which would
@@ -316,7 +317,7 @@ function DropZones({ pane, tabId }: { pane: Pane; tabId: string }): React.JSX.El
     >
       {zone && (
         <div
-          className={`pointer-events-none absolute rounded-[4px] border-2 border-accent/60 bg-accent/15 ${ZONE_AREA[zone]}`}
+          className={`pointer-events-none absolute rounded-[4px] border-2 border-accent/60 bg-accent/15 transition-[top,right,bottom,left] duration-[120ms] ease-out motion-reduce:transition-none ${ZONE_AREA[zone]}`}
         />
       )}
     </div>

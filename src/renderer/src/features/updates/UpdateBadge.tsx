@@ -8,6 +8,7 @@ import {
   PopoverTitle,
   PopoverTrigger
 } from '@renderer/components/ui-sdk/popover'
+import { APPEAR } from '@renderer/lib/motion'
 import { useUpdates } from '@renderer/store/updates'
 
 const PILL = 'flex h-6 items-center rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap'
@@ -83,7 +84,7 @@ export function UpdateBadge({ offer = false }: { offer?: boolean }): React.JSX.E
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        className={`${PILL} focus-ring ${
+        className={`${PILL} focus-ring ${APPEAR} ${
           available
             ? 'bg-ink/10 text-ink hover:bg-ink/15'
             : 'bg-accent text-on-accent hover:brightness-110'

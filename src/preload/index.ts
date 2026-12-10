@@ -1,5 +1,4 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
 import type { Api, AppEvents, IpcResult } from '@shared/api'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -115,19 +114,5 @@ const api: Api = {
   }
 }
 
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
-  }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
-}
+// `window.api` is all a page gets: no `ipcRenderer`, so it can't send on a channel of its choosing.
+contextBridge.exposeInMainWorld('api', api)

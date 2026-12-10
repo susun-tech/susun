@@ -309,7 +309,11 @@ test('what a model sends cannot change the database', async () => {
   )
 })
 
+// A packaged build ignores SUSUN_ANTHROPIC_URL, so there these two would go to Anthropic itself.
+const PACKAGED = Boolean(process.env.SUSUN_E2E_PACKAGED)
+
 test('Claude answers through its own API, with the key from the keychain', async () => {
+  test.skip(PACKAGED, 'a packaged build can’t be pointed at the stand-in')
   await page.evaluate(
     (key) => (window as unknown as { api: Api }).api.chat.setKey('anthropic', key),
     FAKE_KEY
@@ -340,6 +344,7 @@ test('Claude answers through its own API, with the key from the keychain', async
 })
 
 test('a refused key is said in plain words', async () => {
+  test.skip(PACKAGED, 'a packaged build can’t be pointed at the stand-in')
   await chatApi((chat) => chat.setKey('anthropic', 'sk-ant-test-wrong'))
   await say('Hello?')
   const panel = page.getByRole('complementary', { name: 'AI chat' })

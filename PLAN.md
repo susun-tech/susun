@@ -519,7 +519,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   on Susun's own canvas, built on UI SDK's canvas behaviours (11 Dec 2026; React Flow before that, whose badge
   the user didn't want), laid out in groups of related tables, each by dagre, to the pane's shape (see
   `CLAUDE.md`): scroll to pan, pinch or Cmd/Ctrl-scroll to zoom, fit, an overview for more than 8 tables; a
-  whole schema opens whole, as table names when too small to read; arrow keys walk between tables;
+  whole schema opens whole, as table names when too small to read; arrow keys walk between tables; lines go
+  around tables rather than behind them;
   tables drag, and where they were left (and the pan and zoom) come back with the tab; Reset layout; Reload;
   hovering or selecting a table lights its lines; double-clicking a table or Enter opens its data; Split
   copies the tab (fitting its own pane); dropping a table closes its diagrams. New `api.db.listColumnsOf` and

@@ -590,13 +590,25 @@ export function anchorY(columns: { name: string }[], column: string | null): num
 
 // How far a line runs straight out of a table before it turns, which is where its end mark goes.
 const STUB = 16
+// How far a line routed around a table keeps from it, and how near a direct one may pass.
+const CLEAR = 12
+const NEAR = 4
+// The most tables one route is worked out around: those nearest the line.
+const MAX_WALLS = 48
+// The radius of a routed line's corners.
+const CORNER = 20
 
 const n = (value: number): string => String(Math.round(value * 10) / 10)
 
-// A foreign key's line as an SVG path, from `from` (on the `fromSide` edge of the table that has
-// the key) to `to` (on the table it refers to): straight out of each table, and a curve between.
-// Its ends are drawn in the same path: a crow's foot (many) at `from`, a bar (one) at `to`.
-export function linkPath(from: Point, fromSide: Side, to: Point, toSide: Side): string {
+interface Curve {
+  start: Point
+  c1: Point
+  c2: Point
+  end: Point
+}
+
+// The curve between the ends of a line's two stubs.
+function curveBetween(from: Point, fromSide: Side, to: Point, toSide: Side): Curve {
   const a = fromSide === 'right' ? 1 : -1
   const b = toSide === 'right' ? 1 : -1
   const ax = from.x + a * STUB
@@ -606,12 +618,255 @@ export function linkPath(from: Point, fromSide: Side, to: Point, toSide: Side): 
     fromSide === toSide
       ? Math.max(32, Math.min(120, Math.abs(to.y - from.y) / 2))
       : Math.max(24, Math.abs(bx - ax) / 2)
-  const line = `M${n(from.x)} ${n(from.y)}H${n(ax)}C${n(ax + a * reach)} ${n(from.y)} ${n(bx + b * reach)} ${n(to.y)} ${n(bx)} ${n(to.y)}H${n(to.x)}`
+  return {
+    start: { x: ax, y: from.y },
+    c1: { x: ax + a * reach, y: from.y },
+    c2: { x: bx + b * reach, y: to.y },
+    end: { x: bx, y: to.y }
+  }
+}
+
+// A line's end marks, as path segments: a crow's foot (many) at `from`, a bar (one) at `to`.
+function endMarks(from: Point, fromSide: Side, to: Point, toSide: Side): string {
+  const a = fromSide === 'right' ? 1 : -1
+  const b = toSide === 'right' ? 1 : -1
   const foot = from.x + a * 12
   const many = `M${n(foot)} ${n(from.y)}L${n(from.x)} ${n(from.y - 6)}M${n(foot)} ${n(from.y)}L${n(from.x)} ${n(from.y + 6)}`
   const bar = to.x + b * 7
-  const one = `M${n(bar)} ${n(to.y - 6)}V${n(to.y + 6)}`
-  return line + many + one
+  return `${many}M${n(bar)} ${n(to.y - 6)}V${n(to.y + 6)}`
+}
+
+// A foreign key's line as an SVG path, from `from` (on the `fromSide` edge of the table that has
+// the key) to `to` (on the table it refers to): straight out of each table, and a curve between.
+// Its ends are drawn in the same path: a crow's foot (many) at `from`, a bar (one) at `to`.
+export function linkPath(from: Point, fromSide: Side, to: Point, toSide: Side): string {
+  const { start, c1, c2, end } = curveBetween(from, fromSide, to, toSide)
+  const line = `M${n(from.x)} ${n(from.y)}H${n(start.x)}C${n(c1.x)} ${n(c1.y)} ${n(c2.x)} ${n(c2.y)} ${n(end.x)} ${n(end.y)}H${n(to.x)}`
+  return line + endMarks(from, fromSide, to, toSide)
+}
+
+// Points along a curve, close enough together to stand for it.
+function alongCurve({ start, c1, c2, end }: Curve): Point[] {
+  const points: Point[] = []
+  const steps = 24
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    const u = 1 - t
+    points.push({
+      x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
+      y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y
+    })
+  }
+  return points
+}
+
+function lengthOf(points: Point[]): number {
+  let length = 0
+  for (let i = 1; i < points.length; i++) {
+    length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+  }
+  return length
+}
+
+const grown = (r: Rect, pad: number): Rect => ({
+  x: r.x - pad,
+  y: r.y - pad,
+  width: r.width + pad * 2,
+  height: r.height + pad * 2
+})
+
+// Whether a point is inside a box, not on its edge.
+function holds(r: Rect, p: Point): boolean {
+  return (
+    p.x > r.x + 0.01 &&
+    p.x < r.x + r.width - 0.01 &&
+    p.y > r.y + 0.01 &&
+    p.y < r.y + r.height - 0.01
+  )
+}
+
+// Whether the straight line from p to q passes through the inside of a box. Running along its edge
+// doesn't count.
+function crosses(p: Point, q: Point, r: Rect): boolean {
+  let t0 = 0
+  let t1 = 1
+  const clip = (from: number, by: number, low: number, high: number): boolean => {
+    if (Math.abs(by) < 1e-9) return from > low && from < high
+    const a = (low - from) / by
+    const b = (high - from) / by
+    t0 = Math.max(t0, Math.min(a, b))
+    t1 = Math.min(t1, Math.max(a, b))
+    return t1 - t0 > 1e-9
+  }
+  return (
+    clip(p.x, q.x - p.x, r.x + 0.01, r.x + r.width - 0.01) &&
+    clip(p.y, q.y - p.y, r.y + 0.01, r.y + r.height - 0.01)
+  )
+}
+
+// Whether a line through these points passes clear of every box. A box an end is already inside
+// can't be avoided, so it doesn't count.
+function isClear(points: Point[], boxes: Rect[]): boolean {
+  const first = points[0]
+  const last = points[points.length - 1]
+  const walls = boxes.filter((r) => !holds(r, first) && !holds(r, last))
+  for (let i = 1; i < points.length; i++) {
+    if (walls.some((r) => crosses(points[i - 1], points[i], r))) return false
+  }
+  return true
+}
+
+// The shortest way from a to b that passes through no box, as the points it turns at (a and b
+// included), or null if there is none. It turns only at the boxes' corners, as a shortest way
+// around boxes always does, and is searched for with A*, working out which corners can see each
+// other only as the search needs to know.
+function wayAround(a: Point, b: Point, boxes: Rect[]): Point[] | null {
+  const gap = (p: Point, q: Point): number => Math.hypot(p.x - q.x, p.y - q.y)
+  const nodes: Point[] = [a, b]
+  for (const r of boxes) {
+    for (const corner of [
+      { x: r.x, y: r.y },
+      { x: r.x + r.width, y: r.y },
+      { x: r.x, y: r.y + r.height },
+      { x: r.x + r.width, y: r.y + r.height }
+    ]) {
+      if (!boxes.some((other) => other !== r && holds(other, corner))) nodes.push(corner)
+    }
+  }
+  const cost = nodes.map(() => Infinity)
+  const via = nodes.map(() => -1)
+  const done = nodes.map(() => false)
+  cost[0] = 0
+  for (;;) {
+    let current = -1
+    let least = Infinity
+    for (let i = 0; i < nodes.length; i++) {
+      if (done[i] || cost[i] === Infinity) continue
+      const guess = cost[i] + gap(nodes[i], b)
+      if (guess < least) {
+        least = guess
+        current = i
+      }
+    }
+    if (current === -1) return null
+    if (current === 1) break
+    done[current] = true
+    for (let j = 1; j < nodes.length; j++) {
+      if (done[j]) continue
+      const through = cost[current] + gap(nodes[current], nodes[j])
+      if (through >= cost[j] || through + gap(nodes[j], b) >= cost[1]) continue
+      if (boxes.some((r) => crosses(nodes[current], nodes[j], r))) continue
+      cost[j] = through
+      via[j] = current
+    }
+  }
+  const way: Point[] = []
+  for (let i = 1; i !== -1; i = via[i]) way.unshift(nodes[i])
+  return way
+}
+
+// How far a point is from the straight line between a and b.
+function offLine(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const span = dx * dx + dy * dy
+  const t = span === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / span))
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+}
+
+// What a line from a to b is routed around: the tables nearest it, each with CLEAR of room
+// around it, or less where an end is already nearer than that.
+function wallsFor(a: Point, b: Point, boxes: Rect[]): Rect[] {
+  const walls: Rect[] = []
+  for (const r of boxes) {
+    const wall = [CLEAR, NEAR, 0]
+      .map((pad) => grown(r, pad))
+      .find((w) => !holds(w, a) && !holds(w, b))
+    if (wall) walls.push(wall)
+  }
+  const centre = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
+  return walls
+    .map((wall) => ({ wall, far: offLine(centre(wall), a, b) }))
+    .sort((p, q) => p.far - q.far)
+    .slice(0, MAX_WALLS)
+    .map((w) => w.wall)
+}
+
+// A path through the points, in straight lines with rounded corners.
+function roundedPath(points: Point[]): string {
+  const kept = points.filter(
+    (p, i) => i === 0 || Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) > 0.5
+  )
+  let d = `M${n(kept[0].x)} ${n(kept[0].y)}`
+  for (let i = 1; i < kept.length - 1; i++) {
+    const [before, corner, after] = [kept[i - 1], kept[i], kept[i + 1]]
+    const into = Math.hypot(corner.x - before.x, corner.y - before.y)
+    const out = Math.hypot(after.x - corner.x, after.y - corner.y)
+    const radius = Math.min(CORNER, into / 2, out / 2)
+    const p = {
+      x: corner.x - ((corner.x - before.x) / into) * radius,
+      y: corner.y - ((corner.y - before.y) / into) * radius
+    }
+    const q = {
+      x: corner.x + ((after.x - corner.x) / out) * radius,
+      y: corner.y + ((after.y - corner.y) / out) * radius
+    }
+    d += `L${n(p.x)} ${n(p.y)}Q${n(corner.x)} ${n(corner.y)} ${n(q.x)} ${n(q.y)}`
+  }
+  const last = kept[kept.length - 1]
+  return `${d}L${n(last.x)} ${n(last.y)}`
+}
+
+const SIDES: Side[] = ['right', 'left']
+
+// A foreign key's line as an SVG path, from the table that has the key (`source`, `sourceY` down
+// it: see `anchorY`) to the one it refers to. It is `linkPath`'s curve between the sides
+// `linkSides` picks whenever that passes clear of every table in `boxes` (all of them, these two
+// included). When it doesn't, the line goes around the tables instead: of the four pairs of sides
+// it could leave and enter by, the pair with the shortest clear way, a curve if one is clear and
+// otherwise straight lines turning at the corners of the tables in the way.
+export function routeLink(
+  source: Rect,
+  sourceY: number,
+  target: Rect,
+  targetY: number,
+  self: boolean,
+  boxes: Rect[]
+): string {
+  const ends = (sides: { source: Side; target: Side }): { from: Point; to: Point } => ({
+    from: { x: source.x + (sides.source === 'right' ? source.width : 0), y: source.y + sourceY },
+    to: { x: target.x + (sides.target === 'right' ? target.width : 0), y: target.y + targetY }
+  })
+  const first = linkSides(source, target, self)
+  const direct = (sides: { source: Side; target: Side }): string => {
+    const { from, to } = ends(sides)
+    return linkPath(from, sides.source, to, sides.target)
+  }
+  if (self) return direct(first)
+  const near = boxes.map((r) => grown(r, NEAR))
+  let best: { path: string; length: number } | null = null
+  const pairs = [first, ...SIDES.flatMap((s) => SIDES.map((t) => ({ source: s, target: t })))]
+  for (const [i, sides] of pairs.entries()) {
+    if (i > 0 && sides.source === first.source && sides.target === first.target) continue
+    const { from, to } = ends(sides)
+    const curve = curveBetween(from, sides.source, to, sides.target)
+    const points = alongCurve(curve)
+    let option: { path: string; length: number } | null = null
+    if (isClear(points, near)) {
+      if (i === 0) return direct(first)
+      option = { path: direct(sides), length: lengthOf(points) }
+    } else {
+      const way = wayAround(curve.start, curve.end, wallsFor(curve.start, curve.end, boxes))
+      if (way) {
+        option = {
+          path: roundedPath([from, ...way, to]) + endMarks(from, sides.source, to, sides.target),
+          length: lengthOf(way)
+        }
+      }
+    }
+    if (option && (!best || option.length < best.length - 1e-6)) best = option
+  }
+  return best?.path ?? direct(first)
 }
 
 // What a table's column refers to, if it is in a foreign key: e.g. `accounts.id`, or for a key of

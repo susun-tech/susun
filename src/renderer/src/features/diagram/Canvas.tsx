@@ -15,15 +15,7 @@ import { FitIcon, ZoomInIcon, ZoomOutIcon } from '@renderer/components/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui-sdk/tooltip'
 import { useTabs, type DiagramTabState } from '@renderer/store/tabs'
 import { canvas, type Positions } from './primitive'
-import {
-  anchorY,
-  boundsOf,
-  initialViewport,
-  linkPath,
-  linkSides,
-  type Link,
-  type Point
-} from './model'
+import { anchorY, boundsOf, initialViewport, routeLink, type Link, type Point } from './model'
 import { Overview, OverviewView, World, Zoom } from './parts'
 import { TableBox, type DiagramTable } from './TableBox'
 
@@ -62,6 +54,31 @@ function createLively(): LivelyStore {
   }
 }
 
+type Box = Point & { id: string; width: number; height: number; columns: { name: string }[] }
+
+const boxOf = (table: DiagramTable, at: Point | undefined): Box => ({
+  id: table.id,
+  x: at?.x ?? 0,
+  y: at?.y ?? 0,
+  width: table.width,
+  height: table.height,
+  columns: table.columns
+})
+
+function pathOf(line: DiagramLine, byId: Map<string, Box>, boxes: Box[]): string | null {
+  const source = byId.get(line.source)
+  const target = byId.get(line.target)
+  if (!source || !target) return null
+  return routeLink(
+    source,
+    anchorY(source.columns, line.from),
+    target,
+    anchorY(target.columns, line.to),
+    line.source === line.target,
+    boxes
+  )
+}
+
 // The foreign keys' lines, under the tables: from a crow's foot at the table that has the key to
 // a bar at the table it refers to. They keep their width on screen at any zoom. The lines of the
 // table under the pointer and of the focused one are drawn in the accent, over the others.
@@ -77,34 +94,26 @@ const Lines = memo(function Lines({
   lively: LivelyStore
 }): React.JSX.Element {
   const { draft, hovered, focused } = useSyncExternalStore(lively.subscribe, lively.get)
-  const byId = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables])
-  const at = (id: string): Point => {
-    const p = positions[id] ?? { x: 0, y: 0 }
-    return draft?.keys.includes(id) ? { x: p.x + draft.dx, y: p.y + draft.dy } : p
-  }
+  // Every line's path with the tables where they rest. Routing a line around tables takes more
+  // work than a curve, so during a drag only the dragged tables' lines are worked out again, a
+  // frame at a time; the rest wait for the drop.
+  const settled = useMemo(() => {
+    const boxes = tables.map((t) => boxOf(t, positions[t.id]))
+    const byId = new Map(boxes.map((b) => [b.id, b]))
+    return new Map(lines.map((line) => [line.id, pathOf(line, byId, boxes)]))
+  }, [tables, lines, positions])
+  const moving = useMemo(() => {
+    if (!draft) return null
+    const boxes = tables.map((t) => {
+      const p = positions[t.id] ?? { x: 0, y: 0 }
+      return boxOf(t, draft.keys.includes(t.id) ? { x: p.x + draft.dx, y: p.y + draft.dy } : p)
+    })
+    return { boxes, byId: new Map(boxes.map((b) => [b.id, b])) }
+  }, [tables, positions, draft])
   const drawn = lines.flatMap((line) => {
-    const source = byId.get(line.source)
-    const target = byId.get(line.target)
-    if (!source || !target) return []
-    const from = at(source.id)
-    const to = at(target.id)
-    const sides = linkSides(
-      { ...from, width: source.width },
-      { ...to, width: target.width },
-      line.source === line.target
-    )
-    const d = linkPath(
-      {
-        x: from.x + (sides.source === 'right' ? source.width : 0),
-        y: from.y + anchorY(source.columns, line.from)
-      },
-      sides.source,
-      {
-        x: to.x + (sides.target === 'right' ? target.width : 0),
-        y: to.y + anchorY(target.columns, line.to)
-      },
-      sides.target
-    )
+    const dragged = draft?.keys.includes(line.source) || draft?.keys.includes(line.target)
+    const d = moving && dragged ? pathOf(line, moving.byId, moving.boxes) : settled.get(line.id)
+    if (!d) return []
     const lit = [hovered, focused].some((id) => id === line.source || id === line.target)
     return [{ id: line.id, d, look: lit ? 'lit' : line.faint ? 'faint' : 'plain' }]
   })

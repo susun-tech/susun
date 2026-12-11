@@ -10,6 +10,7 @@ import {
   linksAmong,
   nodeSize,
   referencesOf,
+  routeLink,
   tableKey,
   tablesToShow,
   titleLines
@@ -388,6 +389,72 @@ describe('linkPath', () => {
     const [x1, , x2] = /C(\S+) (\S+) (\S+) (\S+)/.exec(d)!.slice(1).map(Number)
     expect(x1).toBeGreaterThan(216)
     expect(x2).toBeGreaterThan(216)
+  })
+})
+
+describe('routeLink', () => {
+  const box = (
+    x: number,
+    y: number,
+    width = 200,
+    height = 100
+  ): { x: number; y: number; width: number; height: number } => ({ x, y, width, height })
+  // The points a routed line's path goes through or bends at, without its end marks.
+  const pointsOf = (d: string): { x: number; y: number }[] => {
+    const line = d.slice(0, d.indexOf('M', 1))
+    const numbers = [...line.matchAll(/-?\d+(\.\d+)?/g)].map((m) => Number(m[0]))
+    return numbers.flatMap((x, i) => (i % 2 === 0 ? [{ x, y: numbers[i + 1] }] : []))
+  }
+
+  it('is the curve between facing sides when no table is in the way', () => {
+    const source = box(600, 0)
+    const target = box(0, 0)
+    expect(routeLink(source, 48, target, 48, false, [source, target, box(300, 400)])).toBe(
+      linkPath({ x: 600, y: 48 }, 'left', { x: 200, y: 48 }, 'right')
+    )
+  })
+
+  it('goes around a table that is in the way', () => {
+    const source = box(800, 0)
+    const target = box(0, 0)
+    const between = box(400, -100, 200, 300)
+    const d = routeLink(source, 48, target, 48, false, [source, target, between])
+    expect(d).not.toContain('C')
+    const points = pointsOf(d)
+    expect(points[0]).toEqual({ x: 800, y: 48 })
+    expect(points[points.length - 1]).toEqual({ x: 200, y: 48 })
+    // Every point of it is outside the table, and at least 4px clear of it.
+    for (const p of points) {
+      const inside = p.x > 396 && p.x < 604 && p.y > -104 && p.y < 204
+      expect(inside, `${p.x},${p.y} is in the table`).toBe(false)
+    }
+    // It passes above or below, not through.
+    expect(points.some((p) => p.y <= -100 || p.y >= 200)).toBe(true)
+  })
+
+  it('takes the shorter way around', () => {
+    const source = box(800, 0)
+    const target = box(0, 0)
+    // The table in the way reaches far up, and only a little below the line.
+    const between = box(400, -1000, 200, 1100)
+    const points = pointsOf(routeLink(source, 48, target, 48, false, [source, target, between]))
+    expect(points.every((p) => p.y > -100)).toBe(true)
+    expect(points.some((p) => p.y >= 100)).toBe(true)
+  })
+
+  it("leaves a table's line to itself as it is", () => {
+    const table = box(0, 0)
+    expect(routeLink(table, 70, table, 48, true, [table])).toBe(
+      linkPath({ x: 200, y: 70 }, 'right', { x: 200, y: 48 }, 'right')
+    )
+  })
+
+  it('still draws a line to a table that is walled in', () => {
+    const source = box(1000, 0)
+    const target = box(0, 0)
+    const walls = [box(-300, -300, 800, 250), box(-300, 150, 800, 250), box(250, -100, 100, 300)]
+    const d = routeLink(source, 48, target, 48, false, [source, target, ...walls])
+    expect(pointsOf(d)[0]).toEqual({ x: 1000, y: 48 })
   })
 })
 

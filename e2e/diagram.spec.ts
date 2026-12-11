@@ -58,6 +58,22 @@ test('scrolling pans, and with Ctrl it zooms', async () => {
   await expect(zoom()).toHaveText('100%')
 })
 
+test('the hand closes while the diagram is held, on the background or a table', async () => {
+  const frame = (await diagram().boundingBox())!
+  await expect(diagram()).toHaveCSS('cursor', 'grab')
+  await page.mouse.move(frame.x + 40, frame.y + 40)
+  await page.mouse.down()
+  await expect(diagram()).toHaveCSS('cursor', 'grabbing')
+  await page.mouse.up()
+  await expect(diagram()).toHaveCSS('cursor', 'grab')
+
+  const books = await at('books')
+  await page.mouse.move(books.x + 60, books.y + 14)
+  await page.mouse.down()
+  await expect(box('books')).toHaveCSS('cursor', 'grabbing')
+  await page.mouse.up()
+})
+
 test('a table drags, stays where it was put, and Reset layout puts it back', async () => {
   const before = await at('books')
   await page.mouse.move(before.x + 60, before.y + 14)

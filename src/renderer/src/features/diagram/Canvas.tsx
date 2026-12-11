@@ -250,7 +250,7 @@ export function Canvas({
       role: 'group',
       'aria-label': 'ER diagram',
       className:
-        'er-canvas group/canvas absolute inset-0 cursor-grab bg-canvas outline-none data-panning:cursor-grabbing',
+        'er-canvas group/canvas absolute inset-0 cursor-grab bg-canvas outline-none active:cursor-grabbing data-panning:cursor-grabbing',
       children: (
         <>
           <World>

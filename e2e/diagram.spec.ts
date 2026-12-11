@@ -58,6 +58,21 @@ test('scrolling pans, and with Ctrl it zooms', async () => {
   await expect(zoom()).toHaveText('100%')
 })
 
+test('the Lines menu chooses how the lines are drawn', async () => {
+  const line = diagram().locator('path').first()
+  // Right-angled to begin with: no curve in the path.
+  await expect(line).not.toHaveAttribute('d', /C/)
+  await page.getByRole('button', { name: 'Lines' }).click()
+  await expect(page.getByRole('menuitemradio', { name: /^Right-angled/ })).toBeChecked()
+  await page.getByRole('menuitemradio', { name: /^Curved/ }).click()
+  await expect(line).toHaveAttribute('d', /C/)
+
+  await page.getByRole('button', { name: 'Lines' }).click()
+  await expect(page.getByRole('menuitemradio', { name: /^Curved/ })).toBeChecked()
+  await page.getByRole('menuitemradio', { name: /^Right-angled/ }).click()
+  await expect(line).not.toHaveAttribute('d', /C/)
+})
+
 test('the hand closes while the diagram is held, on the background or a table', async () => {
   const frame = (await diagram().boundingBox())!
   await expect(diagram()).toHaveCSS('cursor', 'grab')

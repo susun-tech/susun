@@ -29,6 +29,7 @@ import {
   RotateCw,
   Scan,
   Sparkles,
+  Spline,
   Square,
   Table2,
   Trash2,
@@ -97,6 +98,7 @@ export const ResetLayoutIcon = sized(LayoutGrid, NORMAL)
 export const ZoomInIcon = sized(Plus, SMALL)
 export const ZoomOutIcon = sized(Minus, SMALL)
 export const FitIcon = sized(Scan, SMALL)
+export const LinesIcon = sized(Spline, NORMAL)
 export const CollapseAllIcon = sized(ChevronsDownUp, NORMAL)
 export const ExpandAllIcon = sized(ChevronsUpDown, NORMAL)
 

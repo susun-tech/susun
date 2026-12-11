@@ -595,8 +595,15 @@ const CLEAR = 12
 const NEAR = 4
 // The most tables one route is worked out around: those nearest the line.
 const MAX_WALLS = 48
-// The radius of a routed line's corners.
-const CORNER = 20
+// The radius of a right-angled line's corners.
+const CORNER = 8
+// What a turn costs a route, in pixels of length: a longer way with fewer turns reads better.
+const BEND = 40
+
+// How the lines are drawn, which the user chooses: curves straight between the tables, passing
+// behind any in the way, or right-angled lines that go around them.
+export type LineStyle = 'curved' | 'angled'
+export const LINE_STYLES: LineStyle[] = ['curved', 'angled']
 
 const n = (value: number): string => String(Math.round(value * 10) / 10)
 
@@ -643,29 +650,6 @@ export function linkPath(from: Point, fromSide: Side, to: Point, toSide: Side): 
   const { start, c1, c2, end } = curveBetween(from, fromSide, to, toSide)
   const line = `M${n(from.x)} ${n(from.y)}H${n(start.x)}C${n(c1.x)} ${n(c1.y)} ${n(c2.x)} ${n(c2.y)} ${n(end.x)} ${n(end.y)}H${n(to.x)}`
   return line + endMarks(from, fromSide, to, toSide)
-}
-
-// Points along a curve, close enough together to stand for it.
-function alongCurve({ start, c1, c2, end }: Curve): Point[] {
-  const points: Point[] = []
-  const steps = 24
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps
-    const u = 1 - t
-    points.push({
-      x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
-      y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y
-    })
-  }
-  return points
-}
-
-function lengthOf(points: Point[]): number {
-  let length = 0
-  for (let i = 1; i < points.length; i++) {
-    length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-  }
-  return length
 }
 
 const grown = (r: Rect, pad: number): Rect => ({
@@ -716,53 +700,130 @@ function isClear(points: Point[], boxes: Rect[]): boolean {
   return true
 }
 
-// The shortest way from a to b that passes through no box, as the points it turns at (a and b
-// included), or null if there is none. It turns only at the boxes' corners, as a shortest way
-// around boxes always does, and is searched for with A*, working out which corners can see each
-// other only as the search needs to know.
-function wayAround(a: Point, b: Point, boxes: Rect[]): Point[] | null {
-  const gap = (p: Point, q: Point): number => Math.hypot(p.x - q.x, p.y - q.y)
-  const nodes: Point[] = [a, b]
-  for (const r of boxes) {
-    for (const corner of [
-      { x: r.x, y: r.y },
-      { x: r.x + r.width, y: r.y },
-      { x: r.x, y: r.y + r.height },
-      { x: r.x + r.width, y: r.y + r.height }
-    ]) {
-      if (!boxes.some((other) => other !== r && holds(other, corner))) nodes.push(corner)
+// The best right-angled way from a to b that passes through no wall, as the points it turns at (a
+// and b included), or null if there is none: the shortest, a turn counting as BEND of length. It
+// leaves a and arrives at b level. It runs along the lines through the walls' edges and the two
+// ends (and midway between the ends), which is where such a way always can run, and is found by
+// A* over where those lines cross.
+function gridWay(a: Point, b: Point, walls: Rect[]): Point[] | null {
+  const round = (value: number): number => Math.round(value * 10) / 10
+  const lines = (values: number[]): number[] =>
+    [...new Set(values.map(round))].sort((p, q) => p - q)
+  const xs = lines([a.x, b.x, (a.x + b.x) / 2, ...walls.flatMap((w) => [w.x, w.x + w.width])])
+  const ys = lines([a.y, b.y, ...walls.flatMap((w) => [w.y, w.y + w.height])])
+  const nx = xs.length
+  const ny = ys.length
+  // The cells between the lines that are inside a wall. A step between two crossings is barred
+  // when the cells on both its sides are: along a wall's edge, only one is.
+  const inside = new Uint8Array(nx * ny)
+  for (const w of walls) {
+    const [left, right] = [xs.indexOf(round(w.x)), xs.indexOf(round(w.x + w.width))]
+    const [top, bottom] = [ys.indexOf(round(w.y)), ys.indexOf(round(w.y + w.height))]
+    for (let i = left; i < right; i++) {
+      for (let j = top; j < bottom; j++) inside[i * ny + j] = 1
     }
   }
-  const cost = nodes.map(() => Infinity)
-  const via = nodes.map(() => -1)
-  const done = nodes.map(() => false)
-  cost[0] = 0
-  for (;;) {
-    let current = -1
-    let least = Infinity
-    for (let i = 0; i < nodes.length; i++) {
-      if (done[i] || cost[i] === Infinity) continue
-      const guess = cost[i] + gap(nodes[i], b)
-      if (guess < least) {
-        least = guess
-        current = i
+  const cell = (i: number, j: number): boolean =>
+    i >= 0 && j >= 0 && i < nx - 1 && j < ny - 1 && inside[i * ny + j] === 1
+  // A state is a crossing and the way the line is heading there: 0 level, 1 upright.
+  const state = (i: number, j: number, heading: number): number => (i * ny + j) * 2 + heading
+  const start = state(xs.indexOf(round(a.x)), ys.indexOf(round(a.y)), 0)
+  const goal = state(xs.indexOf(round(b.x)), ys.indexOf(round(b.y)), 0)
+  const cost = new Float64Array(nx * ny * 2).fill(Infinity)
+  const via = new Int32Array(nx * ny * 2).fill(-1)
+  const left = (at: number): number =>
+    Math.abs(xs[Math.floor(at / 2 / ny)] - b.x) + Math.abs(ys[Math.floor(at / 2) % ny] - b.y)
+
+  // The states to look at next, as a binary heap by cost so far plus what's left at the least.
+  const heap: { at: number; guess: number }[] = []
+  const push = (at: number, guess: number): void => {
+    let i = heap.push({ at, guess }) - 1
+    while (i > 0) {
+      const parent = (i - 1) >> 1
+      if (heap[parent].guess <= heap[i].guess) break
+      ;[heap[parent], heap[i]] = [heap[i], heap[parent]]
+      i = parent
+    }
+  }
+  const pop = (): number => {
+    const top = heap[0].at
+    const last = heap.pop()!
+    if (heap.length > 0) {
+      heap[0] = last
+      let i = 0
+      for (;;) {
+        let least = i
+        for (const child of [i * 2 + 1, i * 2 + 2]) {
+          if (child < heap.length && heap[child].guess < heap[least].guess) least = child
+        }
+        if (least === i) break
+        ;[heap[least], heap[i]] = [heap[i], heap[least]]
+        i = least
       }
     }
-    if (current === -1) return null
-    if (current === 1) break
-    done[current] = true
-    for (let j = 1; j < nodes.length; j++) {
-      if (done[j]) continue
-      const through = cost[current] + gap(nodes[current], nodes[j])
-      if (through >= cost[j] || through + gap(nodes[j], b) >= cost[1]) continue
-      if (boxes.some((r) => crosses(nodes[current], nodes[j], r))) continue
-      cost[j] = through
-      via[j] = current
+    return top
+  }
+  const reach = (from: number, to: number, step: number): void => {
+    const through = cost[from] + step
+    if (through >= cost[to] - 1e-9) return
+    cost[to] = through
+    via[to] = from
+    push(to, through + left(to))
+  }
+
+  cost[start] = 0
+  push(start, left(start))
+  const done = new Uint8Array(nx * ny * 2)
+  while (heap.length > 0) {
+    const at = pop()
+    if (done[at]) continue
+    done[at] = 1
+    if (at === goal) break
+    const heading = at % 2
+    const i = Math.floor(at / 2 / ny)
+    const j = Math.floor(at / 2) % ny
+    reach(at, state(i, j, 1 - heading), BEND)
+    if (heading === 0) {
+      if (i + 1 < nx && !(cell(i, j - 1) && cell(i, j)))
+        reach(at, state(i + 1, j, 0), xs[i + 1] - xs[i])
+      if (i > 0 && !(cell(i - 1, j - 1) && cell(i - 1, j)))
+        reach(at, state(i - 1, j, 0), xs[i] - xs[i - 1])
+    } else {
+      if (j + 1 < ny && !(cell(i - 1, j) && cell(i, j)))
+        reach(at, state(i, j + 1, 1), ys[j + 1] - ys[j])
+      if (j > 0 && !(cell(i - 1, j - 1) && cell(i, j - 1)))
+        reach(at, state(i, j - 1, 1), ys[j] - ys[j - 1])
     }
   }
+  if (cost[goal] === Infinity) return null
   const way: Point[] = []
-  for (let i = 1; i !== -1; i = via[i]) way.unshift(nodes[i])
-  return way
+  for (let at = goal; at !== -1; at = via[at]) {
+    way.unshift({ x: xs[Math.floor(at / 2 / ny)], y: ys[Math.floor(at / 2) % ny] })
+  }
+  return turnsOf(way)
+}
+
+// The points of a line without those it passes straight through, or twice.
+function turnsOf(points: Point[]): Point[] {
+  const apart = points.filter(
+    (p, i) => i === 0 || Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) > 0.05
+  )
+  return apart.filter((p, i) => {
+    if (i === 0 || i === apart.length - 1) return true
+    const [before, after] = [apart[i - 1], apart[i + 1]]
+    const level = Math.abs(before.y - p.y) < 0.05 && Math.abs(after.y - p.y) < 0.05
+    const upright = Math.abs(before.x - p.x) < 0.05 && Math.abs(after.x - p.x) < 0.05
+    return !level && !upright
+  })
+}
+
+// What a way costs: its length, and BEND for each turn.
+function costOf(points: Point[]): number {
+  let length = 0
+  for (let i = 1; i < points.length; i++) {
+    length += Math.abs(points[i].x - points[i - 1].x) + Math.abs(points[i].y - points[i - 1].y)
+  }
+  return length + BEND * Math.max(0, points.length - 2)
 }
 
 // How far a point is from the straight line between a and b.
@@ -819,54 +880,78 @@ function roundedPath(points: Point[]): string {
 
 const SIDES: Side[] = ['right', 'left']
 
+// The plain right-angled way between the ends of a line's two stubs: out, across and in, turning
+// midway between tables that face each other, or just beyond both for ends on the same side. Null
+// when the sides don't face that way (the line would double back through its own table).
+function plainWay(a: Point, aSide: Side, b: Point, bSide: Side): Point[] | null {
+  const out = aSide === 'right' ? 1 : -1
+  const into = bSide === 'right' ? 1 : -1
+  let turn: number
+  if (aSide === bSide) {
+    turn = out > 0 ? Math.max(a.x, b.x) + STUB : Math.min(a.x, b.x) - STUB
+  } else {
+    turn = (a.x + b.x) / 2
+    if ((turn - a.x) * out < 0 || (turn - b.x) * into < 0) return null
+  }
+  return turnsOf([a, { x: turn, y: a.y }, { x: turn, y: b.y }, b])
+}
+
 // A foreign key's line as an SVG path, from the table that has the key (`source`, `sourceY` down
-// it: see `anchorY`) to the one it refers to. It is `linkPath`'s curve between the sides
-// `linkSides` picks whenever that passes clear of every table in `boxes` (all of them, these two
-// included). When it doesn't, the line goes around the tables instead: of the four pairs of sides
-// it could leave and enter by, the pair with the shortest clear way, a curve if one is clear and
-// otherwise straight lines turning at the corners of the tables in the way.
+// it: see `anchorY`) to the one it refers to, in the style the user chose. Curved, it is
+// `linkPath`'s curve between the sides `linkSides` picks, whatever is in the way. Angled, it is
+// right-angled with rounded corners, and passes through none of the tables in `boxes` (all of
+// them, these two included): the plain way between those sides (`plainWay`) if that is clear, and
+// otherwise the best way around the tables (`gridWay`), by whichever sides of the two tables make
+// it best.
 export function routeLink(
   source: Rect,
   sourceY: number,
   target: Rect,
   targetY: number,
   self: boolean,
-  boxes: Rect[]
+  boxes: Rect[],
+  style: LineStyle
 ): string {
-  const ends = (sides: { source: Side; target: Side }): { from: Point; to: Point } => ({
+  type Sides = { source: Side; target: Side }
+  const ends = (sides: Sides): { from: Point; to: Point } => ({
     from: { x: source.x + (sides.source === 'right' ? source.width : 0), y: source.y + sourceY },
     to: { x: target.x + (sides.target === 'right' ? target.width : 0), y: target.y + targetY }
   })
   const first = linkSides(source, target, self)
-  const direct = (sides: { source: Side; target: Side }): string => {
-    const { from, to } = ends(sides)
-    return linkPath(from, sides.source, to, sides.target)
+  if (style === 'curved') {
+    const { from, to } = ends(first)
+    return linkPath(from, first.source, to, first.target)
   }
-  if (self) return direct(first)
+  const draw = (sides: Sides, way: Point[]): string => {
+    const { from, to } = ends(sides)
+    return roundedPath(turnsOf([from, ...way, to])) + endMarks(from, sides.source, to, sides.target)
+  }
+  const stubs = (sides: Sides): { a: Point; b: Point } => {
+    const { from, to } = ends(sides)
+    return {
+      a: { x: from.x + (sides.source === 'right' ? STUB : -STUB), y: from.y },
+      b: { x: to.x + (sides.target === 'right' ? STUB : -STUB), y: to.y }
+    }
+  }
   const near = boxes.map((r) => grown(r, NEAR))
-  let best: { path: string; length: number } | null = null
+  let best: { path: string; cost: number } | null = null
+  let fallback: string | null = null
   const pairs = [first, ...SIDES.flatMap((s) => SIDES.map((t) => ({ source: s, target: t })))]
   for (const [i, sides] of pairs.entries()) {
     if (i > 0 && sides.source === first.source && sides.target === first.target) continue
-    const { from, to } = ends(sides)
-    const curve = curveBetween(from, sides.source, to, sides.target)
-    const points = alongCurve(curve)
-    let option: { path: string; length: number } | null = null
-    if (isClear(points, near)) {
-      if (i === 0) return direct(first)
-      option = { path: direct(sides), length: lengthOf(points) }
-    } else {
-      const way = wayAround(curve.start, curve.end, wallsFor(curve.start, curve.end, boxes))
-      if (way) {
-        option = {
-          path: roundedPath([from, ...way, to]) + endMarks(from, sides.source, to, sides.target),
-          length: lengthOf(way)
-        }
-      }
+    const { a, b } = stubs(sides)
+    const plain = plainWay(a, sides.source, b, sides.target)
+    if (i === 0) {
+      fallback = draw(sides, plain ?? turnsOf([a, { x: a.x, y: b.y }, b]))
+      if (self) return fallback
     }
-    if (option && (!best || option.length < best.length - 1e-6)) best = option
+    const way = plain && isClear(plain, near) ? plain : gridWay(a, b, wallsFor(a, b, boxes))
+    if (!way) continue
+    if (i === 0 && way === plain) return draw(sides, way)
+    const cost = costOf(way)
+    if (!best || cost < best.cost - 1e-6) best = { path: draw(sides, way), cost }
   }
-  return best?.path ?? direct(first)
+  return best?.path ?? fallback ?? ''
 }
 
 // What a table's column refers to, if it is in a foreign key: e.g. `accounts.id`, or for a key of

@@ -13,9 +13,18 @@ import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar'
 import type { TableRef } from '@shared/types'
 import { FitIcon, ZoomInIcon, ZoomOutIcon } from '@renderer/components/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui-sdk/tooltip'
+import { useLayout } from '@renderer/store/layout'
 import { useTabs, type DiagramTabState } from '@renderer/store/tabs'
 import { canvas, type Positions } from './primitive'
-import { anchorY, boundsOf, initialViewport, routeLink, type Link, type Point } from './model'
+import {
+  anchorY,
+  boundsOf,
+  initialViewport,
+  routeLink,
+  type LineStyle,
+  type Link,
+  type Point
+} from './model'
 import { Overview, OverviewView, World, Zoom } from './parts'
 import { TableBox, type DiagramTable } from './TableBox'
 
@@ -65,7 +74,12 @@ const boxOf = (table: DiagramTable, at: Point | undefined): Box => ({
   columns: table.columns
 })
 
-function pathOf(line: DiagramLine, byId: Map<string, Box>, boxes: Box[]): string | null {
+function pathOf(
+  line: DiagramLine,
+  byId: Map<string, Box>,
+  boxes: Box[],
+  style: LineStyle
+): string | null {
   const source = byId.get(line.source)
   const target = byId.get(line.target)
   if (!source || !target) return null
@@ -75,7 +89,8 @@ function pathOf(line: DiagramLine, byId: Map<string, Box>, boxes: Box[]): string
     target,
     anchorY(target.columns, line.to),
     line.source === line.target,
-    boxes
+    boxes,
+    style
   )
 }
 
@@ -86,12 +101,14 @@ const Lines = memo(function Lines({
   tables,
   lines,
   positions,
-  lively
+  lively,
+  style
 }: {
   tables: DiagramTable[]
   lines: DiagramLine[]
   positions: Positions
   lively: LivelyStore
+  style: LineStyle
 }): React.JSX.Element {
   const { draft, hovered, focused } = useSyncExternalStore(lively.subscribe, lively.get)
   // Every line's path with the tables where they rest. Routing a line around tables takes more
@@ -100,8 +117,8 @@ const Lines = memo(function Lines({
   const settled = useMemo(() => {
     const boxes = tables.map((t) => boxOf(t, positions[t.id]))
     const byId = new Map(boxes.map((b) => [b.id, b]))
-    return new Map(lines.map((line) => [line.id, pathOf(line, byId, boxes)]))
-  }, [tables, lines, positions])
+    return new Map(lines.map((line) => [line.id, pathOf(line, byId, boxes, style)]))
+  }, [tables, lines, positions, style])
   const moving = useMemo(() => {
     if (!draft) return null
     const boxes = tables.map((t) => {
@@ -112,7 +129,8 @@ const Lines = memo(function Lines({
   }, [tables, positions, draft])
   const drawn = lines.flatMap((line) => {
     const dragged = draft?.keys.includes(line.source) || draft?.keys.includes(line.target)
-    const d = moving && dragged ? pathOf(line, moving.byId, moving.boxes) : settled.get(line.id)
+    const d =
+      moving && dragged ? pathOf(line, moving.byId, moving.boxes, style) : settled.get(line.id)
     if (!d) return []
     const lit = [hovered, focused].some((id) => id === line.source || id === line.target)
     return [{ id: line.id, d, look: lit ? 'lit' : line.faint ? 'faint' : 'plain' }]
@@ -187,6 +205,7 @@ export function Canvas({
   const [lively] = useState(createLively)
   const updateDiagram = useTabs((s) => s.updateDiagram)
   const openTable = useTabs((s) => s.openTable)
+  const lineStyle = useLayout((s) => s.diagramLines)
   const tabId = tab.id
 
   const boxes = useMemo(
@@ -254,7 +273,13 @@ export function Canvas({
       children: (
         <>
           <World>
-            <Lines tables={tables} lines={lines} positions={positions} lively={lively} />
+            <Lines
+              tables={tables}
+              lines={lines}
+              positions={positions}
+              lively={lively}
+              style={lineStyle}
+            />
             {tables.map((t) => (
               <TableBox key={t.id} item={t} onOpen={onOpen} onLit={onLit} />
             ))}

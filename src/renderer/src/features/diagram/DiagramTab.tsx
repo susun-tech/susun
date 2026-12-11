@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ColumnInfo, ForeignKeyInfo, TableRef } from '@shared/types'
-import { RefreshIcon, ResetLayoutIcon } from '@renderer/components/icons'
+import { LinesIcon, RefreshIcon, ResetLayoutIcon } from '@renderer/components/icons'
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger
+} from '@renderer/components/ui-sdk/menu'
+import { useLayout } from '@renderer/store/layout'
 import { Button, IconButton, Segmented } from '@renderer/components/ui'
 import { useSession } from '@renderer/store/session'
 import {
@@ -13,6 +21,7 @@ import { Canvas, type DiagramLine } from './Canvas'
 import type { Positions } from './primitive'
 import {
   HUB_FROM,
+  LINE_STYLES,
   layout,
   linksAmong,
   nodeSize,
@@ -102,6 +111,8 @@ export function DiagramTab({
   const [layouts, setLayouts] = useState(0)
   const reconnects = useSession((s) => s.reconnects)
   const updateDiagram = useTabs((s) => s.updateDiagram)
+  const lineStyle = useLayout((s) => s.diagramLines)
+  const setLineStyle = useLayout((s) => s.setDiagramLines)
   const { schema, name } = tab.table
   const scope = tab.scope
 
@@ -174,10 +185,34 @@ export function DiagramTab({
             // Another set of tables is laid out afresh.
             onChange={(next) => change({ scope: next, positions: undefined, viewport: undefined })}
           />
+          <Menu>
+            <MenuTrigger
+              render={
+                <IconButton label="Lines" tooltip="How the lines are drawn" className="ml-2">
+                  <LinesIcon />
+                </IconButton>
+              }
+            />
+            <MenuContent align="end" aria-label="Lines">
+              <MenuRadioGroup
+                value={lineStyle}
+                onValueChange={(style) => {
+                  const chosen = LINE_STYLES.find((l) => l === style)
+                  if (chosen) setLineStyle(chosen)
+                }}
+              >
+                <MenuRadioItem value="angled" closeOnSelect>
+                  Right-angled, around tables
+                </MenuRadioItem>
+                <MenuRadioItem value="curved" closeOnSelect>
+                  Curved, straight across
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
           <IconButton
             label="Reset layout"
             tooltip="Lay the tables out again, and fit them in view"
-            className="ml-2"
             onClick={() => {
               change({ positions: undefined, viewport: undefined })
               setLayouts((n) => n + 1)

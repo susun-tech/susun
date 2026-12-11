@@ -1,14 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Background,
-  BackgroundVariant,
-  Controls,
-  MiniMap,
-  ReactFlow,
-  useNodesState,
-  type Edge,
-  type NodeTypes
-} from '@xyflow/react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ColumnInfo, ForeignKeyInfo, TableRef } from '@shared/types'
 import { RefreshIcon, ResetLayoutIcon } from '@renderer/components/icons'
 import { Button, IconButton, Segmented } from '@renderer/components/ui'
@@ -19,19 +9,18 @@ import {
   type DiagramTabChanges,
   type DiagramTabState
 } from '@renderer/store/tabs'
+import { Canvas, type DiagramLine } from './Canvas'
+import type { Positions } from './primitive'
 import {
-  handleId,
-  initialViewport,
+  HUB_FROM,
   layout,
-  linkSides,
   linksAmong,
   nodeSize,
   referencesOf,
   tableKey,
-  tablesToShow,
-  type Link
+  tablesToShow
 } from './model'
-import { TableNode, type TableNodeType } from './TableNode'
+import type { DiagramTable } from './TableBox'
 
 // What the diagram draws: the tables with their columns, and the foreign keys among them. `id`
 // is new for each load, so the canvas starts afresh with it.
@@ -60,50 +49,39 @@ async function load(connectionId: string, table: TableRef, scope: DiagramScope):
   return { id: ++loads, tables: shown.map((t, i) => ({ table: t, columns: columns[i] })), keys }
 }
 
-// A link with the columns its line attaches to, or null for a table's header (when the column
-// isn't among those read).
-type Line = Link & { from: string | null; to: string | null }
-
-// The tables as React Flow nodes, where the layout puts them, and the lines between them.
-function build(model: Model, own: TableRef): { nodes: TableNodeType[]; lines: Line[] } {
-  const refs = model.tables.map((t) => t.table)
-  const links = linksAmong(refs, model.keys)
-  const sized = model.tables.map((t) => ({
+// The tables with their sizes, where the layout puts them (aiming for the pane's shape, `aspect`),
+// and the lines between them.
+function build(
+  model: Model,
+  own: TableRef,
+  aspect: number
+): { tables: DiagramTable[]; lines: DiagramLine[]; positions: Positions } {
+  const ownKey = tableKey(own)
+  const tables = model.tables.map((t): DiagramTable => ({
     ...t,
     id: tableKey(t.table),
-    ...nodeSize(t.table, t.columns)
+    // As estimated, which is exact for the height (its rows are of fixed height), and the width
+    // the box is given.
+    ...nodeSize(t.table, t.columns),
+    own: tableKey(t.table) === ownKey,
+    references: referencesOf(t.table, model.keys)
   }))
-  const positions = layout(sized, links)
-  const columnsOf = new Map(sized.map((t) => [t.id, new Set(t.columns.map((c) => c.name))]))
-  const anchors = new Map(sized.map((t) => [t.id, new Set<string>()]))
-  const attach = (table: string, column: string | undefined): string | null => {
-    if (column === undefined || !columnsOf.get(table)?.has(column)) return null
-    anchors.get(table)?.add(column)
-    return column
-  }
+  const links = linksAmong(
+    model.tables.map((t) => t.table),
+    model.keys
+  )
+  const columnsOf = new Map(tables.map((t) => [t.id, new Set(t.columns.map((c) => c.name))]))
+  const attach = (table: string, column: string | undefined): string | null =>
+    column !== undefined && columnsOf.get(table)?.has(column) ? column : null
+  const referrers = new Map<string, number>()
+  for (const l of links) referrers.set(l.target, (referrers.get(l.target) ?? 0) + 1)
   const lines = links.map((l) => ({
     ...l,
     from: attach(l.source, l.key.columns[0]),
-    to: attach(l.target, l.key.referencedColumns[0])
+    to: attach(l.target, l.key.referencedColumns[0]),
+    faint: (referrers.get(l.target) ?? 0) > HUB_FROM && l.source !== ownKey && l.target !== ownKey
   }))
-  const ownKey = tableKey(own)
-  const nodes = sized.map((t): TableNodeType => ({
-    id: t.id,
-    type: 'table',
-    position: positions.get(t.id) ?? { x: 0, y: 0 },
-    // As estimated, which is exact for the height (its rows are of fixed height), and the width
-    // the box is given.
-    width: t.width,
-    height: t.height,
-    data: {
-      table: t.table,
-      columns: t.columns,
-      own: t.id === ownKey,
-      references: referencesOf(t.table, model.keys),
-      anchors: anchors.get(t.id) ?? new Set()
-    }
-  }))
-  return { nodes, lines }
+  return { tables, lines, positions: Object.fromEntries(layout(tables, links, aspect)) }
 }
 
 // An ER diagram's tab: the tables around its table (or every table in its schema), with their
@@ -148,7 +126,19 @@ export function DiagramTab({
 
   const model = loaded && 'tables' in loaded ? loaded : null
   // Laid out once per load; the tables the user moved are put back where they left them.
-  const built = useMemo(() => model && build(model, { schema, name }), [model, schema, name])
+  // The pane's shape as the tab opened, which the layout aims for. Measured once: a diagram isn't
+  // laid out again because its pane was resized.
+  const [aspect, setAspect] = useState<number | null>(null)
+  const measure = useCallback((el: HTMLDivElement | null): void => {
+    if (el && el.clientHeight > 0) {
+      const shape = Math.max(0.6, Math.min(3, el.clientWidth / el.clientHeight))
+      setAspect((was) => was ?? shape)
+    }
+  }, [])
+  const built = useMemo(
+    () => model && aspect !== null && build(model, { schema, name }, aspect),
+    [model, schema, name, aspect]
+  )
 
   const reload = (): void => {
     setReloading(true)
@@ -200,7 +190,7 @@ export function DiagramTab({
           </IconButton>
         </div>
       </div>
-      <div className="er-diagram relative min-h-0 flex-1 bg-canvas">
+      <div ref={measure} className="relative min-h-0 flex-1 bg-canvas">
         {loaded === null && (
           <p className="px-5 py-3 text-[12px] text-muted">Loading the diagram…</p>
         )}
@@ -216,191 +206,12 @@ export function DiagramTab({
           <Canvas
             key={`${model?.id}:${layouts}`}
             tab={tab}
-            initialNodes={built.nodes.map((n) => {
-              const moved = tab.positions?.[n.id]
-              return moved ? { ...n, position: moved } : n
-            })}
+            tables={built.tables}
             lines={built.lines}
+            layout={{ ...built.positions, ...tab.positions }}
           />
         )}
       </div>
     </div>
-  )
-}
-
-const NODE_TYPES: NodeTypes = { table: TableNode }
-
-// The diagram itself. It keeps the tables' positions as they're dragged, and saves them to the tab
-// when a drag ends (and the pan and zoom when they change), so they're back when the tab is. Until
-// the user moves it, the view is `initialViewport`'s.
-function Canvas({
-  tab,
-  initialNodes,
-  lines
-}: {
-  tab: DiagramTabState
-  initialNodes: TableNodeType[]
-  lines: Line[]
-}): React.JSX.Element {
-  const [nodes, , onNodesChange] = useNodesState(initialNodes)
-  // The table under the pointer; its lines, and the selected tables', are drawn in the accent.
-  const [hovered, setHovered] = useState<string | null>(null)
-  const updateDiagram = useTabs((s) => s.updateDiagram)
-  const openTable = useTabs((s) => s.openTable)
-  const pane = useRef<HTMLDivElement>(null)
-
-  const edges = useMemo((): Edge[] => {
-    const byId = new Map(nodes.map((n) => [n.id, n]))
-    const lit = new Set(nodes.filter((n) => n.selected).map((n) => n.id))
-    if (hovered) lit.add(hovered)
-    return lines.flatMap((line) => {
-      const source = byId.get(line.source)
-      const target = byId.get(line.target)
-      if (!source || !target) return []
-      const sides = linkSides(
-        { ...source.position, width: source.width ?? 0 },
-        { ...target.position, width: target.width ?? 0 },
-        line.source === line.target
-      )
-      const on = lit.has(line.source) || lit.has(line.target)
-      const marker = on ? 'er-lit' : 'er'
-      return [
-        {
-          id: line.id,
-          source: line.source,
-          target: line.target,
-          sourceHandle: handleId(line.from, sides.source, 'source'),
-          targetHandle: handleId(line.to, sides.target, 'target'),
-          type: 'smoothstep',
-          pathOptions: { borderRadius: 8, offset: 20 },
-          markerStart: `${marker}-many`,
-          markerEnd: `${marker}-one`,
-          selectable: false,
-          focusable: false,
-          zIndex: on ? 1 : 0,
-          style: on ? { stroke: 'var(--accent)', strokeWidth: 1.5 } : undefined,
-          ariaLabel: `${line.key.table.name} (${line.key.columns.join(', ')}) refers to ${line.key.references.name} (${line.key.referencedColumns.join(', ')})`
-        }
-      ]
-    })
-  }, [nodes, lines, hovered])
-
-  const open = (id: string | null | undefined): void => {
-    const node = nodes.find((n) => n.id === id)
-    if (node) openTable(node.data.table)
-  }
-
-  return (
-    <div ref={pane} className="absolute inset-0">
-      <Markers />
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={NODE_TYPES}
-        onNodesChange={onNodesChange}
-        defaultViewport={tab.viewport}
-        onInit={(flow) => {
-          const size = pane.current?.getBoundingClientRect()
-          if (tab.viewport || !size || nodes.length === 0) return
-          const boxes = nodes.map((n) => ({
-            id: n.id,
-            ...n.position,
-            width: n.width ?? 0,
-            height: n.height ?? 0
-          }))
-          const own = nodes.find((n) => n.data.own)?.id ?? nodes[0].id
-          void flow.setViewport(initialViewport(boxes, own, size))
-        }}
-        minZoom={0.1}
-        maxZoom={2}
-        nodesConnectable={false}
-        edgesFocusable={false}
-        deleteKeyCode={null}
-        zoomOnDoubleClick={false}
-        attributionPosition="top-right"
-        onNodeMouseEnter={(_, node) => setHovered(node.id)}
-        onNodeMouseLeave={() => setHovered(null)}
-        onNodeDoubleClick={(_, node) => open(node.id)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter') return
-          const node = (e.target as HTMLElement).closest('.react-flow__node')
-          if (node) open(node.getAttribute('data-id'))
-        }}
-        onNodeDragStop={(_, __, dragged) => {
-          // From the store, since a drag may end after another one has saved.
-          const current = useTabs.getState().tabs.find((t) => t.id === tab.id)
-          const positions = { ...(current?.type === 'diagram' ? current.positions : undefined) }
-          for (const n of dragged) positions[n.id] = n.position
-          updateDiagram(tab.id, { positions })
-        }}
-        onMoveEnd={(_, viewport) => updateDiagram(tab.id, { viewport })}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
-        <Controls
-          showInteractive={false}
-          position="bottom-left"
-          fitViewOptions={{ padding: 0.05, maxZoom: 1 }}
-        />
-        {/* An overview helps find the way around a large diagram; a small one is all in view. */}
-        {nodes.length > 8 && (
-          <MiniMap
-            position="bottom-right"
-            pannable
-            zoomable
-            ariaLabel="Overview"
-            style={{ width: 160, height: 110 }}
-          />
-        )}
-      </ReactFlow>
-    </div>
-  )
-}
-
-// The ends of a foreign key's line: a crow's foot (many) at the table that has the key, a bar
-// (one) at the table it refers to; in the line colour, or in the accent for a lit line. React
-// Flow refers to them by id. A start marker is turned round (auto-start-reverse), so in both,
-// the line arrives from the left at (0, 0), where it meets the table.
-function Markers(): React.JSX.Element {
-  return (
-    <svg aria-hidden className="absolute size-0">
-      <defs>
-        {[
-          ['er', 'var(--xy-edge-stroke)'],
-          ['er-lit', 'var(--accent)']
-        ].map(([id, colour]) => (
-          <g key={id}>
-            <marker
-              id={`${id}-many`}
-              viewBox="-14 -8 16 16"
-              refX={0}
-              refY={0}
-              markerWidth={16}
-              markerHeight={16}
-              markerUnits="userSpaceOnUse"
-              orient="auto-start-reverse"
-            >
-              <path
-                d="M -12 0 L 0 -6 M -12 0 L 0 0 M -12 0 L 0 6"
-                fill="none"
-                strokeWidth={1.25}
-                style={{ stroke: colour }}
-              />
-            </marker>
-            <marker
-              id={`${id}-one`}
-              viewBox="-14 -8 16 16"
-              refX={0}
-              refY={0}
-              markerWidth={16}
-              markerHeight={16}
-              markerUnits="userSpaceOnUse"
-              orient="auto"
-            >
-              <path d="M -7 -6 L -7 6" fill="none" strokeWidth={1.25} style={{ stroke: colour }} />
-            </marker>
-          </g>
-        ))}
-      </defs>
-    </svg>
   )
 }

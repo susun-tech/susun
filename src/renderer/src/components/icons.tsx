@@ -21,11 +21,13 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
+  Minus,
   PanelRight,
   Pencil,
   Plus,
   Power,
   RotateCw,
+  Scan,
   Sparkles,
   Square,
   Table2,
@@ -92,6 +94,9 @@ export const PreviousIcon = sized(ChevronLeft, NORMAL)
 export const NextIcon = sized(ChevronRight, NORMAL)
 // Lays an ER diagram out again, undoing the tables' moves.
 export const ResetLayoutIcon = sized(LayoutGrid, NORMAL)
+export const ZoomInIcon = sized(Plus, SMALL)
+export const ZoomOutIcon = sized(Minus, SMALL)
+export const FitIcon = sized(Scan, SMALL)
 export const CollapseAllIcon = sized(ChevronsDownUp, NORMAL)
 export const ExpandAllIcon = sized(ChevronsUpDown, NORMAL)
 

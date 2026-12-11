@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { ForeignKeyInfo, TableInfo } from '@shared/types'
 import {
+  anchorY,
+  communities,
   initialViewport,
   layout,
+  linkPath,
   linkSides,
   linksAmong,
   nodeSize,
   referencesOf,
   tableKey,
-  tablesToShow
+  tablesToShow,
+  titleLines
 } from './model'
 
 function fk(
@@ -190,7 +194,7 @@ describe('layout', () => {
   })
 
   it('wraps a column of many tables referring to one into balanced columns', () => {
-    const children = Array.from({ length: 12 }, (_, i) => node(`child${i}`))
+    const children = Array.from({ length: 9 }, (_, i) => node(`child${i}`))
     const nodes = [node('hub'), ...children, node('grandchild')]
     const links = [
       ...children.map((c) => ({ source: c.id, target: 'hub' })),
@@ -198,11 +202,11 @@ describe('layout', () => {
     ]
     const at = layout(nodes, links)
     const xs = new Set(children.map((c) => at.get(c.id)!.x))
-    // 12 tables of 100px make a column 1,552px tall, against about 518px for the diagram's area:
-    // three columns of four.
-    expect(xs.size).toBe(3)
+    // 9 tables of 100px make a column 1,156px tall, far taller than the diagram's area allows:
+    // several columns, the same number in each.
+    expect(xs.size).toBeGreaterThan(1)
     for (const x of xs) {
-      expect(children.filter((c) => at.get(c.id)!.x === x)).toHaveLength(4)
+      expect(children.filter((c) => at.get(c.id)!.x === x)).toHaveLength(9 / xs.size)
       expect(at.get('hub')!.x + 200).toBeLessThan(x)
     }
     // The rank after it moved over, clear of the new columns.
@@ -253,6 +257,140 @@ describe('referencesOf', () => {
   })
 })
 
+describe('layout of a large schema', () => {
+  const node = (id: string): { id: string; width: number; height: number } => ({
+    id,
+    width: 200,
+    height: 100
+  })
+
+  it('keeps the tables of a large schema that are linked to each other together', () => {
+    // Three clusters of six (a hub and five referring to it), each hub referring to `users`.
+    const names = ['a', 'b', 'c']
+    const nodes = [
+      node('users'),
+      ...names.flatMap((n) => [node(n), ...Array.from({ length: 5 }, (_, i) => node(`${n}${i}`))])
+    ]
+    const links = names.flatMap((n) => [
+      { source: n, target: 'users' },
+      ...Array.from({ length: 5 }, (_, i) => ({ source: `${n}${i}`, target: n }))
+    ])
+    const at = layout(nodes, links)
+    const boxes = nodes.map((n) => ({ ...n, ...at.get(n.id)! }))
+    for (const p of boxes) {
+      for (const q of boxes) {
+        if (p === q) continue
+        const apart =
+          p.x + p.width <= q.x ||
+          q.x + q.width <= p.x ||
+          p.y + p.height <= q.y ||
+          q.y + q.height <= p.y
+        expect(apart, `${p.id} overlaps ${q.id}`).toBe(true)
+      }
+    }
+    // No table of another cluster sits inside the box around a cluster.
+    for (const n of names) {
+      const own = boxes.filter((b) => b.id.startsWith(n))
+      const left = Math.min(...own.map((b) => b.x))
+      const right = Math.max(...own.map((b) => b.x + b.width))
+      const top = Math.min(...own.map((b) => b.y))
+      const bottom = Math.max(...own.map((b) => b.y + b.height))
+      for (const other of boxes.filter((b) => !b.id.startsWith(n) && b.id !== 'users')) {
+        const inside =
+          other.x < right &&
+          other.x + other.width > left &&
+          other.y < bottom &&
+          other.y + other.height > top
+        expect(inside, `${other.id} is among ${n}'s tables`).toBe(false)
+      }
+    }
+  })
+
+  it('is wider for a wide pane than for a tall one', () => {
+    const nodes = Array.from({ length: 30 }, (_, i) => node(`t${i}`))
+    const links = nodes.slice(1).map((n, i) => ({ source: n.id, target: `t${Math.floor(i / 3)}` }))
+    const shape = (aspect: number): number => {
+      const at = layout(nodes, links, aspect)
+      const boxes = nodes.map((n) => ({ ...n, ...at.get(n.id)! }))
+      const width =
+        Math.max(...boxes.map((b) => b.x + b.width)) - Math.min(...boxes.map((b) => b.x))
+      const height =
+        Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y))
+      return width / height
+    }
+    expect(shape(2.5)).toBeGreaterThan(shape(0.7))
+  })
+})
+
+describe('communities', () => {
+  it('groups the tables that are linked more to each other than to the rest', () => {
+    const clique = (ids: string[]): { a: string; b: string; weight: number }[] =>
+      ids.flatMap((a, i) => ids.slice(i + 1).map((b) => ({ a, b, weight: 1 })))
+    const ids = ['a1', 'a2', 'a3', 'a4', 'b1', 'b2', 'b3', 'b4', 'alone']
+    const edges = [
+      ...clique(['a1', 'a2', 'a3', 'a4']),
+      ...clique(['b1', 'b2', 'b3', 'b4']),
+      { a: 'a1', b: 'b1', weight: 1 }
+    ]
+    expect(communities(ids, edges)).toEqual([
+      ['a1', 'a2', 'a3', 'a4'],
+      ['b1', 'b2', 'b3', 'b4'],
+      ['alone']
+    ])
+  })
+})
+
+describe('titleLines', () => {
+  it('keeps a short name on one line', () => {
+    expect(titleLines('orders', { width: 240, height: 200 }).lines).toEqual(['orders'])
+  })
+
+  it('breaks a long name after an underscore where that lets it be larger', () => {
+    const one = titleLines('productcategories', { width: 240, height: 200 })
+    const two = titleLines('product_categories', { width: 240, height: 200 })
+    expect(two.lines).toEqual(['product_', 'categories'])
+    expect(two.size).toBeGreaterThan(one.size)
+  })
+
+  it('does not break a name in a box too short for two lines to be larger', () => {
+    expect(titleLines('order_items', { width: 400, height: 40 }).lines).toEqual(['order_items'])
+  })
+})
+
+describe('anchorY', () => {
+  const columns = [{ name: 'id' }, { name: 'account_id' }]
+
+  it("is the middle of the column's row", () => {
+    // 1 border + 32 header + 4 padding, then rows of 22.
+    expect(anchorY(columns, 'id')).toBe(48)
+    expect(anchorY(columns, 'account_id')).toBe(70)
+  })
+
+  it('is the middle of the header for no column, or one not shown', () => {
+    expect(anchorY(columns, null)).toBe(17)
+    expect(anchorY(columns, 'gone')).toBe(17)
+  })
+})
+
+describe('linkPath', () => {
+  it('leaves and enters level with its ends, with a foot at the key and a bar at the target', () => {
+    const d = linkPath({ x: 500, y: 100 }, 'left', { x: 200, y: 40 }, 'right')
+    // Out to the left of the key's table, and in from the right of the one referred to.
+    expect(d.startsWith('M500 100H484C')).toBe(true)
+    expect(d).toContain('216 40H200')
+    // The crow's foot fans from 12px out to the table's edge; the bar is 7px off the other.
+    expect(d).toContain('M488 100L500 94M488 100L500 106')
+    expect(d).toContain('M207 34V46')
+  })
+
+  it('loops out to the right when both ends are on the right', () => {
+    const d = linkPath({ x: 200, y: 0 }, 'right', { x: 200, y: 400 }, 'right')
+    const [x1, , x2] = /C(\S+) (\S+) (\S+) (\S+)/.exec(d)!.slice(1).map(Number)
+    expect(x1).toBeGreaterThan(216)
+    expect(x2).toBeGreaterThan(216)
+  })
+})
+
 describe('initialViewport', () => {
   const pane = { width: 800, height: 600 }
   type Box = { id: string; x: number; y: number; width: number; height: number }
@@ -265,7 +403,7 @@ describe('initialViewport', () => {
   })
 
   it('centres a small diagram at 100%, not larger', () => {
-    expect(initialViewport([box('a', 0, 0), box('b', 300, 0)], 'a', pane)).toEqual({
+    expect(initialViewport([box('a', 0, 0), box('b', 300, 0)], 'a', pane, 'read')).toEqual({
       x: 150,
       y: 250,
       zoom: 1
@@ -274,22 +412,35 @@ describe('initialViewport', () => {
 
   it('fits a diagram that is readable when fitted', () => {
     // 1,000px wide in 800 - 48: 75%.
-    const view = initialViewport([box('a', 0, 0), box('b', 800, 300)], 'a', pane)
+    const view = initialViewport([box('a', 0, 0), box('b', 800, 300)], 'a', pane, 'read')
     expect(view.zoom).toBeCloseTo(0.752)
     expect(view.x).toBe(24)
   })
 
   it('opens a diagram too big to read fitted at 80%, centred on its own table', () => {
     const boxes = [box('a', 0, 0), box('own', 2000, 1000), box('c', 4000, 2000)]
-    expect(initialViewport(boxes, 'own', pane)).toEqual({
+    expect(initialViewport(boxes, 'own', pane, 'read')).toEqual({
       x: 400 - 2100 * 0.8,
       y: 300 - 1050 * 0.8,
       zoom: 0.8
     })
   })
 
+  it('shows all of a whole schema even when that is too small to read', () => {
+    const boxes = [box('a', 0, 0), box('own', 1000, 500), box('c', 2800, 1400)]
+    const view = initialViewport(boxes, 'own', pane, 'overview')
+    // 3,000px wide in 800 - 48.
+    expect(view.zoom).toBeCloseTo(752 / 3000)
+    expect(view.x).toBe(24)
+  })
+
+  it('opens a schema too big to show whole even as names on its own table', () => {
+    const boxes = [box('a', 0, 0), box('own', 5000, 3000), box('c', 10000, 6000)]
+    expect(initialViewport(boxes, 'own', pane, 'overview').zoom).toBe(0.8)
+  })
+
   it('shows the top of an own table taller than the pane', () => {
     const boxes = [box('a', 0, 0), box('own', 3000, 500, 200, 1000), box('c', 6000, 0)]
-    expect(initialViewport(boxes, 'own', pane).y).toBe(24 - 500 * 0.8)
+    expect(initialViewport(boxes, 'own', pane, 'read').y).toBe(24 - 500 * 0.8)
   })
 })

@@ -516,7 +516,10 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   every table of its schema (Whole schema; on MySQL and SQLite, All tables), with each table's columns and
   types, a key on the primary key, a link on foreign key columns (whose tooltip says what they refer to), and a
   line per foreign key, from a crow's foot at the table with the key to a bar at the table it refers to. Drawn
-  with React Flow, laid out with dagre (see `CLAUDE.md`): pan, zoom, fit, an overview for more than 8 tables;
+  on Susun's own canvas, built on UI SDK's canvas behaviours (11 Dec 2026; React Flow before that, whose badge
+  the user didn't want), laid out in groups of related tables, each by dagre, to the pane's shape (see
+  `CLAUDE.md`): scroll to pan, pinch or Cmd/Ctrl-scroll to zoom, fit, an overview for more than 8 tables; a
+  whole schema opens whole, as table names when too small to read; arrow keys walk between tables;
   tables drag, and where they were left (and the pan and zoom) come back with the tab; Reset layout; Reload;
   hovering or selecting a table lights its lines; double-clicking a table or Enter opens its data; Split
   copies the tab (fitting its own pane); dropping a table closes its diagrams. New `api.db.listColumnsOf` and

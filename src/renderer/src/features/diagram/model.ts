@@ -3,7 +3,7 @@ import type { ColumnInfo, ForeignKeyInfo, TableInfo, TableRef } from '@shared/ty
 import type { DiagramScope } from '@renderer/store/tabs'
 
 // What an ER diagram shows and where: which tables, the foreign keys between them, each table's
-// size, and the layout. Pure, so it can be tested; DiagramTab draws it with React Flow.
+// size, the layout, and the lines' shapes. Pure, so it can be tested; Canvas draws it.
 
 export interface Point {
   x: number
@@ -100,34 +100,100 @@ export function nodeSize(table: TableRef, columns: ColumnInfo[]): Size {
 }
 
 const NODE_GAP = 32
-const RANK_GAP = 96
-// Width to height: the shape a diagram aims for, wider than tall as a window is.
+const RANK_GAP = 80
+// Between groups of tables, wide enough that the groups read as groups.
+const GROUP_GAP = 96
+// Width to height: the shape a diagram aims for unless it's told its pane's, wider than tall as a
+// window is.
 const ASPECT = 1.6
+// With more linked tables than this, they are laid out in groups.
+const GROUP_FROM = 12
 
 type Box = { id: string } & Size
+type Ends = { source: string; target: string }
 
-// Places the tables: those linked by foreign keys as dagre lays them out (see `layoutLinked`);
-// then the unlinked ones (and those linked only to themselves) in a grid beneath. Positions are
-// top-left corners.
-export function layout(
-  nodes: Box[],
-  links: { source: string; target: string }[]
-): Map<string, Point> {
-  const linked = new Set(
-    links.filter((l) => l.source !== l.target).flatMap((l) => [l.source, l.target])
-  )
-  const positions = linked.size > 0 ? layoutLinked(nodes, links, linked) : new Map<string, Point>()
-  let bottom = 0
-  for (const n of nodes) {
-    const at = positions.get(n.id)
-    if (at) bottom = Math.max(bottom, at.y + n.height)
+// Some tables laid out together: where each is from the block's top-left corner, and its size.
+type Block = Size & { at: Map<string, Point> }
+
+function blockOf(positions: Map<string, Point>, boxes: Box[]): Block {
+  const left = Math.min(...boxes.map((b) => positions.get(b.id)?.x ?? 0))
+  const top = Math.min(...boxes.map((b) => positions.get(b.id)?.y ?? 0))
+  const at = new Map<string, Point>()
+  let width = 0
+  let height = 0
+  for (const box of boxes) {
+    const p = positions.get(box.id) ?? { x: 0, y: 0 }
+    at.set(box.id, { x: p.x - left, y: p.y - top })
+    width = Math.max(width, p.x - left + box.width)
+    height = Math.max(height, p.y - top + box.height)
   }
+  return { at, width, height }
+}
 
-  const unlinked = nodes.filter((n) => !linked.has(n.id))
+// Places the tables. A few linked tables are one layered drawing (`layoutLinked`). A whole schema
+// drawn that way is a tangle, since most tables refer to a few (accounts, users), so more than
+// GROUP_FROM are first split into groups that refer mostly to each other (`communities`), each
+// drawn on its own, and the groups are then packed together with those that share foreign keys
+// side by side (`arrange`). Tables with no foreign keys (or only to themselves) go in a grid
+// beneath, as wide as the rest. `aspect` is the shape to aim for, width to height: the pane's, so
+// that the drawing fits it as large as it can. Positions are top-left corners.
+export function layout(nodes: Box[], links: Ends[], aspect = ASPECT): Map<string, Point> {
+  const real = links.filter((l) => l.source !== l.target)
+  const linkedIds = new Set(real.flatMap((l) => [l.source, l.target]))
+  const linked = nodes.filter((n) => linkedIds.has(n.id))
+  const unlinked = nodes.filter((n) => !linkedIds.has(n.id))
+  const positions = new Map<string, Point>()
+
+  // A link counts for less the more tables refer to its target: a key to `accounts` says little
+  // about what a table belongs with, and a key to `orders` from its line items says a lot.
+  const referrers = new Map<string, number>()
+  for (const l of real) referrers.set(l.target, (referrers.get(l.target) ?? 0) + 1)
+  const weighed = real.map((l) => ({
+    a: l.source,
+    b: l.target,
+    weight: 1 / Math.sqrt(referrers.get(l.target) ?? 1)
+  }))
+
+  const ids = linked.map((n) => n.id)
+  const groups = linked.length > GROUP_FROM ? communities(ids, weighed) : [ids]
+  const groupOf = new Map<string, number>()
+  groups.forEach((group, i) => group.forEach((id) => groupOf.set(id, i)))
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const blocks = groups
+    .filter((group) => group.length > 0)
+    .map((group) => {
+      const boxes = group.flatMap((id) => byId.get(id) ?? [])
+      const inside = real.filter(
+        (l) => groupOf.get(l.source) === groupOf.get(l.target) && group.includes(l.source)
+      )
+      return blockOf(layoutLinked(boxes, inside, aspect), boxes)
+    })
+  const between = blocks.map(() => blocks.map(() => 0))
+  for (const l of weighed) {
+    const a = groupOf.get(l.a)
+    const b = groupOf.get(l.b)
+    if (a === undefined || b === undefined || a === b) continue
+    between[a][b] += l.weight
+    between[b][a] += l.weight
+  }
+  const origins = arrange(blocks, between, aspect)
+  let right = 0
+  let bottom = 0
+  blocks.forEach((block, i) => {
+    for (const [id, p] of block.at) {
+      positions.set(id, { x: Math.round(origins[i].x + p.x), y: Math.round(origins[i].y + p.y) })
+    }
+    right = Math.max(right, origins[i].x + block.width)
+    bottom = Math.max(bottom, origins[i].y + block.height)
+  })
+
   if (unlinked.length === 0) return positions
-  const perRow = Math.ceil(Math.sqrt(unlinked.length * ASPECT))
   const columnWidth = Math.max(...unlinked.map((n) => n.width)) + NODE_GAP
-  let y = linked.size > 0 ? Math.round(bottom) + RANK_GAP : 0
+  const perRow =
+    blocks.length > 0
+      ? Math.max(1, Math.floor((right + NODE_GAP) / columnWidth))
+      : Math.ceil(Math.sqrt(unlinked.length * aspect))
+  let y = blocks.length > 0 ? Math.round(bottom) + GROUP_GAP : 0
   for (let i = 0; i < unlinked.length; i += perRow) {
     const row = unlinked.slice(i, i + perRow)
     row.forEach((n, j) => positions.set(n.id, { x: j * columnWidth, y }))
@@ -136,20 +202,204 @@ export function layout(
   return positions
 }
 
+// Splits the tables into groups whose links are mostly within the group, by the Louvain method:
+// each table moves to the neighbouring group that most raises the modularity (the weight of links
+// inside groups, less what chance would put there), until none moves; then the groups are taken as
+// single nodes and it starts again, until nothing merges. Tables are visited in the order given
+// and a tie keeps the table where it is, so the same tables always give the same groups. A group
+// lists its tables in the order given, and the groups are in the order of their first tables.
+export function communities(
+  ids: string[],
+  edges: { a: string; b: string; weight: number }[],
+  resolution = 1
+): string[][] {
+  const index = new Map(ids.map((id, i) => [id, i]))
+  let members = ids.map((_, i) => [i])
+  // Each node's links, by the other node. A node's link to itself (a merged group's inner links)
+  // holds twice their weight, so a row's sum is the node's degree.
+  let rows = ids.map(() => new Map<number, number>())
+  let total = 0
+  for (const e of edges) {
+    const a = index.get(e.a)
+    const b = index.get(e.b)
+    if (a === undefined || b === undefined || a === b) continue
+    rows[a].set(b, (rows[a].get(b) ?? 0) + e.weight)
+    rows[b].set(a, (rows[b].get(a) ?? 0) + e.weight)
+    total += 2 * e.weight
+  }
+  while (total > 0) {
+    const degree = rows.map((row) => [...row.values()].reduce((sum, w) => sum + w, 0))
+    const group = rows.map((_, i) => i)
+    const groupDegree = [...degree]
+    let merged = false
+    for (let moved = true; moved;) {
+      moved = false
+      for (let i = 0; i < rows.length; i++) {
+        const own = group[i]
+        const towards = new Map<number, number>()
+        for (const [j, w] of rows[i]) {
+          if (j !== i) towards.set(group[j], (towards.get(group[j]) ?? 0) + w)
+        }
+        groupDegree[own] -= degree[i]
+        const gain = (g: number): number =>
+          (towards.get(g) ?? 0) - (resolution * groupDegree[g] * degree[i]) / total
+        let best = own
+        for (const g of towards.keys()) if (gain(g) > gain(best) + 1e-9) best = g
+        groupDegree[best] += degree[i]
+        if (best !== own) {
+          group[i] = best
+          moved = true
+          merged = true
+        }
+      }
+    }
+    if (!merged) break
+    const kept = [...new Set(group)]
+    const place = new Map(kept.map((g, k) => [g, k]))
+    const nextMembers = kept.map((): number[] => [])
+    const nextRows = kept.map(() => new Map<number, number>())
+    rows.forEach((row, i) => {
+      const g = place.get(group[i]) ?? 0
+      nextMembers[g].push(...members[i])
+      for (const [j, w] of row) {
+        const h = place.get(group[j]) ?? 0
+        nextRows[g].set(h, (nextRows[g].get(h) ?? 0) + w)
+      }
+    })
+    members = nextMembers
+    rows = nextRows
+  }
+  return members
+    .map((group) => group.sort((a, b) => a - b))
+    .sort((a, b) => a[0] - b[0])
+    .map((group) => group.map((i) => ids[i]))
+}
+
+type Rect = Point & Size
+
+// Packs the blocks without overlap, GROUP_GAP apart, and returns their top-left corners. The
+// block most tied to the others goes first; then, each time, the block most tied to those placed
+// goes beside one of them (on any side, lined up with its top, middle or bottom), wherever it is
+// nearest the blocks it shares links with while growing the drawing least beyond `aspect`.
+// `between[a][b]` is how strongly blocks a and b are tied.
+function arrange(blocks: Size[], between: number[][], aspect: number): Point[] {
+  // How much keeping the drawing small counts against keeping tied blocks near. No one weight
+  // suits every schema, so a few are tried and the most compact drawing kept.
+  let best: Point[] = []
+  let least = Infinity
+  for (const tight of [1, 2, 4, 8, 16]) {
+    const points = arrangeWith(blocks, between, aspect, tight)
+    const width =
+      Math.max(...points.map((p, i) => p.x + blocks[i].width)) - Math.min(...points.map((p) => p.x))
+    const height =
+      Math.max(...points.map((p, i) => p.y + blocks[i].height)) -
+      Math.min(...points.map((p) => p.y))
+    const size = Math.max(width / aspect, height)
+    if (size < least - 1e-9) {
+      best = points
+      least = size
+    }
+  }
+  return best
+}
+
+function arrangeWith(blocks: Size[], between: number[][], aspect: number, tight: number): Point[] {
+  const placed = new Map<number, Rect>()
+  const tie = (i: number): number => between[i].reduce((sum, w) => sum + w, 0)
+  const area = (i: number): number => blocks[i].width * blocks[i].height
+  const extent = (rects: Rect[]): number => {
+    if (rects.length === 0) return 0
+    const left = Math.min(...rects.map((r) => r.x))
+    const top = Math.min(...rects.map((r) => r.y))
+    const width = Math.max(...rects.map((r) => r.x + r.width)) - left
+    const height = Math.max(...rects.map((r) => r.y + r.height)) - top
+    return Math.max(width / aspect, height)
+  }
+  const centre = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
+  const apart = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
+
+  while (placed.size < blocks.length) {
+    const rest = blocks.map((_, i) => i).filter((i) => !placed.has(i))
+    const tied = (i: number): number =>
+      placed.size === 0 ? tie(i) : [...placed.keys()].reduce((sum, j) => sum + between[i][j], 0)
+    const next = rest.reduce((best, i) =>
+      tied(i) > tied(best) + 1e-9 ||
+      (Math.abs(tied(i) - tied(best)) <= 1e-9 && area(i) > area(best))
+        ? i
+        : best
+    )
+    const { width, height } = blocks[next]
+    if (placed.size === 0) {
+      placed.set(next, { x: 0, y: 0, width, height })
+      continue
+    }
+    const rects = [...placed.values()]
+    const before = extent(rects)
+    const middle = centre({
+      x: Math.min(...rects.map((r) => r.x)),
+      y: Math.min(...rects.map((r) => r.y)),
+      width: Math.max(...rects.map((r) => r.x + r.width)) - Math.min(...rects.map((r) => r.x)),
+      height: Math.max(...rects.map((r) => r.y + r.height)) - Math.min(...rects.map((r) => r.y))
+    })
+    const pull = tied(next)
+    let best: Rect | null = null
+    let bestCost = Infinity
+    for (const p of rects) {
+      const ys = [p.y, p.y + (p.height - height) / 2, p.y + p.height - height]
+      const xs = [p.x, p.x + (p.width - width) / 2, p.x + p.width - width]
+      const spots: Point[] = [
+        ...ys.map((y) => ({ x: p.x + p.width + GROUP_GAP, y })),
+        ...ys.map((y) => ({ x: p.x - GROUP_GAP - width, y })),
+        ...xs.map((x) => ({ x, y: p.y + p.height + GROUP_GAP })),
+        ...xs.map((x) => ({ x, y: p.y - GROUP_GAP - height }))
+      ]
+      for (const spot of spots) {
+        const rect = { ...spot, width, height }
+        const clear = rects.every(
+          (r) =>
+            rect.x >= r.x + r.width + GROUP_GAP - 1 ||
+            r.x >= rect.x + width + GROUP_GAP - 1 ||
+            rect.y >= r.y + r.height + GROUP_GAP - 1 ||
+            r.y >= rect.y + height + GROUP_GAP - 1
+        )
+        if (!clear) continue
+        let near = 0
+        if (pull > 0) {
+          for (const [j, r] of placed) {
+            near += (between[next][j] / pull) * apart(centre(rect), centre(r))
+          }
+        }
+        const cost =
+          tight * (extent([...rects, rect]) - before) + near + 0.15 * apart(centre(rect), middle)
+        if (cost < bestCost - 1e-9) {
+          best = rect
+          bestCost = cost
+        }
+      }
+    }
+    // There is always room beside the rightmost block.
+    placed.set(
+      next,
+      best ?? { x: Math.max(...rects.map((r) => r.x + r.width)) + GROUP_GAP, y: 0, width, height }
+    )
+  }
+  const left = Math.min(...[...placed.values()].map((r) => r.x))
+  const top = Math.min(...[...placed.values()].map((r) => r.y))
+  return blocks.map((_, i) => {
+    const r = placed.get(i) ?? { x: 0, y: 0 }
+    return { x: r.x - left, y: r.y - top }
+  })
+}
+
 // A table with its centre as dagre placed it.
 type Ranked = { box: Box; x: number; y: number }
 
-// dagre lays the linked tables out in ranks, left to right, a table left of the tables referring
-// to it. Many tables referring to one (accounts, users) make one rank, a column too tall to read
-// once the diagram is zoomed out to fit the tab; so a rank taller than the diagram should be (for
-// its tables' total area at ASPECT) is wrapped into balanced columns side by side, in dagre's
-// order, and the ranks to its right move over. Other ranks stay as dagre put them.
-function layoutLinked(
-  nodes: Box[],
-  links: { source: string; target: string }[],
-  linked: Set<string>
-): Map<string, Point> {
-  const boxes = nodes.filter((n) => linked.has(n.id))
+// dagre lays linked tables out in ranks, left to right, a table left of the tables referring
+// to it. Many tables referring to one make one rank, a column too tall to read once the diagram
+// is zoomed out to fit the tab; so a rank taller than the drawing should be (for its tables'
+// total area at `aspect`) is wrapped into balanced columns side by side, in dagre's order, and the
+// ranks to its right move over. Other ranks stay as dagre put them.
+function layoutLinked(boxes: Box[], links: Ends[], aspect: number): Map<string, Point> {
   const g = new dagre.graphlib.Graph()
   g.setGraph({ rankdir: 'LR', nodesep: NODE_GAP, ranksep: RANK_GAP, marginx: 0, marginy: 0 })
   g.setDefaultEdgeLabel(() => ({}))
@@ -168,7 +418,7 @@ function layoutLinked(
   const stacked = (rank: Ranked[]): number =>
     rank.reduce((sum, r) => sum + r.box.height, 0) + NODE_GAP * (rank.length - 1)
   const area = boxes.reduce((sum, n) => sum + (n.width + NODE_GAP) * (n.height + NODE_GAP), 0)
-  const maxHeight = Math.max(Math.sqrt(area / ASPECT), ...boxes.map((n) => n.height))
+  const maxHeight = Math.max(Math.sqrt(area / aspect), ...boxes.map((n) => n.height))
 
   const positions = new Map<string, Point>()
   let shift = 0
@@ -224,32 +474,51 @@ export interface Viewport extends Point {
   zoom: number
 }
 
-// Below this zoom, a table's text is too small to read.
-const READABLE_ZOOM = 0.6
-// The zoom a diagram too big to fit readably opens at.
+// Below this zoom a table's text is too small to read, so a table shows only its name, as large
+// as fits its box (see `titleSize`).
+export const FAR_ZOOM = 0.55
+// The zoom a diagram too big to fit opens at, on its own table.
 const START_ZOOM = 0.8
+// The furthest out a diagram opens to show all of itself.
+const MIN_FIT = 0.2
 // Space around a fitted diagram, in screen pixels.
-const FIT_MARGIN = 24
+export const FIT_MARGIN = 24
 
-// Where a diagram opens (React Flow's viewport: the pan in screen pixels, and the zoom) in a pane
-// of `pane`'s size: all of it, centred, if it fits at a readable zoom (never over 100%); or else at
-// START_ZOOM, centred on its own table (top-aligned if that is taller than the pane). The fit
-// button and the overview reach the rest.
+// The box around all the tables.
+export function boundsOf(boxes: (Point & Size)[]): {
+  left: number
+  top: number
+  right: number
+  bottom: number
+} {
+  return {
+    left: Math.min(...boxes.map((b) => b.x)),
+    top: Math.min(...boxes.map((b) => b.y)),
+    right: Math.max(...boxes.map((b) => b.x + b.width)),
+    bottom: Math.max(...boxes.map((b) => b.y + b.height))
+  }
+}
+
+// Where a diagram opens (the pan in screen pixels, and the zoom) in a pane of `pane`'s size: all of
+// it, centred, never over 100%, if that leaves it readable. If it doesn't, what the diagram is for
+// decides: one of a table and its neighbours ('read') opens at START_ZOOM centred on its own table
+// (top-aligned if that is taller than the pane), and one of a whole schema ('overview') still
+// shows all of itself, as names, unless that would take a zoom below MIN_FIT.
 export function initialViewport(
   boxes: (Point & Size & { id: string })[],
   ownId: string,
-  pane: Size
+  pane: Size,
+  prefer: 'read' | 'overview'
 ): Viewport {
-  const left = Math.min(...boxes.map((b) => b.x))
-  const top = Math.min(...boxes.map((b) => b.y))
-  const width = Math.max(...boxes.map((b) => b.x + b.width)) - left
-  const height = Math.max(...boxes.map((b) => b.y + b.height)) - top
+  const { left, top, right, bottom } = boundsOf(boxes)
+  const width = right - left
+  const height = bottom - top
   const fit = Math.min(
     1,
     (pane.width - FIT_MARGIN * 2) / width,
     (pane.height - FIT_MARGIN * 2) / height
   )
-  if (fit >= READABLE_ZOOM) {
+  if (fit >= FAR_ZOOM || (prefer === 'overview' && fit >= MIN_FIT)) {
     return {
       x: Math.round((pane.width - width * fit) / 2 - left * fit),
       y: Math.round((pane.height - height * fit) / 2 - top * fit),
@@ -268,6 +537,34 @@ export function initialViewport(
   }
 }
 
+// A table's name as written across its box when the diagram is zoomed too far out to read
+// anything smaller: on up to three lines, broken after underscores wherever that lets it be
+// largest, and the size in pixels that fits. (An average character of the bold text is taken as
+// 0.62 of its size wide, a line as 1.15 of it high.)
+export function titleLines(name: string, size: Size): { lines: string[]; size: number } {
+  const words = name.split(/(?<=_)(?=.)/)
+  const fits = (lines: string[]): number =>
+    Math.min(
+      (size.width - 20) / (Math.max(...lines.map((l) => l.length)) * 0.62),
+      (size.height - 12) / (lines.length * 1.15)
+    )
+  let best = [name]
+  const join = (from: number, to: number): string => words.slice(from, to).join('')
+  for (let i = 1; i < words.length; i++) {
+    const two = [join(0, i), join(i, words.length)]
+    if (fits(two) > fits(best)) best = two
+    for (let j = i + 1; j < words.length; j++) {
+      const three = [join(0, i), join(i, j), join(j, words.length)]
+      if (fits(three) > fits(best)) best = three
+    }
+  }
+  return { lines: best, size: Math.floor(Math.max(8, Math.min(96, fits(best)))) }
+}
+
+// A table that more tables than this refer to is a hub (accounts, users): in a diagram of many
+// tables its lines are drawn fainter, so those that say more can be followed.
+export const HUB_FROM = 5
+
 export type Side = 'left' | 'right'
 
 // Which sides of the two tables a link leaves and enters: facing each other when one is wholly to
@@ -283,10 +580,38 @@ export function linkSides(
   return { source: 'right', target: 'right' }
 }
 
-// The handle a line attaches to (TableNode gives each anchor four): on a column, or the header
-// (null), on one side, as the line's start (source) or end (target).
-export function handleId(column: string | null, side: Side, end: 'source' | 'target'): string {
-  return `${end}:${side}:${column === null ? '' : `c:${column}`}`
+// How far down a table's box a line attaches: the middle of the column's row, or of the header
+// for a column that isn't among those shown (null, or one that couldn't be read).
+export function anchorY(columns: { name: string }[], column: string | null): number {
+  const row = column === null ? -1 : columns.findIndex((c) => c.name === column)
+  if (row < 0) return BORDER + HEADER_HEIGHT / 2
+  return BORDER + HEADER_HEIGHT + BODY_PADDING + row * ROW_HEIGHT + ROW_HEIGHT / 2
+}
+
+// How far a line runs straight out of a table before it turns, which is where its end mark goes.
+const STUB = 16
+
+const n = (value: number): string => String(Math.round(value * 10) / 10)
+
+// A foreign key's line as an SVG path, from `from` (on the `fromSide` edge of the table that has
+// the key) to `to` (on the table it refers to): straight out of each table, and a curve between.
+// Its ends are drawn in the same path: a crow's foot (many) at `from`, a bar (one) at `to`.
+export function linkPath(from: Point, fromSide: Side, to: Point, toSide: Side): string {
+  const a = fromSide === 'right' ? 1 : -1
+  const b = toSide === 'right' ? 1 : -1
+  const ax = from.x + a * STUB
+  const bx = to.x + b * STUB
+  // Lines that leave and enter on the same side loop out further the further apart their ends.
+  const reach =
+    fromSide === toSide
+      ? Math.max(32, Math.min(120, Math.abs(to.y - from.y) / 2))
+      : Math.max(24, Math.abs(bx - ax) / 2)
+  const line = `M${n(from.x)} ${n(from.y)}H${n(ax)}C${n(ax + a * reach)} ${n(from.y)} ${n(bx + b * reach)} ${n(to.y)} ${n(bx)} ${n(to.y)}H${n(to.x)}`
+  const foot = from.x + a * 12
+  const many = `M${n(foot)} ${n(from.y)}L${n(from.x)} ${n(from.y - 6)}M${n(foot)} ${n(from.y)}L${n(from.x)} ${n(from.y + 6)}`
+  const bar = to.x + b * 7
+  const one = `M${n(bar)} ${n(to.y - 6)}V${n(to.y + 6)}`
+  return line + many + one
 }
 
 // What a table's column refers to, if it is in a foreign key: e.g. `accounts.id`, or for a key of

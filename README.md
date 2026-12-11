@@ -85,7 +85,9 @@ top. It works for query results and table rows alike, and shows a table row's un
 
 Choose **ER Diagram** from a table's right-click menu to see that table and every table its foreign
 keys link it to, or switch to **Whole schema**. Lines end in a crow's foot at the table holding the
-key. Tables can be dragged around, and the layout, pan and zoom stay with the tab.
+key. Scroll to pan, and pinch or scroll with Cmd or Ctrl to zoom; a large schema opens zoomed out to
+its table names, grouped by how the tables are linked. Tables can be dragged around, and the layout,
+pan and zoom stay with the tab.
 
 ### Panes and tabs
 

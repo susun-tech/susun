@@ -46,6 +46,7 @@ const api: Api = {
   },
   dialog: {
     openSqliteFile: () => invoke('dialog:openSqliteFile'),
+    openKeyFile: (kind) => invoke('dialog:openKeyFile', kind),
     confirm: (message, detail, confirmLabel) =>
       invoke('dialog:confirm', message, detail, confirmLabel),
     showError: (message, detail) => invoke('dialog:showError', message, detail)

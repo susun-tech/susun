@@ -25,6 +25,7 @@ interface Row {
   account: string | null
   ai_account: string | null
   last_used: number | null
+  ssh_secret: Buffer | null
 }
 
 interface AccountRow {
@@ -38,7 +39,7 @@ export async function listConnections(): Promise<SavedConnection[]> {
   const db = store()
   const rows = db
     .prepare(
-      'select id, name, config, account, ai_account, last_used from connections order by name collate nocase, id'
+      'select id, name, config, account, ai_account, last_used, ssh_secret from connections order by name collate nocase, id'
     )
     .all() as Row[]
   const accounts = db
@@ -62,6 +63,11 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
   const logins = config.type === 'sqlite' ? [] : input.accounts
   if (config.type !== 'sqlite') checkAccounts(input)
   const stored = JSON.stringify(withoutLogin(config))
+  const ssh = config.type === 'sqlite' ? undefined : config.ssh
+  const sshSecret =
+    ssh && (ssh.password || ssh.passphrase)
+      ? await encrypt(JSON.stringify({ password: ssh.password, passphrase: ssh.passphrase }))
+      : null
 
   // Encrypted first, since a better-sqlite3 transaction can't wait for anything.
   const accounts = await Promise.all(
@@ -83,14 +89,14 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
     if (input.id) {
       const { changes } = db
         .prepare(
-          'update connections set name = ?, config = ?, account = ?, ai_account = ? where id = ?'
+          'update connections set name = ?, config = ?, account = ?, ai_account = ?, ssh_secret = ? where id = ?'
         )
-        .run(name, stored, accountId, ai, id)
+        .run(name, stored, accountId, ai, sshSecret, id)
       if (changes === 0) throw new Error('Saved connection not found')
     } else {
       db.prepare(
-        'insert into connections (id, name, config, account, ai_account) values (?, ?, ?, ?, ?)'
-      ).run(id, name, stored, accountId, ai)
+        'insert into connections (id, name, config, account, ai_account, ssh_secret) values (?, ?, ?, ?, ?, ?)'
+      ).run(id, name, stored, accountId, ai, sshSecret)
     }
     // An account id from the renderer that isn't this connection's becomes a new account.
     const kept = new Set(
@@ -179,8 +185,11 @@ function checkAccounts({ accounts, account }: SavedConnectionInput): void {
 }
 
 async function toSaved(row: Row, accountRows: AccountRow[]): Promise<SavedConnection> {
-  // Without the user and password, which withLogin adds.
+  // Without the user and password, which withLogin adds, or the SSH login's secrets.
   const stored = JSON.parse(row.config) as ConnectionConfig
+  if (stored.type !== 'sqlite' && stored.ssh && row.ssh_secret) {
+    stored.ssh = { ...stored.ssh, ...(await decryptSshSecret(row)) }
+  }
   const accounts = await Promise.all(
     accountRows.map(async (a): Promise<SavedAccount> => ({
       id: a.id,
@@ -211,13 +220,36 @@ async function toSaved(row: Row, accountRows: AccountRow[]): Promise<SavedConnec
   }
 }
 
-// The config as stored, without the login, which is in the accounts table.
+// The config as stored, without the login, which is in the accounts table, or the SSH login's
+// password and passphrase, which are in ssh_secret.
 function withoutLogin(config: ConnectionConfig): object {
   if (config.type === 'sqlite') return config
   const rest: Partial<typeof config> = { ...config }
   delete rest.user
   delete rest.password
+  if (config.ssh) {
+    const ssh = { ...config.ssh }
+    delete ssh.password
+    delete ssh.passphrase
+    rest.ssh = ssh
+  }
   return rest
+}
+
+// The SSH login's password and passphrase, or none if they can't be decrypted (as a password).
+async function decryptSshSecret(row: Row): Promise<{ password?: string; passphrase?: string }> {
+  if (!row.ssh_secret) return {}
+  try {
+    const { result } = await safeStorage.decryptStringAsync(row.ssh_secret)
+    const { password, passphrase } = JSON.parse(result) as {
+      password?: string
+      passphrase?: string
+    }
+    return { password, passphrase }
+  } catch (err) {
+    console.warn(`Can't decrypt the SSH login of "${row.name}":`, (err as Error).message)
+    return {}
+  }
 }
 
 // The config to connect with, as the account `accountId`.

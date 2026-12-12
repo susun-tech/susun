@@ -3,6 +3,15 @@ nodeLinker: hoisted
 allowBuilds:
   better-sqlite3: true
   electron-winstaller: true
+  # ssh2's optional native crypto: ssh2 runs without it on Node's own, and it would be a native
+  # module to rebuild and package for each platform.
+  ssh2: false
+
+# ssh2's optional native helpers, left out for the same reason (electron-builder would try to
+# rebuild cpu-features for Electron, and fails).
+ignoredOptionalDependencies:
+  - cpu-features
+  - nan
 
 minimumReleaseAgeExclude:
   - '@tsrs/darwin-arm64@7.1.0-rc.1'

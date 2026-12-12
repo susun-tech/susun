@@ -19,6 +19,7 @@ import {
 import { STREAM_BATCH, type DbClient, type RowStream } from './client'
 import { stopsAtLimit } from './limit'
 import { CONNECT_TIMEOUT_MS, KEEPALIVE_DELAY_MS, NOT_POSTGRES, connectError } from './errors'
+import type { Route } from './ssh'
 import { tlsOptions } from './tls'
 
 // relkind: r table, p partitioned table, f foreign table, v view, m materialized view.
@@ -132,7 +133,8 @@ function read(
   })
 }
 
-function clientConfig(config: ServerConnectionConfig): ClientConfig {
+// `route` is where the sockets really connect (an SSH tunnel), when not to the host itself.
+function clientConfig(config: ServerConnectionConfig, route?: Route): ClientConfig {
   return {
     host: config.host,
     port: config.port,
@@ -140,11 +142,11 @@ function clientConfig(config: ServerConnectionConfig): ClientConfig {
     password: config.password,
     database: config.database || undefined,
     // Explicitly false when off: left undefined, pg would read PGSSLMODE from the environment.
-    ssl: tlsOptions(config.ssl) ?? false,
+    ssl: tlsOptions(config.ssl, config.tls) ?? false,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     keepAlive: true,
     keepAliveInitialDelayMillis: KEEPALIVE_DELAY_MS,
-    stream: () => new GuardedSocket(),
+    stream: () => (route ? routed(route) : new GuardedSocket()),
     application_name: 'Susun',
     types: TYPES
   }
@@ -168,8 +170,16 @@ class GuardedSocket extends Socket {
   }
 }
 
-async function connected(config: ServerConnectionConfig): Promise<Client> {
-  const client = new Client(clientConfig(config))
+// A socket that connects to `route` whatever pg asks for, so TLS still names the host.
+function routed(route: Route): GuardedSocket {
+  const socket = new GuardedSocket()
+  const connect = socket.connect.bind(socket)
+  socket.connect = ((): Socket => connect(route.port, route.host)) as typeof socket.connect
+  return socket
+}
+
+async function connected(config: ServerConnectionConfig, route?: Route): Promise<Client> {
+  const client = new Client(clientConfig(config, route))
   // A dropped connection emits 'error'; unhandled, it would crash the main process.
   client.on('error', (err) => console.error('postgres connection error:', err.message))
   await client.connect().catch((err) => {
@@ -186,12 +196,16 @@ export class PostgresClient implements DbClient, RowStream {
   private running = 0
   private lostListener?: (reason: string) => void
 
-  constructor(config: ServerConnectionConfig) {
+  // `route`: an SSH tunnel's, which every connection it makes goes through (ssh.ts).
+  constructor(
+    config: ServerConnectionConfig,
+    private readonly route?: Route
+  ) {
     this.config = config
   }
 
   async connect(): Promise<void> {
-    const client = await connected(this.config)
+    const client = await connected(this.config, this.route)
     this.client = client
     client.on('error', (err) => this.lost(client, err.message))
     client.on('end', () => this.lost(client, 'Connection terminated'))
@@ -359,7 +373,7 @@ export class PostgresClient implements DbClient, RowStream {
   // request". An open transaction stays open, in the aborted state.
   async cancel(): Promise<void> {
     if (this.running === 0 || this.pid === undefined) return
-    const other = await connected(this.config)
+    const other = await connected(this.config, this.route)
     try {
       await other.query('select pg_cancel_backend($1)', [this.pid])
     } finally {

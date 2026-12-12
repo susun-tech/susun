@@ -12,6 +12,33 @@ export const SSL_MODES = ['off', 'require', 'verify'] as const
 
 export type SslMode = (typeof SSL_MODES)[number]
 
+// How an SSH login proves who it is: a password, a private key file, or the system's SSH agent
+// (Pageant on Windows).
+export const SSH_AUTHS = ['password', 'key', 'agent'] as const
+
+export type SshAuth = (typeof SSH_AUTHS)[number]
+
+// An SSH server a connection is reached through. The password and the key's passphrase are
+// stored encrypted, like an account's password, and come back decrypted.
+export interface SshConfig {
+  host: string
+  port: number
+  user: string
+  auth: SshAuth
+  password?: string
+  // The private key file, in OpenSSH's format.
+  keyFile?: string
+  passphrase?: string
+}
+
+// Files for TLS: the CA that signed the server's certificate (trusted besides the system's), and
+// a client certificate and its key for a server that asks for one. PEM files.
+export interface TlsFiles {
+  ca?: string
+  cert?: string
+  key?: string
+}
+
 export interface ServerConnectionConfig {
   type: 'postgres' | 'mysql'
   host: string
@@ -21,6 +48,10 @@ export interface ServerConnectionConfig {
   // Empty means the server default: the user's own database on Postgres, none on MySQL.
   database: string
   ssl: SslMode
+  // Used unless `ssl` is 'off'.
+  tls?: TlsFiles
+  // The host and port are then as the SSH server sees them (often `localhost`).
+  ssh?: SshConfig
 }
 
 export interface SqliteConnectionConfig {

@@ -763,7 +763,29 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       do with a duplicate key (skip or replace, as `INSERT IGNORE` and `REPLACE` would), creating
       a new table from a file, Excel files, an import button in the table tab, and LOAD DATA or
       COPY (faster, but each database's own, and LOAD DATA LOCAL is often turned off).
-  - [ ] SSH tunnels (and client certificates for TLS): how a bank's databases are usually reached.
+  - [x] SSH tunnels (and client certificates for TLS): how a bank's databases are usually reached
+    (12 Dec 2026). Checked against HeidiSQL 12.23's help: it runs plink or ssh.exe with a host,
+    port, user, password or key file and a local port; Susun does it in the app with `ssh2`
+    (MIT, pinned), so nothing else needs installing and no local port is chosen by hand.
+    - Connect through an SSH server: host, port, user, and a password, a key file (OpenSSH format,
+      with a passphrase; a PuTTY .ppk is refused with how to export it) or the SSH agent. A tunnel
+      is a listener on 127.0.0.1 whose connections go over one SSH connection per login and
+      target, shared by every session and closed after the last (`src/main/db/ssh.ts`,
+      `tunneled.ts`); the database clients' sockets connect to it while TLS still names the
+      database's host. A new host key is shown and asked about once, a changed one warned about;
+      trusted keys are in the `ssh_hosts` table. The SSH password and passphrase are encrypted
+      in `connections.ssh_secret`.
+    - TLS certificate files: a CA trusted besides the system's (with Verify), and a client
+      certificate and key.
+    - Tried for real: the tunnel against ssh2's own server (password, key with passphrase, wrong
+      login, a refused or changed host key, a dropped SSH connection, two clients sharing one),
+      PostgreSQL 18 through it in the built app (saved, restarted, not asked again) and MariaDB 13
+      through it (with a cancel); a client certificate on PostgreSQL 18 (`cert` authentication,
+      a CA of its own). Not tried: a real OpenSSH server, the SSH agent, Windows (Pageant), MySQL's
+      client certificates.
+    - Not done: a jump through more than one SSH server, keyboard-interactive login (one-time
+      codes), reading `~/.ssh/config` or `known_hosts`, PuTTY keys, a TLS key with a passphrase,
+      choosing ciphers.
   - [ ] Structure editing: create and alter tables, columns, indexes and foreign keys in the
     Structure view, shown as the SQL it will run before it runs. Needs each database's DDL written
     out (and gives export its CREATE TABLE).

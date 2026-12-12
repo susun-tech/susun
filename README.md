@@ -123,7 +123,14 @@ pan and zoom stay with the tab.
 
 - PostgreSQL, MySQL (and MariaDB) and SQLite.
 - TLS: off, require (encrypted), or verify (also checks the certificate and host name against the
-  system's trusted certificates).
+  system's trusted certificates). **Use certificate files** adds a CA to trust (such as a company's
+  own) and a client certificate and key, for a server that asks for one.
+- SSH tunnels: **Connect through an SSH server** reaches the database through a jump host, as
+  `ssh -L` does, logging in with a password, a private key file (OpenSSH format; a passphrase if it
+  has one) or your SSH agent (Pageant on Windows). The first time, Susun shows the server's host
+  key fingerprint and asks whether to trust it; it warns if that key later changes. Every tab of a
+  connection shares one SSH connection. The SSH password and passphrase are saved encrypted, like
+  the database password.
 - Saved connections keep their passwords encrypted with the system keychain.
 - Switch to a recent connection from the bar at the bottom of the sidebar.
 - If the server drops the connection, Susun reconnects the next time you run something. It never

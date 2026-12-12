@@ -123,6 +123,9 @@ export interface ConnectionsApi {
 export interface DialogApi {
   // Asks the user to pick a SQLite database file. Resolves to its path, or null if cancelled.
   openSqliteFile(): Promise<string | null>
+  // Asks the user to pick an SSH private key, or a certificate or key file for TLS. Resolves to
+  // its path, or null if cancelled.
+  openKeyFile(kind: 'ssh' | 'tls'): Promise<string | null>
   // Asks the user to confirm something that can't be undone, in a native dialog whose default
   // button is Cancel. Resolves to whether they chose `confirmLabel`.
   confirm(message: string, detail: string, confirmLabel: string): Promise<boolean>

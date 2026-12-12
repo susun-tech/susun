@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 import { readFile, stat, writeFile } from 'fs/promises'
-import { basename } from 'path'
+import { basename, join } from 'path'
 import {
   app,
   BrowserWindow,
@@ -367,6 +367,26 @@ const dialogs: Handlers<DialogApi> = {
   },
   async showError(event, message, detail) {
     await messageBox(event, { type: 'error', message, detail })
+  },
+  async openKeyFile(event, kind) {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = {
+      title: kind === 'ssh' ? 'Choose SSH private key' : 'Choose certificate or key file',
+      // OpenSSH keeps keys in a hidden folder.
+      properties: ['openFile', 'showHiddenFiles'],
+      defaultPath: kind === 'ssh' ? join(app.getPath('home'), '.ssh') : undefined,
+      filters:
+        kind === 'tls'
+          ? [
+              { name: 'PEM files', extensions: ['pem', 'crt', 'cer', 'key'] },
+              { name: 'All files', extensions: ['*'] }
+            ]
+          : undefined
+    }
+    const { canceled, filePaths } = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options)
+    return canceled ? null : (filePaths[0] ?? null)
   },
   async openSqliteFile(event) {
     const window = BrowserWindow.fromWebContents(event.sender)

@@ -10,8 +10,9 @@ function Switch({
   return (
     <SwitchPart
       className={cn(
-        // The ::after widens what a click can hit, beyond the small switch.
-        'focus-ring relative inline-flex h-[18.4px] w-8 shrink-0 items-center rounded-full border border-transparent transition-colors after:absolute after:-inset-x-3 after:-inset-y-2 data-checked:bg-accent data-unchecked:bg-line data-disabled:opacity-50',
+        // The ::after widens what a click can hit, beyond the small switch. Whole pixels, so the
+        // 16px thumb sits in an even 1px ring wherever the switch falls between device pixels.
+        'focus-ring relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border border-transparent transition-colors after:absolute after:-inset-x-3 after:-inset-y-2 data-checked:bg-accent data-unchecked:bg-line data-disabled:opacity-50',
         className
       )}
       {...props}

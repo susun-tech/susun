@@ -1,4 +1,4 @@
-import { connect, isIP } from 'net'
+import { isIP } from 'net'
 import type { Connection as CoreConnection } from 'mysql2'
 import {
   createConnection,
@@ -78,8 +78,8 @@ async function connected(config: ServerConnectionConfig, route?: Route): Promise
   return conn
 }
 
-// `route` is where the socket really connects (an SSH tunnel), when not to the host itself; TLS
-// still names the host.
+// `route` gives the socket of an SSH tunnel, when the connection goes through one; TLS still names
+// the host.
 function connectionOptions(config: ServerConnectionConfig, route?: Route): ConnectionOptions {
   const tls = tlsOptions(config.ssl, config.tls)
   return {
@@ -90,7 +90,7 @@ function connectionOptions(config: ServerConnectionConfig, route?: Route): Conne
     database: config.database || undefined,
     // mysql2 checks the certificate's host name only when asked to.
     ssl: tls && { ...tls, verifyIdentity: tls.rejectUnauthorized },
-    ...(route ? { stream: () => connect(route.port, route.host) } : {}),
+    ...(route ? { stream: () => route.socket().connect() } : {}),
     connectTimeout: CONNECT_TIMEOUT_MS,
     enableKeepAlive: true,
     keepAliveInitialDelay: KEEPALIVE_DELAY_MS,

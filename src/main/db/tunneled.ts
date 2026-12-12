@@ -7,7 +7,7 @@ import type {
   TableRef
 } from '@shared/types'
 import type { StreamingClient } from './client'
-import { openTunnel, type Route } from './ssh'
+import { openTunnel, type Route, type Target } from './ssh'
 
 // A server connection reached through an SSH server: connecting opens the tunnel (or shares one
 // already open), then the database client made for its route; disconnecting, or losing the
@@ -19,7 +19,7 @@ export class TunneledClient implements StreamingClient {
 
   constructor(
     private readonly ssh: SshConfig,
-    private readonly target: Route,
+    private readonly target: Target,
     private readonly make: (route: Route) => StreamingClient
   ) {}
 

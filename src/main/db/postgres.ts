@@ -19,7 +19,7 @@ import {
 import { STREAM_BATCH, type DbClient, type RowStream } from './client'
 import { stopsAtLimit } from './limit'
 import { CONNECT_TIMEOUT_MS, KEEPALIVE_DELAY_MS, NOT_POSTGRES, connectError } from './errors'
-import type { Route } from './ssh'
+import type { Route, TunnelSocket } from './ssh'
 import { tlsOptions } from './tls'
 
 // relkind: r table, p partitioned table, f foreign table, v view, m materialized view.
@@ -133,7 +133,7 @@ function read(
   })
 }
 
-// `route` is where the sockets really connect (an SSH tunnel), when not to the host itself.
+// `route` gives the sockets of an SSH tunnel, when the connection goes through one.
 function clientConfig(config: ServerConnectionConfig, route?: Route): ClientConfig {
   return {
     host: config.host,
@@ -146,7 +146,7 @@ function clientConfig(config: ServerConnectionConfig, route?: Route): ClientConf
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     keepAlive: true,
     keepAliveInitialDelayMillis: KEEPALIVE_DELAY_MS,
-    stream: () => (route ? routed(route) : new GuardedSocket()),
+    stream: () => guarded(route ? route.socket() : new Socket()),
     application_name: 'Susun',
     types: TYPES
   }
@@ -155,26 +155,20 @@ function clientConfig(config: ServerConnectionConfig, route?: Route): ClientConf
 // pg parses what the server sends in the socket's 'data' handler, and on bytes that aren't the
 // Postgres protocol (as when the port is a MySQL server's) it throws there, where nothing can catch
 // it: the main process would get an uncaught exception and the connect would never settle. This
-// socket turns such a throw into a socket error, which fails the connect (or the query) instead.
-class GuardedSocket extends Socket {
-  override emit(event: string | symbol, ...args: unknown[]): boolean {
+// guard turns such a throw into a socket error, which fails the connect (or the query) instead.
+function guarded<T extends Socket | TunnelSocket>(socket: T): T {
+  const emit = socket.emit.bind(socket)
+  socket.emit = ((event: string | symbol, ...args: unknown[]): boolean => {
     try {
-      return super.emit(event, ...args)
+      return emit(event, ...args)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      this.destroy(
+      socket.destroy(
         Object.assign(new Error(`Not the PostgreSQL protocol: ${message}`), { code: NOT_POSTGRES })
       )
       return true
     }
-  }
-}
-
-// A socket that connects to `route` whatever pg asks for, so TLS still names the host.
-function routed(route: Route): GuardedSocket {
-  const socket = new GuardedSocket()
-  const connect = socket.connect.bind(socket)
-  socket.connect = ((): Socket => connect(route.port, route.host)) as typeof socket.connect
+  }) as typeof socket.emit
   return socket
 }
 

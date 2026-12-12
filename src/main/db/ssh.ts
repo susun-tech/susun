@@ -1,17 +1,18 @@
 import { createHash } from 'crypto'
 import { readFile } from 'fs/promises'
-import { createServer, type Server, type Socket } from 'net'
+import { Duplex } from 'stream'
 import { homedir } from 'os'
-import { Client, utils, type ConnectConfig } from 'ssh2'
+import { Client, utils, type ClientChannel, type ConnectConfig } from 'ssh2'
 import type { SshConfig } from '@shared/types'
 
 // SSH tunnels: a server connection reached through an SSH server, as a bank's databases usually
-// are. A tunnel is a listener on this machine's loopback address whose every connection is carried
-// over one SSH connection to the database's host and port, as `ssh -L` does. The database clients
-// connect their sockets to it (`Route`), while TLS still names the database's own host.
+// are. A tunnel is one SSH connection, over which each of the database clients' connections is a
+// channel to the database's host and port, as `ssh -L` would carry it. The clients' sockets are
+// those channels (`Route`), while TLS still names the database's own host. Nothing listens on
+// this machine, so no other program (or user, on a shared machine) can use the tunnel.
 
-// Where a database client's sockets really connect.
-export interface Route {
+// The database's host and port, as the SSH server reaches them.
+export interface Target {
   host: string
   port: number
 }
@@ -132,17 +133,101 @@ function sshError(ssh: SshConfig, err: Error & { level?: string; code?: string }
   return new Error(`${plain}\n\n${err.message}`)
 }
 
+// A database connection's socket over an SSH channel, opened when the driver connects it. It is
+// a stream like a TCP socket's, with the few socket methods the drivers call, so TLS can run over
+// it. No port is opened on this machine: only the client that made it can use the channel.
+export class TunnelSocket extends Duplex {
+  private channel?: ClientChannel
+  private waiting: { chunk: Buffer; callback: (err?: Error | null) => void }[] = []
+
+  constructor(private readonly open: () => Promise<ClientChannel>) {
+    super()
+  }
+
+  // The port and host are the database's, which the channel already goes to.
+  connect(): this {
+    this.open().then(
+      (channel) => {
+        if (this.destroyed) {
+          channel.close()
+          return
+        }
+        this.channel = channel
+        channel.on('data', (data: Buffer) => {
+          if (!this.push(data)) channel.pause()
+        })
+        channel.on('end', () => this.push(null))
+        channel.on('close', () => this.destroy())
+        channel.on('error', (err: Error) => this.destroy(err))
+        for (const { chunk, callback } of this.waiting) channel.write(chunk, callback)
+        this.waiting = []
+        this.emit('connect')
+      },
+      (err: Error) => this.destroy(err)
+    )
+    return this
+  }
+
+  override _read(): void {
+    this.channel?.resume()
+  }
+
+  override _write(
+    chunk: Buffer,
+    _encoding: BufferEncoding,
+    callback: (err?: Error | null) => void
+  ): void {
+    if (this.channel) this.channel.write(chunk, callback)
+    else this.waiting.push({ chunk, callback })
+  }
+
+  override _final(callback: (err?: Error | null) => void): void {
+    this.channel?.end()
+    callback()
+  }
+
+  override _destroy(err: Error | null, callback: (err?: Error | null) => void): void {
+    this.channel?.close()
+    for (const { callback: waiting } of this.waiting) waiting(err ?? new Error('Socket closed'))
+    this.waiting = []
+    callback(err)
+  }
+
+  setNoDelay(): this {
+    return this
+  }
+
+  setKeepAlive(): this {
+    return this
+  }
+
+  setTimeout(): this {
+    return this
+  }
+
+  ref(): this {
+    return this
+  }
+
+  unref(): this {
+    return this
+  }
+}
+
+// How a client reaches the database through a tunnel: a new socket for each connection it makes.
+export interface Route {
+  socket(): TunnelSocket
+}
+
 class Tunnel {
   private refs = 0
   private client = new Client()
-  private server: Server | undefined
-  private sockets = new Set<Socket>()
   private closed = false
-  readonly ready: Promise<Route>
+  readonly ready: Promise<void>
 
   constructor(
     private readonly ssh: SshConfig,
-    private readonly target: Route,
+    private readonly target: Target,
     private readonly onClose: () => void
   ) {
     this.ready = this.open()
@@ -151,43 +236,28 @@ class Tunnel {
     this.client.on('close', () => this.close())
   }
 
-  private async open(): Promise<Route> {
+  private async open(): Promise<void> {
     const options = await connectConfig(this.ssh)
     await new Promise<void>((resolve, reject) => {
       this.client.once('ready', resolve)
       this.client.once('error', (err) => reject(sshError(this.ssh, err)))
       this.client.connect(options)
     })
-    const server = createServer((socket) => this.forward(socket))
-    this.server = server
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(0, '127.0.0.1', resolve)
-    })
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('The SSH tunnel has no port')
-    return { host: '127.0.0.1', port: address.port }
   }
 
-  private forward(socket: Socket): void {
-    this.sockets.add(socket)
-    socket.on('close', () => this.sockets.delete(socket))
-    socket.on('error', () => socket.destroy())
-    this.client.forwardOut(
-      '127.0.0.1',
-      socket.remotePort ?? 0,
-      this.target.host,
-      this.target.port,
-      (err, channel) => {
-        if (err) {
-          socket.destroy()
-          return
-        }
-        channel.on('error', () => socket.destroy())
-        socket.pipe(channel).pipe(socket)
-        channel.on('close', () => socket.destroy())
-        socket.on('close', () => channel.close())
-      }
+  // A channel to the target, as `ssh -L` opens one for each connection.
+  channel(): Promise<ClientChannel> {
+    if (this.closed) return Promise.reject(new Error('The SSH connection is closed'))
+    return new Promise((resolve, reject) =>
+      this.client.forwardOut('127.0.0.1', 0, this.target.host, this.target.port, (err, channel) =>
+        err
+          ? reject(
+              new Error(
+                `The SSH server couldn’t reach ${this.target.host}:${this.target.port}: ${err.message}`
+              )
+            )
+          : resolve(channel)
+      )
     )
   }
 
@@ -203,8 +273,6 @@ class Tunnel {
     if (this.closed) return
     this.closed = true
     this.onClose()
-    this.server?.close()
-    for (const socket of this.sockets) socket.destroy()
     this.client.end()
   }
 }
@@ -213,11 +281,11 @@ const tunnels = new Map<string, Tunnel>()
 
 // A route to `target` through the SSH server, and a function to call when the client is done
 // with it. Clients going through the same SSH login to the same place share one SSH connection,
-// which closes when the last lets go (or the server drops it: their sockets close, so each client
+// which closes when the last lets go (or the server drops it: their channels close, so each client
 // sees its connection lost, and the next to connect opens a new one).
 export async function openTunnel(
   ssh: SshConfig,
-  target: Route
+  target: Target
 ): Promise<{ route: Route; release: () => void }> {
   const key = JSON.stringify([ssh, target])
   let tunnel = tunnels.get(key)
@@ -230,10 +298,11 @@ export async function openTunnel(
   }
   tunnel.hold()
   try {
-    const route = await tunnel.ready
+    await tunnel.ready
+    const open = tunnel
     let released = false
     return {
-      route,
+      route: { socket: () => new TunnelSocket(() => open.channel()) },
       release: () => {
         if (released) return
         released = true

@@ -1,12 +1,20 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { connect, createServer, type Server as NetServer, type Socket } from 'net'
+import { connect, createServer, Server as NetServer } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { Server, utils, type Connection } from 'ssh2'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { SshConfig } from '@shared/types'
 import { MysqlClient } from './mysql'
-import { fingerprint, openTunnel, setHostKeyCheck, type HostCheck, type Route } from './ssh'
+import { PostgresClient } from './postgres'
+import {
+  fingerprint,
+  openTunnel,
+  setHostKeyCheck,
+  type HostCheck,
+  type Route,
+  type Target
+} from './ssh'
 import { TunneledClient } from './tunneled'
 
 // The tunnel against a stand-in SSH server on this machine (ssh2's own server), forwarding to an
@@ -21,7 +29,7 @@ const USER_KEY = utils.generateKeyPairSync('ed25519', {
 })
 
 let echo: NetServer
-let target: Route
+let target: Target
 let dir: string
 
 // The SSH server: password `pw` or the user's key logs in as `me`, and forwards anywhere.
@@ -61,15 +69,23 @@ function sshServer(hostKey: string): {
   }
 }
 
+// The servers listening in this process.
+function getActiveHandles(): number {
+  const handles = (process as unknown as { _getActiveHandles: () => unknown[] })._getActiveHandles()
+  return handles.filter((h) => h instanceof NetServer || h instanceof Server).length
+}
+
 async function listen(server: Server | NetServer): Promise<void> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
 }
 
-// Sends `text` through the route and resolves to what comes back.
+// Sends `text` through one of the route's sockets and resolves to what comes back. It is written
+// before the channel opens, as a driver does.
 function roundTrip(route: Route, text: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const socket: Socket = connect(route.port, route.host, () => socket.write(text))
-    socket.on('data', (data) => {
+    const socket = route.socket().connect()
+    socket.write(text)
+    socket.on('data', (data: Buffer) => {
       resolve(data.toString())
       socket.end()
     })
@@ -144,7 +160,7 @@ describe('openTunnel', () => {
       password: 'pw'
     }
     const [a, b] = await Promise.all([openTunnel(config, target), openTunnel(config, target)])
-    expect(a.route).toEqual(b.route)
+    expect(await roundTrip(a.route, 'one')).toBe('one')
     expect(ssh.connections).toHaveLength(1)
     a.release()
     expect(await roundTrip(b.route, 'still')).toBe('still')
@@ -207,6 +223,27 @@ describe('openTunnel', () => {
     ssh.server.close()
   })
 
+  it('opens no port on this machine', async () => {
+    const ssh = sshServer(HOST_KEY.private)
+    await listen(ssh.server)
+    const config: SshConfig = {
+      host: '127.0.0.1',
+      port: ssh.port(),
+      user: 'me',
+      auth: 'password',
+      password: 'pw'
+    }
+    const listening = (): Promise<number> =>
+      new Promise((resolve) => process.nextTick(() => resolve(getActiveHandles())))
+    const before = await listening()
+    const tunnel = await openTunnel(config, target)
+    expect(await roundTrip(tunnel.route, 'x')).toBe('x')
+    // Earlier tests' servers may still be closing, so there can be fewer, never more.
+    expect(await listening()).toBeLessThanOrEqual(before)
+    tunnel.release()
+    ssh.server.close()
+  })
+
   it('says a PuTTY key must be exported first', async () => {
     const keyFile = join(dir, 'key.ppk')
     writeFileSync(keyFile, 'PuTTY-User-Key-File-3: ssh-ed25519\n')
@@ -225,7 +262,7 @@ describe('openTunnel', () => {
       password: 'pw'
     }
     const tunnel = await openTunnel(config, target)
-    const socket = connect(tunnel.route.port, tunnel.route.host)
+    const socket = tunnel.route.socket().connect()
     await new Promise((resolve) => socket.on('connect', resolve))
     const closed = new Promise((resolve) => socket.on('close', resolve))
     socket.on('error', () => {})
@@ -280,6 +317,52 @@ describe.skipIf(!mysqlUrl)('MySQL through the tunnel', () => {
     await client.cancel()
     await slow.catch(() => {})
     expect(ssh.connections).toHaveLength(1)
+    await client.disconnect()
+    ssh.server.close()
+  })
+})
+
+// TLS over the tunnel's channel, the server's certificate checked against the database's own host
+// name and a client certificate logging in: runs with the variables of tls.test.ts.
+const certs = process.env.SUSUN_TEST_POSTGRES_CERTS
+const postgresUrl = process.env.SUSUN_TEST_POSTGRES
+
+describe.skipIf(!certs || !postgresUrl)('PostgreSQL with TLS through the tunnel', () => {
+  it('verifies the server and logs in by certificate', async () => {
+    const ssh = sshServer(HOST_KEY.private)
+    await listen(ssh.server)
+    const { port, pathname } = new URL(postgresUrl ?? 'x://h:1/d')
+    const config = {
+      type: 'postgres' as const,
+      host: 'localhost',
+      port: Number(port),
+      user: 'certuser',
+      password: '',
+      database: pathname.slice(1),
+      ssl: 'verify' as const,
+      tls: {
+        ca: join(certs ?? '', 'ca.pem'),
+        cert: join(certs ?? '', 'client.pem'),
+        key: join(certs ?? '', 'client.key')
+      }
+    }
+    const sshConfig: SshConfig = {
+      host: '127.0.0.1',
+      port: ssh.port(),
+      user: 'me',
+      auth: 'password',
+      password: 'pw'
+    }
+    const client = new TunneledClient(
+      sshConfig,
+      { host: config.host, port: config.port },
+      (route) => new PostgresClient(config, route)
+    )
+    await client.connect()
+    const { rows } = await client.query(
+      'select current_user::text, ssl from pg_stat_ssl where pid = pg_backend_pid()'
+    )
+    expect(rows).toEqual([['certuser', true]])
     await client.disconnect()
     ssh.server.close()
   })

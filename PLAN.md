@@ -769,10 +769,11 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     (MIT, pinned), so nothing else needs installing and no local port is chosen by hand.
     - Connect through an SSH server: host, port, user, and a password, a key file (OpenSSH format,
       with a passphrase; a PuTTY .ppk is refused with how to export it) or the SSH agent. A tunnel
-      is a listener on 127.0.0.1 whose connections go over one SSH connection per login and
-      target, shared by every session and closed after the last (`src/main/db/ssh.ts`,
-      `tunneled.ts`); the database clients' sockets connect to it while TLS still names the
-      database's host. A new host key is shown and asked about once, a changed one warned about;
+      is one SSH connection per login and target, shared by every session and closed after the
+      last (`src/main/db/ssh.ts`, `tunneled.ts`); each database connection is a channel of its
+      own over it, which the driver uses as its socket, so TLS still names the database's host.
+      At first a listener on 127.0.0.1 carried them; a security review pointed out that on a
+      shared machine (a virtual desktop) another user could have used it, so nothing listens. A new host key is shown and asked about once, a changed one warned about;
       trusted keys are in the `ssh_hosts` table. The SSH password and passphrase are encrypted
       in `connections.ssh_secret`.
     - TLS certificate files: a CA trusted besides the system's (with Verify), and a client

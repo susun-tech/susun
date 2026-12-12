@@ -550,6 +550,7 @@ async function describeSqlite(client: Queries, table: TableRef): Promise<TableDe
     foreignKeys,
     sqlite: {
       triggers,
+      sql,
       withoutRowid: /\bwithout\s+rowid\b/i.test(tail),
       strict: /\bstrict\b/i.test(tail),
       blocked: sqliteBlocked(

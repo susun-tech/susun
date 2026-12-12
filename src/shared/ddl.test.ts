@@ -4,6 +4,8 @@ import {
   checkDefinition,
   createTableSql,
   planScript,
+  tableSql,
+  removeColumn,
   renameColumn,
   startEditing,
   type ColumnDef,
@@ -505,10 +507,144 @@ describe('planScript', () => {
       notes: []
     }
     expect(planScript(plan, 'mssql')).toBe(
-      'begin transaction;\ngo\n\nalter table t add c int;\ngo\n\ncreate index i on t (c);\ngo\n\ncommit;\ngo\n'
+      'set xact_abort on;\ngo\n\nbegin transaction;\ngo\n\nalter table t add c int;\ngo\n\ncreate index i on t (c);\ngo\n\ncommit;\ngo\n\nset xact_abort off;\ngo\n'
     )
     expect(planScript(plan, 'postgres')).toBe(
       'begin;\n\nalter table t add c int;\n\ncreate index i on t (c);\n\ncommit;\n'
+    )
+  })
+})
+
+describe('references while names clash', () => {
+  const def = (): EditedTable => ({
+    ...startEditing(books('postgres')),
+    indexes: [
+      { name: 'by_title', columns: ['title'], unique: false, was: 'by_title' },
+      { name: 'by_author', columns: ['author_id'], unique: false, was: 'by_author' }
+    ]
+  })
+
+  it('follow their columns when two names trade places', () => {
+    let edited = renameColumn(def(), 1, 'author_id')
+    edited = renameColumn(edited, 2, 'title')
+    expect(edited.columns.map((c) => c.name)).toEqual(['id', 'author_id', 'title', 'note'])
+    expect(edited.indexes.map((i) => i.columns)).toEqual([['author_id'], ['title']])
+  })
+
+  it('follow once the other column gives the name up, by a rename or by going', () => {
+    // Column 3 takes `title`, column 2's, for a moment; then column 2 is renamed.
+    let edited = renameColumn(def(), 2, 'title')
+    expect(edited.indexes[1].columns).toEqual(['author_id'])
+    edited = renameColumn(edited, 1, 'heading')
+    expect(edited.indexes.map((i) => i.columns)).toEqual([['heading'], ['title']])
+    // The same, but column 2 is removed instead.
+    let removed = renameColumn(def(), 2, 'title')
+    removed = removeColumn(removed, 1)
+    expect(removed.columns.map((c) => c.name)).toEqual(['id', 'title', 'note'])
+    expect(removed.indexes.map((i) => i.columns)).toEqual([['title'], ['title']])
+  })
+})
+
+describe('tableSql', () => {
+  it('is SQLite’s own CREATE TABLE, then indexes and triggers', () => {
+    const def: TableDef = {
+      ...books('sqlite'),
+      sqlite: {
+        triggers: ['create trigger t after insert on books begin select 1; end'],
+        withoutRowid: false,
+        strict: false,
+        sql: 'CREATE TABLE books (id integer primary key, total as (id * 2))'
+      }
+    }
+    expect(tableSql('sqlite', def)).toEqual([
+      'CREATE TABLE books (id integer primary key, total as (id * 2))',
+      'create index "books_title" on "books" ("title")',
+      'create trigger t after insert on books begin select 1; end'
+    ])
+  })
+})
+
+describe('generated columns keep NOT NULL', () => {
+  it('on Postgres, MySQL and a persisted SQL Server column', () => {
+    const def = (type: DbType): TableDef => ({
+      table: { name: 'g' },
+      columns: [
+        column('t', type === 'mysql' ? 'varchar(10)' : 'int', {
+          generated: 'x',
+          stored: true,
+          nullable: false,
+          collation: 'utf8mb4_bin'
+        })
+      ],
+      primaryKey: [],
+      indexes: [],
+      foreignKeys: []
+    })
+    expect(createTableSql('postgres', def('postgres'))[0]).toContain(
+      '"t" int generated always as (x) stored not null'
+    )
+    expect(createTableSql('mysql', def('mysql'))[0]).toContain(
+      '`t` varchar(10) collate utf8mb4_bin generated always as (x) stored not null'
+    )
+    expect(createTableSql('mssql', def('mssql'))[0]).toContain('[t] as x persisted not null')
+  })
+})
+
+describe('a SQL Server table whose foreign key refers to its own key', () => {
+  it('moves that key with the primary key when the key column is retyped', () => {
+    const before: TableDef = {
+      table: { schema: 'dbo', name: 'node' },
+      columns: [column('id', 'int', { nullable: false }), column('parent', 'int')],
+      primaryKey: ['id'],
+      primaryKeyName: 'PK_node',
+      indexes: [],
+      foreignKeys: [
+        {
+          name: 'fk_parent',
+          columns: ['parent'],
+          references: { schema: 'dbo', name: 'node' },
+          referencedColumns: ['id'],
+          onUpdate: 'no action',
+          onDelete: 'no action'
+        }
+      ]
+    }
+    const after = edit(before, (t) => (t.columns[0].type = 'bigint'))
+    expect(alterTablePlan('mssql', before, after).statements).toEqual([
+      'alter table [dbo].[node] drop constraint [fk_parent]',
+      'alter table [dbo].[node] drop constraint [PK_node]',
+      'alter table [dbo].[node] alter column [id] bigint not null',
+      'alter table [dbo].[node] add constraint [PK_node] primary key ([id])',
+      'alter table [dbo].[node] add constraint [fk_parent] foreign key ([parent]) references [dbo].[node] ([id])'
+    ])
+  })
+})
+
+describe('a SQL Server table whose own foreign key refers to its key', () => {
+  it('moves that key when the primary key changes columns', () => {
+    const before: TableDef = {
+      table: { schema: 'dbo', name: 'node' },
+      columns: [column('id', 'int', { nullable: false }), column('parent', 'int')],
+      primaryKey: ['id'],
+      primaryKeyName: 'PK_node',
+      indexes: [],
+      foreignKeys: [
+        {
+          name: 'fk_parent',
+          columns: ['parent'],
+          references: { schema: 'dbo', name: 'node' },
+          referencedColumns: ['id'],
+          onUpdate: 'no action',
+          onDelete: 'no action'
+        }
+      ]
+    }
+    const after = edit(before, (t) => {
+      t.columns[1].nullable = false
+      t.primaryKey = ['id', 'parent']
+    })
+    expect(alterTablePlan('mssql', before, after).statements[0]).toBe(
+      'alter table [dbo].[node] drop constraint [fk_parent]'
     )
   })
 })

@@ -3,12 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   alterTablePlan,
   createTablePlan,
+  planScript,
   renameColumn,
   startEditing,
   type DdlPlan,
   type EditedTable,
   type TableDef
 } from '@shared/ddl'
+import { splitStatements } from '@shared/split'
 import { beginSql } from '@shared/sql'
 import type { ConnectionConfig, DbType, QueryResult } from '@shared/types'
 import { describeTable } from './describe'
@@ -144,7 +146,8 @@ for (const target of TARGETS) {
         'authors',
         'gen',
         'gen_copy',
-        'keyed'
+        'keyed',
+        'batches'
       ]) {
         await db.query(`drop table if exists ${t(name)}`).catch(() => {})
       }
@@ -316,13 +319,43 @@ for (const target of TARGETS) {
       expect(rows).toEqual([['The Dispossessed'], ['Kindred']])
     })
 
+    it.runIf(type === 'mssql')(
+      'leaves nothing done or open when a batch of the script fails in a query tab',
+      async () => {
+        await db.query(`create table ${t('batches')} (id int primary key)`)
+        const before = await read('batches')
+        const after = startEditing(before)
+        after.columns = [...after.columns, { ...after.columns[0], name: 'n', was: undefined }]
+        const plan = alterTablePlan(type, before, after)
+        // A statement that fails after the column is added.
+        plan.statements.push(`alter table ${t('batches')} add constraint x check (missing > 0)`)
+        for (const batch of splitStatements(planScript(plan, type), type)) {
+          const failed = await db.query(batch.sql).then(
+            () => false,
+            () => true
+          )
+          if (failed) break
+        }
+        expect((await db.query('select @@trancount')).rows).toEqual([[0]])
+        expect((await read('batches')).columns.map((c) => c.name)).toEqual(['id'])
+      }
+    )
+
     it('retypes a primary key column', async () => {
-      await db.query(`create table ${t('keyed')} (id ${int} primary key, n ${int})`)
+      // On SQL Server, with a foreign key of the table's own that refers to it.
+      await db.query(
+        `create table ${t('keyed')} (id ${int} primary key, n ${int}${
+          type === 'mssql' ? `, parent ${int} references ${t('keyed')} (id)` : ''
+        })`
+      )
       await db.query(`insert into ${t('keyed')} (id, n) values (1, 2)`)
       const before = await read('keyed')
       const after = startEditing(before)
+      // SQL Server's foreign key column must have the type of the column it refers to, so the two
+      // change together.
+      const retyped = new Set(type === 'mssql' ? ['id', 'parent'] : ['id'])
       after.columns = after.columns.map((c) =>
-        c.name === 'id' ? { ...c, type: type === 'mysql' ? 'bigint(20)' : 'bigint' } : c
+        retyped.has(c.name) ? { ...c, type: type === 'mysql' ? 'bigint(20)' : 'bigint' } : c
       )
       await apply(db, alterTablePlan(type, before, after), type)
       const now = await read('keyed')
@@ -352,7 +385,9 @@ for (const target of TARGETS) {
               {
                 name: 'twice',
                 type: int,
-                nullable: true,
+                // NOT NULL, which a generated column written again must keep too (MariaDB allows
+                // none on a generated column).
+                nullable: target.name === 'MariaDB',
                 default: null,
                 autoIncrement: false,
                 comment: '',
@@ -380,7 +415,8 @@ for (const target of TARGETS) {
         )
         expect((await read('gen_copy')).columns[1]).toMatchObject({
           generated: def.columns[1].generated,
-          stored: true
+          stored: true,
+          nullable: target.name === 'MariaDB'
         })
         // A rename keeps it as it was. SQL Server can't rename a computed column at all.
         const rename = renameColumn(startEditing(def), 1, 'double')

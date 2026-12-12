@@ -821,7 +821,16 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       name renamed both (columns now rename by row, and keep the name their references use while
       their own is taken); generated columns lost STORED or PERSISTED when written again (now
       read and kept; SQL Server can't rename a computed column at all, which the plan says); and
-      SQL Server couldn't retype a primary key column (the key now moves out of the way).
+      SQL Server couldn't retype a primary key column (the key now moves out of the way, with a
+      foreign key of the table's own that refers to it; one in another table still stops it).
+      Reviewing those fixes in turn found: names that trade places, or freed by a column removed,
+      left references behind (references now follow every rename at once, once no two columns
+      share a name); SQL: Create table dropped NOT NULL from a generated column, and on SQLite
+      wrote `generated always as (?)` (it is now the table's own CREATE statement); and Open in
+      a query tab on SQL Server, stopping at a failed batch, left the change half done in an
+      open transaction (it now runs under `set xact_abort on`, which rolls it all back). The
+      server tests, side by side, could also meet each other's tables and sessions: they now
+      run a file at a time.
     - Not done: CHECK constraints, column order (a new column goes last), partitions, table
       options (engine, charset), editing an index on expressions, a multi-column picker (columns
       are typed with commas), renaming the table in other tabs that show it, a CREATE TABLE in

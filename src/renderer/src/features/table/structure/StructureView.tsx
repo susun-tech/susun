@@ -3,6 +3,7 @@ import {
   alterTablePlan,
   checkDefinition,
   createTablePlan,
+  removeColumn,
   renameColumn,
   startEditing,
   type DdlPlan,
@@ -245,21 +246,14 @@ function Columns({
         type,
         freeName(
           'column',
-          def.columns.map((c) => c.name)
+          def.columns.flatMap((c) => (c.refName === undefined ? [c.name] : [c.name, c.refName]))
         )
       ),
       id: crypto.randomUUID()
     }
     onChange({ ...def, columns: [...def.columns, column] })
   }
-  const remove = (i: number): void => {
-    const name = def.columns[i].refName ?? def.columns[i].name
-    onChange({
-      ...def,
-      columns: def.columns.filter((_, n) => n !== i),
-      primaryKey: def.primaryKey.filter((c) => c !== name)
-    })
-  }
+  const remove = (i: number): void => onChange(removeColumn(def, i))
   const toggleKey = (name: string, on: boolean): void =>
     onChange({
       ...def,

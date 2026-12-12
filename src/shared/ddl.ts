@@ -67,7 +67,14 @@ export interface TableDef {
   foreignKeys: ForeignKeyDef[]
   // SQLite: what a rebuild must carry over. `triggers` are their CREATE statements; `blocked`
   // says why the table can't be rebuilt (it has what a definition here can't hold).
-  sqlite?: { triggers: string[]; withoutRowid: boolean; strict: boolean; blocked?: string }
+  sqlite?: {
+    triggers: string[]
+    withoutRowid: boolean
+    strict: boolean
+    blocked?: string
+    // The table's own CREATE TABLE statement.
+    sql?: string
+  }
 }
 
 // An edited definition: each column, index and foreign key remembers the name it had (`was`),
@@ -112,35 +119,63 @@ export function startEditing(def: TableDef): EditedTable {
   }
 }
 
-// Renames the column at `index`, and the column in the primary key, indexes and foreign keys that
-// name it. While a name is typed it may for a moment be another column's: the references then
-// keep the name they had (`refName`), so they still tell the two apart, and follow once the name
-// is the column's own again.
-export function renameColumn(def: EditedTable, index: number, to: string): EditedTable {
-  const column = def.columns[index]
-  if (!column) return def
-  const known = column.refName ?? column.name
-  const taken = def.columns.some((c, i) => i !== index && c.name === to)
-  if (taken) {
-    return {
-      ...def,
-      columns: def.columns.map((c, i) => (i === index ? { ...c, name: to, refName: known } : c))
-    }
-  }
-  const columns = def.columns.map((c, i) => {
-    if (i !== index) return c
-    const renamed: EditedColumn = { ...c, name: to }
-    delete renamed.refName
-    return renamed
-  })
-  const rename = (names: string[]): string[] => names.map((n) => (n === known ? to : n))
+// The references (primary key, indexes, foreign keys) of renamed columns, all at once, so names
+// that trade places (`a` to `b` and `b` to `a`) end up on the right columns.
+function renameReferences(def: EditedTable, renames: Map<string, string>): EditedTable {
+  const rename = (names: string[]): string[] => names.map((n) => renames.get(n) ?? n)
   return {
     ...def,
-    columns,
     primaryKey: rename(def.primaryKey),
     indexes: def.indexes.map((i) => (i.definition ? i : { ...i, columns: rename(i.columns) })),
     foreignKeys: def.foreignKeys.map((k) => ({ ...k, columns: rename(k.columns) }))
   }
+}
+
+// Columns renamed while two columns shared a name keep the name their references use
+// (`refName`). Once every column's name is its own, the references all take the new names.
+function settleNames(def: EditedTable): EditedTable {
+  const names = def.columns.map((c) => c.name)
+  if (new Set(names).size !== names.length) return def
+  const renames = new Map<string, string>()
+  for (const c of def.columns) {
+    if (c.refName !== undefined && c.refName !== c.name) renames.set(c.refName, c.name)
+  }
+  const settled = renames.size ? renameReferences(def, renames) : def
+  return {
+    ...settled,
+    columns: settled.columns.map((c) => {
+      if (c.refName === undefined) return c
+      const own: EditedColumn = { ...c }
+      delete own.refName
+      return own
+    })
+  }
+}
+
+// Renames the column at `index`, and the column in the primary key, indexes and foreign keys that
+// name it. While a name is typed it may for a moment be another column's: the references then
+// keep the name they had (`refName`), so they still tell the two apart, and follow once the name
+// is the column's own again (whichever column gives it up).
+export function renameColumn(def: EditedTable, index: number, to: string): EditedTable {
+  const column = def.columns[index]
+  if (!column) return def
+  const columns = def.columns.map((c, i) =>
+    i === index ? { ...c, name: to, refName: c.refName ?? c.name } : c
+  )
+  return settleNames({ ...def, columns })
+}
+
+// Removes the column at `index`, and takes it out of the primary key. Its indexes and foreign
+// keys stay, for the user to change: checkDefinition says which name a column no longer has.
+export function removeColumn(def: EditedTable, index: number): EditedTable {
+  const column = def.columns[index]
+  if (!column) return def
+  const known = column.refName ?? column.name
+  return settleNames({
+    ...def,
+    columns: def.columns.filter((_, i) => i !== index),
+    primaryKey: def.primaryKey.filter((c) => c !== known)
+  })
 }
 
 // The statements that make a change, and how to run them. `transaction`: in one, so a failure
@@ -168,8 +203,14 @@ export function planScript(plan: DdlPlan, type: DbType): string {
   ]
   // On SQL Server a query tab sends a script a batch at a time, split at GO; a batch is compiled
   // whole, so a statement using a column an earlier one adds would fail in the same batch. Each
-  // statement goes as its own batch, as applyDdl sends it.
-  if (type === 'mssql') return `${lines.join(';\ngo\n\n')};\ngo\n`
+  // statement goes as its own batch, as applyDdl sends it. The tab stops at a batch that fails,
+  // which would leave the transaction open with the changes before it: XACT_ABORT has SQL Server
+  // roll it all back on any error instead. After a failure it stays on in that tab's session,
+  // which only makes a later error there roll its transaction back too.
+  if (type === 'mssql') {
+    const batches = plan.transaction ? ['set xact_abort on', ...lines, 'set xact_abort off'] : lines
+    return `${batches.join(';\ngo\n\n')};\ngo\n`
+  }
   return `${lines.join(';\n\n')};\n`
 }
 
@@ -234,11 +275,10 @@ function columnSql(type: DbType, c: ColumnDef, inlinePrimaryKey = false): string
   if (c.generated && type !== 'mssql') {
     // Postgres before 18 has only stored generated columns, and needs the word.
     const kind = c.stored ? ' stored' : ' virtual'
-    const tail =
-      type === 'mysql'
-        ? `${c.nullable ? '' : ' not null'}${c.comment ? ` comment ${mysqlLiteral(c.comment)}` : ''}`
-        : ''
-    return `${parts.join(' ')} generated always as (${c.generated})${kind}${tail}`
+    const collate =
+      type === 'mysql' && c.collation && isMysqlText(c.type) ? ` collate ${c.collation}` : ''
+    const comment = type === 'mysql' && c.comment ? ` comment ${mysqlLiteral(c.comment)}` : ''
+    return `${parts.join(' ')}${collate} generated always as (${c.generated})${kind}${c.nullable ? '' : ' not null'}${comment}`
   }
   if (type === 'postgres') {
     if (c.autoIncrement) parts.push('generated by default as identity')
@@ -256,8 +296,11 @@ function columnSql(type: DbType, c: ColumnDef, inlinePrimaryKey = false): string
     return parts.join(' ')
   }
   if (type === 'mssql') {
-    if (c.generated)
-      return `${ident(type, c.name)} as ${c.generated}${c.stored ? ' persisted' : ''}`
+    // Only a persisted computed column may be NOT NULL.
+    if (c.generated) {
+      const notNull = c.stored && !c.nullable ? ' not null' : ''
+      return `${ident(type, c.name)} as ${c.generated}${c.stored ? ' persisted' : ''}${notNull}`
+    }
     if (c.autoIncrement) parts.push('identity(1,1)')
     parts.push(c.nullable ? 'null' : 'not null')
     if (c.default !== null) parts.push(`default ${c.default}`)
@@ -334,6 +377,17 @@ export function createTableSql(type: DbType, def: TableDef, name: TableRef = def
     }
   }
   return statements
+}
+
+// The statements that make the table as it is now, for SQL: Create table. On SQLite that is the
+// table's own CREATE TABLE, which keeps what a definition here can't hold (a generated column's
+// expression, CHECK, COLLATE), then its indexes and triggers.
+export function tableSql(type: DbType, def: TableDef): string[] {
+  if (type === 'sqlite' && def.sqlite?.sql) {
+    const [, ...indexes] = createTableSql(type, def)
+    return [def.sqlite.sql, ...indexes, ...def.sqlite.triggers]
+  }
+  return createTableSql(type, def)
 }
 
 // The plan that creates a new table.
@@ -533,8 +587,15 @@ function mssqlPlan(before: TableDef, after: EditedTable, c: Changes): DdlPlan {
   }
   const droppedKeys = [...c.droppedKeys]
   const addedKeys = [...c.addedKeys]
+  // The primary key goes too when one of its columns is retyped, and comes back as it is; a
+  // foreign key of the table's own that refers to the table goes with it.
+  const keyMoves = c.primaryKey || uses(before.primaryKey)
+  const own = (ref: TableRef): boolean =>
+    ref.name === before.table.name && (ref.schema ?? 'dbo') === (before.table.schema ?? 'dbo')
   for (const key of before.foreignKeys) {
-    if (droppedKeys.includes(key) || !uses(key.columns)) continue
+    const moves =
+      uses(key.columns) || (own(key.references) && (keyMoves || uses(key.referencedColumns)))
+    if (droppedKeys.includes(key) || !moves) continue
     droppedKeys.push(key)
     const now = after.foreignKeys.find((k) => k.was === key.name)
     if (now && !addedKeys.includes(now)) addedKeys.push(now)
@@ -548,8 +609,6 @@ function mssqlPlan(before: TableDef, after: EditedTable, c: Changes): DdlPlan {
         : `drop index ${q(index.name)} on ${t}`
     )
   }
-  // The primary key goes too when one of its columns is retyped, and comes back as it is.
-  const keyMoves = c.primaryKey || uses(before.primaryKey)
   if (keyMoves && before.primaryKey.length) {
     out.push(alter(`drop constraint ${q(before.primaryKeyName ?? `PK_${before.table.name}`)}`))
   }

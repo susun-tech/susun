@@ -139,11 +139,13 @@ test('a new table is made, then listed and opened as itself', async () => {
   expect(sql("select count(*) from pragma_table_info('tags')")).toBe('2')
 })
 
-test('SQL: Create table opens the statements that make a table', async () => {
-  await table('authors').click({ button: 'right' })
+test('SQL: Create table opens the table’s own CREATE statement, with its index', async () => {
+  // On SQLite that is the statement the table was made with, as SQLite keeps it.
+  await table('books').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'SQL: Create table' }).click()
+  await expect(page.locator('.cm-content').last()).toContainText('CREATE TABLE "books" (')
   await expect(page.locator('.cm-content').last()).toContainText(
-    'create table "authors" (  "id" INTEGER,  "name" TEXT not null,  primary key ("id"));'
+    'create index "books_by_author" on "books" ("author_id");'
   )
 })
 

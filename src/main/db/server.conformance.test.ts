@@ -110,6 +110,14 @@ for (const server of SERVERS) {
     it('lists another connection’s query, and Kill stops it', async () => {
       const other = make(config)
       await other.connect()
+      // Found by its session's id: another test file may be running the same query meanwhile.
+      const idSql =
+        type === 'postgres'
+          ? 'select pg_backend_pid()'
+          : type === 'mssql'
+            ? 'select @@spid'
+            : 'select connection_id()'
+      const id = Number((await other.query(idSql)).rows[0][0])
       const sleeping = other
         .query(
           type === 'postgres'
@@ -122,9 +130,15 @@ for (const server of SERVERS) {
           (r) => r,
           (err: Error) => err
         )
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      const { rows } = await admin.query(processesSql(type) ?? '')
-      const mine = rows.find((r) => /sleep\(30\)|waitfor delay/.test(String(r.at(-1))))
+      // The other query shows once the server has it, which a loaded machine may take a while for.
+      let mine: unknown[] | undefined
+      for (let tries = 0; !mine && tries < 50; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        const { rows } = await admin.query(processesSql(type) ?? '')
+        mine = rows.find(
+          (r) => Number(r[0]) === id && /sleep\(30\)|waitfor delay/.test(String(r.at(-1)))
+        )
+      }
       expect(mine).toBeDefined()
       // SQL Server can only end the other connection.
       await admin.query(
@@ -136,7 +150,7 @@ for (const server of SERVERS) {
         expect(outcome.message).toMatch(/cancel|interrupt|kill|closed|terminat/i)
       } else expect(outcome.rows[0][0]).toBe(1)
       await other.disconnect()
-    })
+    }, 20_000)
 
     it('runs each maintenance statement', async () => {
       for (const item of maintenanceOf(type, { name: TABLE })) {

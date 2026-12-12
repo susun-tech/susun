@@ -1,4 +1,4 @@
-import { createTableSql } from '@shared/ddl'
+import { tableSql } from '@shared/ddl'
 import type { Maintenance } from '@shared/server'
 import { splitStatements } from '@shared/split'
 import { dropSql, selectTopSql, truncateSql } from '@shared/sql'
@@ -42,7 +42,7 @@ export async function createSql(
 ): Promise<void> {
   try {
     const def = await window.api.db.describeTable(connectionId, table)
-    useTabs.getState().openQuery(undefined, `${createTableSql(type, def).join(';\n\n')};\n`)
+    useTabs.getState().openQuery(undefined, `${tableSql(type, def).join(';\n\n')};\n`)
   } catch (err) {
     await window.api.dialog.showError(`Couldn’t read “${shownName(table)}”`, (err as Error).message)
   }

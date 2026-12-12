@@ -129,11 +129,6 @@ export async function importCsv(
           `Line ${record.line.toLocaleString()} has ${plural(record.fields.length, 'field')}, where the first record has ${fieldCount.toLocaleString()}.`
         )
       }
-      if (record.fields.some((f) => f?.includes('�'))) {
-        throw new Error(
-          `Line ${record.line.toLocaleString()} isn’t UTF-8 text. Save the file as UTF-8 (in Excel, “CSV UTF-8”) and import it again.`
-        )
-      }
       if (skipHeader) {
         skipHeader = false
         continue
@@ -161,19 +156,93 @@ export async function importCsv(
   return inserted
 }
 
-// A file's text a piece at a time, with how far through it the reading is.
+function notUtf8(line: number): Error {
+  return new Error(
+    `Line ${line.toLocaleString()} isn’t UTF-8 text. Save the file as UTF-8 (in Excel, “CSV UTF-8”) and import it again.`
+  )
+}
+
+// Counts lines as the parser does: a CRLF, CR or LF ends one.
+class Lines {
+  line = 1
+  private cr = false
+
+  add(text: string): void {
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i)
+      if (c === 0x0a && this.cr) this.cr = false
+      else if (c === 0x0a || c === 0x0d) {
+        this.line++
+        this.cr = c === 0x0d
+      } else this.cr = false
+    }
+  }
+}
+
+// The bytes up to a character split by the end of the piece, which the next piece completes.
+function wholeCharacters(bytes: Buffer): number {
+  for (let back = 1; back <= Math.min(4, bytes.length); back++) {
+    const byte = bytes[bytes.length - back]
+    if (byte < 0x80) return bytes.length
+    if (byte >= 0xc0) {
+      const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : 2
+      return back < length ? bytes.length - back : bytes.length
+    }
+  }
+  return bytes.length
+}
+
+// The text before the first byte that isn't UTF-8.
+function textBefore(bytes: Buffer): string {
+  const valid = (end: number): boolean => {
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, end), { stream: true })
+      return true
+    } catch {
+      return false
+    }
+  }
+  let low = 0
+  let high = bytes.length
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (valid(middle)) low = middle
+    else high = middle - 1
+  }
+  return new TextDecoder().decode(bytes.subarray(0, low), { stream: true })
+}
+
+// A file's text a piece at a time, with how far through it the reading is. Bytes that aren't
+// UTF-8 stop it with an error naming their line (decoding them would give U+FFFD, which a file may
+// also hold as a character of its own).
 export function readCsvFile(
   path: string,
   onBytes?: (bytes: number) => void
 ): AsyncIterable<string> {
-  const stream = createReadStream(path, { encoding: 'utf8', highWaterMark: 256 * 1024 })
+  const stream = createReadStream(path, { highWaterMark: 256 * 1024 })
   return {
     async *[Symbol.asyncIterator]() {
+      const decoder = new TextDecoder('utf-8', { fatal: true })
+      const lines = new Lines()
+      let carried = Buffer.alloc(0)
       try {
         for await (const piece of stream) {
-          yield piece as string
+          const bytes = Buffer.concat([carried, piece as Buffer])
+          const end = wholeCharacters(bytes)
+          carried = bytes.subarray(end)
+          let text: string
+          try {
+            text = decoder.decode(bytes.subarray(0, end))
+          } catch {
+            lines.add(textBefore(bytes.subarray(0, end)))
+            throw notUtf8(lines.line)
+          }
+          lines.add(text)
+          yield text
           onBytes?.(stream.bytesRead)
         }
+        // A character the file's end cuts short.
+        if (carried.length > 0) throw notUtf8(lines.line)
       } finally {
         stream.destroy()
       }

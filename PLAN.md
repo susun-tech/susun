@@ -831,6 +831,15 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       open transaction (it now runs under `set xact_abort on`, which rolls it all back). The
       server tests, side by side, could also meet each other's tables and sessions: they now
       run a file at a time.
+    - A second review of the whole pull request found: editing a Postgres view dropped its
+      options (security_invoker among them; now written into the CREATE); a split table tab
+      copied its unsaved structure, which could later plan a drop of a renamed column (the copy
+      has none now, and edits naming what the table no longer has are refused); drop-then-create
+      edit scripts lost the object when the CREATE failed (one transaction on Postgres and
+      SQLite, a warning on MySQL; a materialized view gets its indexes and grants back); SQL
+      Server's drop of an account could stop half done (the login now goes first); the import
+      refused a U+FFFD the file really held (bytes are now checked as they are decoded); and
+      splitting the Server tab made a second one (it now moves).
     - Not done: CHECK constraints, column order (a new column goes last), partitions, table
       options (engine, charset), editing an index on expressions, a multi-column picker (columns
       are typed with commas), renaming the table in other tabs that show it, a CREATE TABLE in

@@ -504,7 +504,13 @@ export const useTabs = create<TabsState>()((set, get) => ({
   close: (tabId) =>
     set((s) => ({ tabs: s.tabs.filter((t) => t.id !== tabId), ...removeTab(s, tabId) })),
 
-  split: (tabId, side) =>
+  split: (tabId, side) => {
+    // A window has one Server tab: splitting it moves it.
+    const pane = paneOfTab(get().root, tabId)
+    if (pane && get().tabs.find((t) => t.id === tabId)?.type === 'server') {
+      get().moveTabToSide(tabId, pane.id, side)
+      return
+    }
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId)
       const pane = paneOfTab(s.root, tabId)
@@ -517,8 +523,17 @@ export const useTabs = create<TabsState>()((set, get) => ({
               ...(tab.file && { title: tab.title, file: tab.file })
             }
           : tab.type === 'table'
-            ? // The copy shows the same table, without the original's unsaved changes.
-              { ...tab, id: crypto.randomUUID(), edits: undefined }
+            ? // The copy shows the same table, without the original's unsaved changes to its rows
+              // or structure, which a copy could later apply to the table as it no longer is. A
+              // New table's copy is a copy of its draft, as a query tab's is of its SQL.
+              tab.creating
+              ? { ...tab, id: crypto.randomUUID() }
+              : {
+                  ...tab,
+                  id: crypto.randomUUID(),
+                  edits: undefined,
+                  design: undefined
+                }
             : tab.type === 'diagram'
               ? // The copy fits its own pane.
                 { ...tab, id: crypto.randomUUID(), viewport: undefined }
@@ -530,7 +545,8 @@ export const useTabs = create<TabsState>()((set, get) => ({
         root: insertPane(s.root, pane.id, side, target),
         focusedPaneId: target.id
       }
-    }),
+    })
+  },
 
   moveToNewPane: (tabId, side) =>
     set((s) => {

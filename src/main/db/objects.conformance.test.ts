@@ -63,8 +63,10 @@ const P = 'susun_obj_'
 const SETUP: Record<DbType, string[]> = {
   postgres: [
     `create table ${P}t (id integer primary key, n integer)`,
-    `create view ${P}v as select id from ${P}t`,
+    `create view ${P}v with (security_barrier = true) as select id from ${P}t with local check option`,
     `create materialized view ${P}m as select id from ${P}t`,
+    `create index ${P}m_id on ${P}m (id)`,
+    `grant select on ${P}m to public`,
     `create function ${P}f(a integer) returns integer language sql as $$ select a + 1 $$`,
     `create procedure ${P}p() language plpgsql as $$ begin perform 1; end $$`,
     `create function ${P}tf() returns trigger language plpgsql as $$ begin new.n := 1; return new; end $$`,
@@ -176,11 +178,47 @@ for (const target of TARGETS) {
           })
         }
       }
-      expect((await ours()).length).toBe(SETUP[type].length - 1 + (type === 'postgres' ? 0 : 0))
+      expect((await ours()).length).toBe(SETUP[type].length - 1 - (type === 'postgres' ? 2 : 0))
+      if (type === 'postgres') {
+        // A view keeps its options; a materialized view its index and grant.
+        const view = await db.query(
+          `select array_to_string(reloptions, ',') from pg_class where relname = '${P}v'`
+        )
+        expect(view.rows).toEqual([['security_barrier=true,check_option=local']])
+        const index = await db.query(`select indexname from pg_indexes where tablename = '${P}m'`)
+        expect(index.rows).toEqual([[`${P}m_id`]])
+        const grant = await db.query(`select has_table_privilege('public', '${P}m', 'select')`)
+        expect(grant.rows).toEqual([[true]])
+      }
       // The trigger still does what it did.
       await db.query(`insert into ${P}t (id) values (7)`)
       expect((await db.query(`select n from ${P}t where id = 7`)).rows).toEqual([[1]])
     })
+
+    it.runIf(type === 'postgres' || type === 'sqlite')(
+      'leaves one dropped first as it was when its CREATE fails',
+      async () => {
+        const kind = type === 'postgres' ? 'materialized view' : 'trigger'
+        const object = (await ours()).find((o) => o.kind === kind)
+        if (!object) throw new Error(`no ${kind}`)
+        const script = editScript(type, object, await objectCreateSql(db, type, object))
+        // The tab stops at the CREATE, broken here, and the user runs rollback.
+        const broken = script
+          .replace(/\ncommit;\n$/, '')
+          .replace(/(drop [^;]*;\s*)create/i, '$1create oops')
+        let stopped = false
+        for (const statement of splitStatements(broken, type)) {
+          stopped = await db.query(statement.sql).then(
+            () => false,
+            () => true
+          )
+          if (stopped) break
+        }
+        expect(stopped).toBe(true)
+        await db.query('rollback')
+        expect((await ours()).some((o) => o.kind === kind && o.name === object.name)).toBe(true)
+      }
+    )
 
     it('drops each one', async () => {
       for (const object of (await ours()).filter(

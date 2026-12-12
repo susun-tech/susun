@@ -141,15 +141,47 @@ export async function objectCreateSql(
   switch (object.kind) {
     case 'view':
     case 'materialized view': {
+      // Its options too (security_invoker, security_barrier, check_option; a materialized view's
+      // storage parameters): CREATE OR REPLACE VIEW replaces them with the statement's own.
       const result = await client.query(
-        `select pg_get_viewdef(c.oid, true) as def from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        `select c.oid::text as oid, pg_get_viewdef(c.oid, true) as def,
+           array_to_string(c.reloptions, ', ') as options, c.relispopulated as populated
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
          where n.nspname = $1 and c.relname = $2`,
         [schema, object.name]
       )
       const def = first(result, 'def')
       if (!def) throw missing()
       const q = (n: string): string => `"${n.replaceAll('"', '""')}"`
-      return `create ${object.kind} ${q(schema)}.${q(object.name)} as\n${def}`
+      const target = `${q(schema)}.${q(object.name)}`
+      const options = first(result, 'options')
+      const create = `create ${object.kind} ${target}${options ? ` with (${options})` : ''} as\n${def}`
+      if (object.kind === 'view') return create
+      // A materialized view can only be dropped and made again, which drops its indexes and
+      // grants: they follow it, and it stays empty if it was.
+      const oid = first(result, 'oid')
+      const populated = ['true', 't', '1'].includes(first(result, 'populated'))
+      const indexes = await client.query(
+        'select pg_get_indexdef(indexrelid) from pg_index where indrelid = $1::oid order by indexrelid',
+        [oid]
+      )
+      const grants = await client.query(
+        `select string_agg(a.privilege_type, ', ' order by a.privilege_type),
+           case when a.grantee = 0 then 'public' else quote_ident(r.rolname) end, a.is_grantable
+         from pg_class c, aclexplode(c.relacl) a left join pg_roles r on r.oid = a.grantee
+         where c.oid = $1::oid and a.grantee <> c.relowner
+         group by a.grantee, r.rolname, a.is_grantable
+         order by 2`,
+        [oid]
+      )
+      return [
+        populated ? create : `${create.replace(/;\s*$/, '')}\nwith no data;`,
+        ...indexes.rows.map((r) => `${text(r[0])};`),
+        ...grants.rows.map(
+          (r) =>
+            `grant ${text(r[0])} on ${target} to ${text(r[1])}${['true', 't', '1'].includes(text(r[2])) ? ' with grant option' : ''};`
+        )
+      ].join('\n\n')
     }
     case 'function':
     case 'procedure': {

@@ -58,7 +58,7 @@ describe('editScript', () => {
         'CREATE DEFINER=`root`@`%` PROCEDURE `p`()\nBEGIN\n  SELECT 1;\nEND'
       )
     ).toBe(
-      'drop procedure if exists `p`;\n\nCREATE DEFINER=`root`@`%` PROCEDURE `p`()\nBEGIN\n  SELECT 1;\nEND;\n'
+      "-- MySQL can't undo the drop: if the CREATE fails, the procedure is gone, with its grants.\ndrop procedure if exists `p`;\n\nCREATE DEFINER=`root`@`%` PROCEDURE `p`()\nBEGIN\n  SELECT 1;\nEND;\n"
     )
     expect(
       editScript(
@@ -67,7 +67,7 @@ describe('editScript', () => {
         'CREATE TRIGGER t AFTER INSERT ON b BEGIN SELECT 1; END'
       )
     ).toBe(
-      'drop trigger if exists "t";\n\nCREATE TRIGGER t AFTER INSERT ON b BEGIN SELECT 1; END;\n'
+      '-- In one transaction: if a statement fails, run rollback, and the trigger stays as it was.\nbegin;\n\ndrop trigger if exists "t";\n\nCREATE TRIGGER t AFTER INSERT ON b BEGIN SELECT 1; END;\n\ncommit;\n'
     )
     expect(
       editScript(
@@ -76,7 +76,7 @@ describe('editScript', () => {
         'create materialized view "s"."m" as\n SELECT 1;'
       )
     ).toBe(
-      'drop materialized view if exists "s"."m";\n\ncreate materialized view "s"."m" as\n SELECT 1;\n'
+      '-- In one transaction: if a statement fails, run rollback, and the materialized view stays as it was.\nbegin;\n\ndrop materialized view if exists "s"."m";\n\ncreate materialized view "s"."m" as\n SELECT 1;\n\ncommit;\n'
     )
   })
 })

@@ -91,7 +91,15 @@ export function editScript(type: DbType, object: DbObject, create: string): stri
     return `${replaced(body)};\n`
   }
   if (type === 'mysql' && object.kind === 'view') return `${replaced(body)};\n`
-  return `${dropObjectSql(type, object).replace(/^drop (\S+( view)?)/, 'drop $1 if exists')};\n\n${body};\n`
+  const drop = dropObjectSql(type, object).replace(/^drop (\S+( view)?)/, 'drop $1 if exists')
+  // Elsewhere it is dropped and made again. Postgres and SQLite can do that in one transaction,
+  // so a CREATE that fails leaves it as it was; MySQL commits each statement by itself.
+  if (type === 'mysql') {
+    const grants =
+      object.kind === 'function' || object.kind === 'procedure' ? ', with its grants' : ''
+    return `-- MySQL can't undo the drop: if the CREATE fails, the ${object.kind} is gone${grants}.\n${drop};\n\n${body};\n`
+  }
+  return `-- In one transaction: if a statement fails, run rollback, and the ${object.kind} stays as it was.\nbegin;\n\n${drop};\n\n${body};\n\ncommit;\n`
 }
 
 // A new object's starting SQL, to fill in and run.

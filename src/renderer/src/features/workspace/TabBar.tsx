@@ -111,12 +111,15 @@ export function TabBar({
   // A tab's right-click menu (UI SDK's Menu).
   const menu = (tab: Tab): React.JSX.Element => {
     const alone = pane.tabIds.length < 2
+    // The Server tab moves rather than copy (a window has one), which needs another tab beside it.
+    const unsplittable = tab.type === 'server' && alone
     const index = pane.tabIds.indexOf(tab.id)
     const last = index === pane.tabIds.length - 1
     return (
       <MenuContent aria-label={`${tab.title} tab`}>
         <MenuItem
           shortcut={'mod+\\'}
+          disabled={unsplittable}
           onSelect={() => {
             split(tab.id, 'right')
             focusFocusedPane()
@@ -126,6 +129,7 @@ export function TabBar({
           <MenuShortcut />
         </MenuItem>
         <MenuItem
+          disabled={unsplittable}
           onSelect={() => {
             split(tab.id, 'down')
             focusFocusedPane()
@@ -316,7 +320,7 @@ export function TabBar({
       <IconButton
         label="Split right"
         tooltip={`Split right (${MOD}\\). Alt-click to split down.`}
-        disabled={!active}
+        disabled={!active || (active.type === 'server' && pane.tabIds.length < 2)}
         onClick={(e) => {
           if (!active) return
           split(active.id, e.altKey ? 'down' : 'right')

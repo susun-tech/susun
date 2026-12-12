@@ -63,7 +63,7 @@ describe('SQL Server', () => {
     expect(createUserSql('mssql', 'ann', "it's")).toBe(
       "create login [ann] with password = N'it''s'; create user [ann] for login [ann]"
     )
-    expect(dropUserSql('mssql', 'ann')).toEqual(['drop user if exists [ann]', 'drop login [ann]'])
+    expect(dropUserSql('mssql', 'ann')).toEqual(['drop login [ann]', 'drop user if exists [ann]'])
     expect(grantSql('mssql', true, ['select'], { all: true, schema: 'dbo' }, 'ann')).toBe(
       'grant select on schema::[dbo] to [ann]'
     )

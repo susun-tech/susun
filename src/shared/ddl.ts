@@ -524,6 +524,22 @@ function nothingChanged(c: Changes): boolean {
 // The plan that changes the table `before` into `after`. Its statements are empty when nothing
 // changed.
 export function alterTablePlan(type: DbType, before: TableDef, after: EditedTable): DdlPlan {
+  // Edits made to the table as it was: one naming a column, index or key it no longer has (the
+  // table was changed since, from another tab) would plan a drop of what was only renamed.
+  const gone =
+    after.columns.find((c) => c.was !== undefined && !before.columns.some((b) => b.name === c.was))
+      ?.was ??
+    after.indexes.find((i) => i.was !== undefined && !before.indexes.some((b) => b.name === i.was))
+      ?.was ??
+    after.foreignKeys.find(
+      (k) =>
+        k.was !== undefined && !before.foreignKeys.some((b, place) => keyName(b, place) === k.was)
+    )?.was
+  if (gone !== undefined) {
+    throw new Error(
+      `The table has changed since these edits began: it has no “${gone}” any more. Discard them and edit it as it is now.`
+    )
+  }
   const c = changes(before, after)
   if (nothingChanged(c)) return { statements: [], transaction: false, notes: [] }
   switch (type) {

@@ -648,3 +648,18 @@ describe('a SQL Server table whose own foreign key refers to its key', () => {
     )
   })
 })
+
+describe('edits made to the table as it was', () => {
+  it('are refused once it has changed, rather than planning a drop', () => {
+    const was = books('postgres')
+    const edited = renameColumn(startEditing(was), 1, 'heading')
+    // Another tab renamed `title` meanwhile.
+    const now: TableDef = {
+      ...was,
+      columns: was.columns.map((c) => (c.name === 'title' ? { ...c, name: 'heading' } : c))
+    }
+    expect(() => alterTablePlan('postgres', now, edited)).toThrow(
+      'The table has changed since these edits began: it has no “title” any more.'
+    )
+  })
+})

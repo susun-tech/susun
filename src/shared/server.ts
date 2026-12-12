@@ -235,7 +235,8 @@ export function dropUserSql(type: DbType, user: string, host = '%'): string[] {
   }
   if (type === 'mssql') {
     const name = accountName(type, user)
-    return [`drop user if exists ${name}`, `drop login ${name}`]
+    // The login first: it fails while connected, which then leaves everything as it was.
+    return [`drop login ${name}`, `drop user if exists ${name}`]
   }
   return [`drop user ${accountName(type, user, host)}`]
 }

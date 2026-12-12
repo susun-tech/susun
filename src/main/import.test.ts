@@ -79,12 +79,6 @@ describe('importCsv', () => {
     )
   })
 
-  it('refuses text that isn’t UTF-8', async () => {
-    await expect(importCsv(pieces('id,name\n1,caf�\n'), options([]))).rejects.toThrow(
-      /Line 2 isn’t UTF-8/
-    )
-  })
-
   it('stops when cancelled, before the next INSERT', async () => {
     const statements: Parameterized[] = []
     let cancelled = false
@@ -142,6 +136,32 @@ describe('reading a file', () => {
     const { records } = await previewCsv(path)
     expect(records).toHaveLength(50)
     expect(records.every((r) => r[0] === 'é'.repeat(100))).toBe(true)
+  })
+
+  it('refuses bytes that aren’t UTF-8, naming their line, and keeps a U+FFFD the file holds', async () => {
+    const bad = join(dir, 'latin1.csv')
+    // Line 3 is Latin-1: é as the one byte E9.
+    await writeFile(
+      bad,
+      Buffer.concat([
+        Buffer.from('id,name\r\n1,a\r\n2,caf'),
+        Buffer.from([0xe9]),
+        Buffer.from('\r\n')
+      ])
+    )
+    await expect(importCsv(readCsvFile(bad), options([]))).rejects.toThrow(/^Line 3 isn’t UTF-8/)
+    // Past the first piece the file is read in, with CRLF line breaks across the pieces.
+    const far = join(dir, 'far.csv')
+    const lines = Array.from({ length: 30000 }, (_, i) => `${i},日本語\r\n`).join('')
+    await writeFile(far, Buffer.concat([Buffer.from(`id,name\r\n${lines}x,`), Buffer.from([0xff])]))
+    await expect(importCsv(readCsvFile(far), options([]))).rejects.toThrow(
+      /^Line 30,002 isn’t UTF-8/
+    )
+    const good = join(dir, 'replacement.csv')
+    await writeFile(good, 'id,name\n1,caf\uFFFD\n')
+    const statements: Parameterized[] = []
+    expect(await importCsv(readCsvFile(good), options(statements))).toBe(1)
+    expect(statements[0].params).toEqual(['1', 'caf\uFFFD'])
   })
 
   it('reads a file whose characters span its pieces', async () => {

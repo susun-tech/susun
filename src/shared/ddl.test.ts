@@ -347,3 +347,66 @@ describe('SQLite’s UNIQUE constraints', () => {
     expect(plan.statements.some((s) => s.includes('sqlite_autoindex'))).toBe(false)
   })
 })
+
+describe('alterTablePlan on SQL Server', () => {
+  const before: TableDef = {
+    table: { schema: 'dbo', name: 'books' },
+    columns: [
+      column('id', 'int', { nullable: false, autoIncrement: true }),
+      column('title', 'nvarchar(200)', { nullable: false }),
+      column('note', 'nvarchar(40)', { default: "('none')", defaultName: 'DF_note' })
+    ],
+    primaryKey: ['id'],
+    primaryKeyName: 'PK_books',
+    indexes: [{ name: 'by_title', columns: ['title'], unique: false }],
+    foreignKeys: []
+  }
+
+  it('renames with sp_rename, and moves an index and a default out of a change’s way', () => {
+    const after = edit(
+      before,
+      (t) => {
+        t.columns[1].type = 'nvarchar(300)'
+        t.columns[2].default = "'n/a'"
+      },
+      [['title', 'name']]
+    )
+    expect(alterTablePlan('mssql', before, after)).toEqual({
+      statements: [
+        'drop index [by_title] on [dbo].[books]',
+        'alter table [dbo].[books] drop constraint [DF_note]',
+        "exec sp_rename N'[dbo].[books].[title]', N'name', N'COLUMN'",
+        'alter table [dbo].[books] alter column [name] nvarchar(300) not null',
+        "alter table [dbo].[books] add constraint [DF_note] default 'n/a' for [note]",
+        'create index [by_title] on [dbo].[books] ([name])'
+      ],
+      transaction: true,
+      notes: []
+    })
+  })
+
+  it('refuses to number an existing column', () => {
+    const after = edit(before, (t) => (t.columns[2].autoIncrement = true))
+    expect(() => alterTablePlan('mssql', before, after)).toThrow(/can’t make an existing column/)
+  })
+
+  it('writes IDENTITY, and RESTRICT as its own NO ACTION', () => {
+    const [create] = createTableSql('mssql', {
+      ...before,
+      foreignKeys: [
+        {
+          name: 'fk',
+          columns: ['id'],
+          references: { schema: 'dbo', name: 'x' },
+          referencedColumns: ['id'],
+          onUpdate: 'restrict',
+          onDelete: 'cascade'
+        }
+      ]
+    })
+    expect(create).toContain('[id] int identity(1,1) not null')
+    expect(create).toContain('constraint [PK_books] primary key ([id])')
+    expect(create).toContain('references [dbo].[x] ([id]) on delete cascade')
+    expect(create).not.toContain('restrict')
+  })
+})

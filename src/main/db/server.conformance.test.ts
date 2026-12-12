@@ -14,6 +14,7 @@ import {
   variablesSql
 } from '@shared/server'
 import type { ServerConnectionConfig } from '@shared/types'
+import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
 import { PostgresClient } from './postgres'
 
@@ -25,31 +26,37 @@ import { PostgresClient } from './postgres'
 const ACCOUNT = 'susun_server_test'
 const TABLE = 'susun_server_rows'
 
-function configFrom(url: string, type: 'postgres' | 'mysql'): ServerConnectionConfig {
+function configFrom(url: string, type: 'postgres' | 'mysql' | 'mssql'): ServerConnectionConfig {
   const { hostname, port, username, password, pathname } = new URL(url)
   return {
     type,
     host: hostname,
-    port: Number(port) || (type === 'postgres' ? 5432 : 3306),
+    port: Number(port) || (type === 'postgres' ? 5432 : type === 'mssql' ? 1433 : 3306),
     user: decodeURIComponent(username),
     password: decodeURIComponent(password),
     database: decodeURIComponent(pathname.slice(1)),
-    ssl: 'off'
+    // A SQL Server in a container has a certificate of its own making.
+    ssl: type === 'mssql' ? 'require' : 'off'
   }
 }
 
 const SERVERS = [
   { name: 'PostgreSQL', env: 'SUSUN_TEST_POSTGRES', type: 'postgres' as const },
   { name: 'MySQL', env: 'SUSUN_TEST_MYSQL', type: 'mysql' as const },
-  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' as const }
+  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' as const },
+  { name: 'SQL Server', env: 'SUSUN_TEST_MSSQL', type: 'mssql' as const }
 ]
 
 for (const server of SERVERS) {
   const url = process.env[server.env]
   describe.skipIf(!url)(`server tools on ${server.name}`, () => {
     const config = configFrom(url ?? 'x://u:p@h/d', server.type)
-    const make = (c: ServerConnectionConfig): PostgresClient | MysqlClient =>
-      c.type === 'postgres' ? new PostgresClient(c) : new MysqlClient(c)
+    const make = (c: ServerConnectionConfig): PostgresClient | MysqlClient | MssqlClient =>
+      c.type === 'postgres'
+        ? new PostgresClient(c)
+        : c.type === 'mssql'
+          ? new MssqlClient(c)
+          : new MysqlClient(c)
     const admin = make(config)
     const { type } = server
     const host = type === 'mysql' ? '%' : undefined
@@ -78,7 +85,7 @@ for (const server of SERVERS) {
     })
 
     it('makes an account, grants it a table, changes its password and drops it', async () => {
-      await admin.query(createUserSql(type, ACCOUNT, 'first pass', host))
+      await admin.query(createUserSql(type, ACCOUNT, 'First-pass-1', host))
       const on = { name: TABLE, ...(type === 'postgres' ? { schema: 'public' } : {}) }
       await admin.query(grantSql(type, true, ['select', 'insert'], on, ACCOUNT, host))
       const granted = (await admin.query(grantsSql(type, ACCOUNT, host) ?? '')).rows.map((r) =>
@@ -86,9 +93,9 @@ for (const server of SERVERS) {
       )
       expect(granted.join('\n').toLowerCase()).toMatch(/select/)
       expect(granted.join('\n').toLowerCase()).toMatch(/insert/)
-      await admin.query(passwordSql(type, ACCOUNT, "second 'pass'", host))
+      await admin.query(passwordSql(type, ACCOUNT, "Second 'pass' 2", host))
       // It logs in with the new password and reads the table it was granted.
-      const account = make({ ...config, user: ACCOUNT, password: "second 'pass'" })
+      const account = make({ ...config, user: ACCOUNT, password: "Second 'pass' 2" })
       await account.connect()
       expect((await account.query(`select count(*) from ${TABLE}`)).rows[0][0]).toBe(
         type === 'postgres' ? '0' : 0
@@ -104,20 +111,30 @@ for (const server of SERVERS) {
       const other = make(config)
       await other.connect()
       const sleeping = other
-        .query(type === 'postgres' ? 'select pg_sleep(30)' : 'select sleep(30)')
+        .query(
+          type === 'postgres'
+            ? 'select pg_sleep(30)'
+            : type === 'mssql'
+              ? "waitfor delay '00:00:30'"
+              : 'select sleep(30)'
+        )
         .then(
           (r) => r,
           (err: Error) => err
         )
       await new Promise((resolve) => setTimeout(resolve, 300))
       const { rows } = await admin.query(processesSql(type) ?? '')
-      const mine = rows.find((r) => /sleep\(30\)/.test(String(r.at(-1))))
+      const mine = rows.find((r) => /sleep\(30\)|waitfor delay/.test(String(r.at(-1))))
       expect(mine).toBeDefined()
-      await admin.query(killSql(type, mine?.[0] as number, 'query'))
+      // SQL Server can only end the other connection.
+      await admin.query(
+        killSql(type, mine?.[0] as number, type === 'mssql' ? 'connection' : 'query')
+      )
       const outcome = await sleeping
       // MariaDB's SLEEP() returns 1 when interrupted, rather than failing.
-      if (outcome instanceof Error) expect(outcome.message).toMatch(/cancel|interrupt|kill/i)
-      else expect(outcome.rows[0][0]).toBe(1)
+      if (outcome instanceof Error) {
+        expect(outcome.message).toMatch(/cancel|interrupt|kill|closed|terminat/i)
+      } else expect(outcome.rows[0][0]).toBe(1)
       await other.disconnect()
     })
 

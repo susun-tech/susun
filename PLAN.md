@@ -5,11 +5,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 ## Open decisions (ask the user before acting)
 
-- SQL Server (step 17): testing it needs a server, and none is on this machine; Microsoft's Docker
-  image (`mcr.microsoft.com/mssql/server`) is a large download, which needs the user's yes.
 - Firebird (step 17): the pure JavaScript driver, `node-firebird`, is MPL-2.0, which isn't among
   the licenses Susun allows (MIT, ISC, BSD, Apache-2.0); the MIT driver,
   `node-firebird-driver-native`, needs Firebird's own client library installed on each machine.
+  The user chose to skip Firebird for now (12 Dec 2026).
+- Licenses: ssh2 brought `tweetnacl`, under the Unlicense (a public-domain dedication), which isn't
+  among the licenses CLAUDE.md lists, though it asks for less than MIT.
 
 - Packaging (step 13): the exact project email address for the Linux packages' maintainer (the user
   chose a project address on susun.tech, 5 Dec 2026, rather than a personal one).
@@ -857,8 +858,26 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - Not done: editing a variable (SET GLOBAL, ALTER SYSTEM), roles and role membership, column,
       schema and database privileges, privileges other than the four, account locking and
       expiry, memory per process.
-  - [ ] More databases: SQL Server first (the `mssql` or `tedious` driver, MIT), then Firebird.
-    Each needs its client, its SQL in `sql.ts` and `split.ts`, its read-only transaction and attacks.
+  - [x] SQL Server (12 Dec 2026), tried against SQL Server 2022 Developer edition in Docker (the
+    user allowed the download and accepted its terms). tedious 20.4.4 (MIT), pinned; it brings
+    Microsoft's Azure SDK packages, all MIT. HeidiSQL reaches SQL Server through FreeTDS or ODBC;
+    Susun's driver is JavaScript, so nothing else needs installing.
+    - Everything item 17 added works on it: the table browser and editing, scripts split at `GO`
+      into batches, export and CSV import, SSH and TLS, structure editing, views and routines
+      (CREATE OR ALTER), server tools (End connection only: SQL Server can't stop another
+      connection's query alone), and AI access (a rolled-back transaction, a refused-word check,
+      and a db_datareader login, every attack tried on the server).
+    - Found while trying it: SQL Server won't alter a column an index or foreign key uses, so
+      the plan drops and remakes them; its catalog names clash in collation in a UNION; the SQL a
+      review showed began a transaction with `begin`, which SQL Server reads as a block.
+    - Tried for real: every conformance test, the client (types, row limit, Cancel, stream), and
+      the app end to end (`e2e/mssql.spec.ts`), SSH with TLS through the tunnel. Not tried:
+      Azure SQL, an older SQL Server than 2022, Windows, a SQL Server that forces encryption with
+      a CA's certificate (Verify).
+    - Not done: Windows authentication (NTLM, Kerberos) and Azure AD logins, named instances (by
+      SQL Browser), column comments (extended properties), decimals beyond 15 digits shown
+      exactly, a `datetimeoffset`'s offset, Stop query in the Server tab, GO's repeat count.
+  - [ ] Firebird: waiting on the user (12 Dec 2026, "skip Firebird for now"); see Open decisions.
   - Where it would run (the user, 10 Dec 2026): a company network reached only over VPN, in one of
     two layers. The first is a work computer on the VPN. The second, more restrictive, is a virtual
     desktop inside that network. Assume neither reaches the internet: no update check or download

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  A desktop database client for PostgreSQL, MySQL and SQLite.<br>
+  A desktop database client for PostgreSQL, MySQL, SQL Server and SQLite.<br>
   SQL editor, table browser, JSON row viewer, ER diagrams and split panes, in one window.
 </p>
 
@@ -149,7 +149,12 @@ pan and zoom stay with the tab.
   <img src="docs/images/connect-light.png" alt="The connect screen, with saved PostgreSQL, MySQL and SQLite connections on the left and the selected connection's settings on the right">
 </picture>
 
-- PostgreSQL, MySQL (and MariaDB) and SQLite.
+- PostgreSQL, MySQL (and MariaDB), SQL Server and SQLite.
+- SQL Server: SQL Server 2016 and newer, or Azure SQL, with a SQL login (not Windows
+  authentication). A query tab's script is split at `GO` lines, and each batch goes whole, as
+  SSMS sends it, so its variables last the batch. Decimals arrive as JavaScript numbers, so one
+  with more than 15 significant digits is rounded on screen, and a `datetimeoffset` shows in UTC.
+  Server tools can end another connection but not stop only its query.
 - TLS: off, require (encrypted), or verify (also checks the certificate and host name against the
   system's trusted certificates). **Use certificate files** adds a CA to trust (such as a company's
   own) and a client certificate and key, for a server that asks for one.

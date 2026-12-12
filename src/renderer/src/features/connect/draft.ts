@@ -12,10 +12,11 @@ import type { ConnectionSource } from '@renderer/store/session'
 export const DB_LABELS: Record<DbType, string> = {
   postgres: 'PostgreSQL',
   mysql: 'MySQL',
+  mssql: 'SQL Server',
   sqlite: 'SQLite'
 }
 
-const DEFAULT_PORTS = { postgres: '5432', mysql: '3306' }
+const DEFAULT_PORTS = { postgres: '5432', mysql: '3306', mssql: '1433' }
 
 // One of the form's logins. `id` is set once it is saved.
 export interface DraftAccount {

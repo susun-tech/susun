@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ConnectionConfig, DbType } from '@shared/types'
 import { STREAM_BATCH, type StreamingClient } from './client'
+import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
 import { PostgresClient } from './postgres'
 
@@ -14,7 +15,8 @@ type ServerConfig = Extract<ConnectionConfig, { type: ServerType }>
 const SERVERS: { name: string; env: string; type: ServerType }[] = [
   { name: 'PostgreSQL', env: 'SUSUN_TEST_POSTGRES', type: 'postgres' },
   { name: 'MySQL', env: 'SUSUN_TEST_MYSQL', type: 'mysql' },
-  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' }
+  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' },
+  { name: 'SQL Server', env: 'SUSUN_TEST_MSSQL', type: 'mssql' }
 ]
 
 const TABLE = 'susun_stream_rows'
@@ -30,15 +32,17 @@ function configFrom(url: string, type: ServerType): ServerConfig {
   return {
     type,
     host: hostname,
-    port: Number(port) || (type === 'postgres' ? 5432 : 3306),
+    port: Number(port) || (type === 'postgres' ? 5432 : type === 'mssql' ? 1433 : 3306),
     user: decodeURIComponent(username),
     password: decodeURIComponent(password),
     database: decodeURIComponent(pathname.slice(1)),
-    ssl: 'off'
+    // A SQL Server in a container has a certificate of its own making.
+    ssl: type === 'mssql' ? 'require' : 'off'
   }
 }
 
 function create(config: ServerConfig): StreamingClient {
+  if (config.type === 'mssql') return new MssqlClient(config)
   return config.type === 'postgres' ? new PostgresClient(config) : new MysqlClient(config)
 }
 
@@ -53,7 +57,8 @@ for (const server of SERVERS) {
       await admin.connect()
       await admin.query(`drop table if exists ${TABLE}`)
       await admin.query(
-        `create table ${TABLE} (n int primary key, big bigint, at timestamp, label varchar(40))`
+        // SQL Server's timestamp is a row version, not a time.
+        `create table ${TABLE} (n int primary key, big bigint, at ${server.type === 'mssql' ? 'datetime2(0)' : 'timestamp'}, label varchar(40))`
       )
       await admin.query(
         `insert into ${TABLE} select n, 9007199254740993, '2026-12-10 01:02:03', concat('row ', n) ` +
@@ -106,7 +111,7 @@ for (const server of SERVERS) {
     it('takes parameters, and gives the columns of a result without rows', async () => {
       await connect()
       const batches: [string[], unknown[][]][] = []
-      const placeholder = server.type === 'postgres' ? '$1' : '?'
+      const placeholder = server.type === 'postgres' ? '$1' : server.type === 'mssql' ? '@p1' : '?'
       const total = await client.stream(
         `select n, label from ${TABLE} where n < ${placeholder}`,
         [-1],
@@ -153,7 +158,12 @@ for (const server of SERVERS) {
 
     it('is stopped by cancel while the server is working', async () => {
       await connect()
-      const sleep = server.type === 'postgres' ? 'select pg_sleep(20)' : 'select sleep(20)'
+      const sleep =
+        server.type === 'postgres'
+          ? 'select pg_sleep(20)'
+          : server.type === 'mssql'
+            ? "waitfor delay '00:00:20'"
+            : 'select sleep(20)'
       const started = Date.now()
       const stream = client.stream(sleep, [], async () => {}).catch((err: Error) => err)
       await new Promise((resolve) => setTimeout(resolve, 300))

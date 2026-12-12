@@ -42,7 +42,7 @@ import {
 } from '@shared/export'
 import type { CsvFile, ImportProgress } from '@shared/csv'
 import { editScript } from '@shared/objects'
-import { selectAllSql } from '@shared/sql'
+import { beginSql, selectAllSql } from '@shared/sql'
 import type { AiAccessState, ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
 import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
@@ -307,7 +307,7 @@ const db: Handlers<DbApi> = {
     const client = shared ? open.client : createClient(open.config)
     if (!shared) await client.connect()
     try {
-      await client.query('begin')
+      await client.query(beginSql(open.config.type))
       for (const [i, { sql, params }] of statements.entries()) {
         const { rowCount } = await client.query(sql, params).catch((err: Error) => {
           throw new Error(`Row ${i + 1}: ${errorMessage(err)}`)
@@ -364,7 +364,7 @@ const db: Handlers<DbApi> = {
         await client.query('pragma foreign_keys = off')
       }
       if (plan.transaction) {
-        await client.query('begin')
+        await client.query(beginSql(open.config.type))
         begun = true
       }
       for (const [i, sql] of plan.statements.entries()) {
@@ -865,7 +865,7 @@ const importHandlers: Handlers<ImportApi> = {
     try {
       if (!shared) await client.connect()
       const types = new Map((await client.listColumns(what.table)).map((c) => [c.name, c.dataType]))
-      await client.query('begin')
+      await client.query(beginSql(open.config.type))
       begun = true
       const rows = await importCsv(
         readCsvFile(path, (n) => (bytes = n)),

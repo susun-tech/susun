@@ -172,3 +172,13 @@ describe('fieldFor', () => {
     expect(fieldFor('mysql', 'tinyint(1)', null)).toBe(null)
   })
 })
+
+describe('SQL Server inserts', () => {
+  it('number @p placeholders and stay under its 2,100', () => {
+    expect(insertRowsSql('mssql', { name: 't' }, ['a', 'b'], [['1', null]]).sql).toBe(
+      'insert into [t] ([a], [b]) values (@p1, @p2)'
+    )
+    expect(rowsPerInsert(30, 'mssql')).toBe(66)
+    expect(rowsPerInsert(3, 'mssql')).toBe(100)
+  })
+})

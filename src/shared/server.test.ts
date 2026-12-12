@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { accountName, createUserSql, grantSql, killSql, maintenanceOf, passwordSql } from './server'
+import {
+  accountName,
+  createUserSql,
+  dropUserSql,
+  grantSql,
+  killSql,
+  maintenanceOf,
+  passwordSql
+} from './server'
 
 describe('server SQL', () => {
   it('kills by a whole-number id only', () => {
@@ -42,5 +50,22 @@ describe('server SQL', () => {
       'repair table `t`'
     ])
     expect(maintenanceOf('sqlite', { name: 't' })[1].sql).toBe('pragma integrity_check("t")')
+  })
+})
+
+describe('SQL Server', () => {
+  it('ends a connection, but can’t stop only its query', () => {
+    expect(killSql('mssql', 53, 'connection')).toBe('kill 53')
+    expect(() => killSql('mssql', 53, 'query')).toThrow('can only end')
+  })
+
+  it('makes a login and its user, and grants on a schema', () => {
+    expect(createUserSql('mssql', 'ann', "it's")).toBe(
+      "create login [ann] with password = N'it''s'; create user [ann] for login [ann]"
+    )
+    expect(dropUserSql('mssql', 'ann')).toEqual(['drop user if exists [ann]', 'drop login [ann]'])
+    expect(grantSql('mssql', true, ['select'], { all: true, schema: 'dbo' }, 'ann')).toBe(
+      'grant select on schema::[dbo] to [ann]'
+    )
   })
 })

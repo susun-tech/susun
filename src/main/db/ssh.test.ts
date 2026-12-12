@@ -5,6 +5,7 @@ import { join } from 'path'
 import { Server, utils, type Connection } from 'ssh2'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { SshConfig } from '@shared/types'
+import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
 import { PostgresClient } from './postgres'
 import {
@@ -363,6 +364,51 @@ describe.skipIf(!certs || !postgresUrl)('PostgreSQL with TLS through the tunnel'
       'select current_user::text, ssl from pg_stat_ssl where pid = pg_backend_pid()'
     )
     expect(rows).toEqual([['certuser', true]])
+    await client.disconnect()
+    ssh.server.close()
+  })
+})
+
+// SQL Server through the tunnel: tedious takes the channel as its socket, with its own TLS inside
+// the TDS protocol. Runs when SUSUN_TEST_MSSQL names a server (as in mssql.conformance.test.ts).
+const mssqlUrl = process.env.SUSUN_TEST_MSSQL
+
+describe.skipIf(!mssqlUrl)('SQL Server through the tunnel', () => {
+  it('connects with TLS, queries and cancels over one SSH connection', async () => {
+    const ssh = sshServer(HOST_KEY.private)
+    await listen(ssh.server)
+    const { hostname, port, username, password, pathname } = new URL(mssqlUrl ?? 'x://h')
+    const config = {
+      type: 'mssql' as const,
+      host: hostname,
+      port: Number(port) || 1433,
+      user: decodeURIComponent(username),
+      password: decodeURIComponent(password),
+      database: pathname.slice(1),
+      ssl: 'require' as const
+    }
+    const sshConfig: SshConfig = {
+      host: '127.0.0.1',
+      port: ssh.port(),
+      user: 'me',
+      auth: 'password',
+      password: 'pw'
+    }
+    const client = new TunneledClient(
+      sshConfig,
+      { host: config.host, port: config.port },
+      (route) => new MssqlClient(config, route)
+    )
+    await client.connect()
+    const { rows } = await client.query(
+      'select encrypt_option from sys.dm_exec_connections where session_id = @@spid'
+    )
+    expect(rows).toEqual([['TRUE']])
+    const slow = client.query("waitfor delay '00:00:20'").catch((err: Error) => err.message)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await client.cancel()
+    expect(await slow).toMatch(/cancel/i)
+    expect(ssh.connections).toHaveLength(1)
     await client.disconnect()
     ssh.server.close()
   })

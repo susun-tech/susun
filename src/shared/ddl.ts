@@ -1,4 +1,4 @@
-import { qualifiedName, quoteIdent } from './sql'
+import { beginSql, qualifiedName, quoteIdent } from './sql'
 import type { DbType, TableRef } from './types'
 
 // A table's definition, and the SQL that creates it or changes one definition into another, for
@@ -23,6 +23,8 @@ export interface ColumnDef {
   // what EXTRA says besides auto_increment (`on update current_timestamp()`).
   collation?: string
   extra?: string
+  // SQL Server: the name of the constraint that holds the default, which a change drops first.
+  defaultName?: string
 }
 
 export interface IndexDef {
@@ -131,10 +133,10 @@ export interface DdlPlan {
 
 // The plan as the script that runs it: the statements, with the transaction and SQLite's foreign
 // key setting around them, as applyDdl (src/main/ipc.ts) runs them.
-export function planScript(plan: DdlPlan): string {
+export function planScript(plan: DdlPlan, type: DbType): string {
   const lines = [
     ...(plan.foreignKeysOff ? ['pragma foreign_keys = off'] : []),
-    ...(plan.transaction ? ['begin'] : []),
+    ...(plan.transaction ? [beginSql(type)] : []),
     ...plan.statements,
     ...(plan.transaction ? ['commit'] : []),
     ...(plan.foreignKeysOff ? ['pragma foreign_keys = on'] : [])
@@ -216,6 +218,13 @@ function columnSql(type: DbType, c: ColumnDef, inlinePrimaryKey = false): string
     if (c.comment) parts.push(`comment ${mysqlLiteral(c.comment)}`)
     return parts.join(' ')
   }
+  if (type === 'mssql') {
+    if (c.generated) return `${ident(type, c.name)} as ${c.generated}`
+    if (c.autoIncrement) parts.push('identity(1,1)')
+    parts.push(c.nullable ? 'null' : 'not null')
+    if (c.default !== null) parts.push(`default ${c.default}`)
+    return parts.join(' ')
+  }
   if (inlinePrimaryKey) parts.push(c.autoIncrement ? 'primary key autoincrement' : 'primary key')
   if (!c.nullable) parts.push('not null')
   if (c.default !== null) parts.push(`default ${c.default}`)
@@ -228,9 +237,13 @@ function isMysqlText(type: string): boolean {
 
 function foreignKeySql(type: DbType, key: ForeignKeyDef): string {
   const name = key.name ? `constraint ${ident(type, key.name)} ` : ''
+  // SQL Server has no RESTRICT: its NO ACTION is checked at once, which is what RESTRICT means.
+  const action = (a: FkAction): FkAction => (type === 'mssql' && a === 'restrict' ? 'no action' : a)
+  const onUpdate = action(key.onUpdate)
+  const onDelete = action(key.onDelete)
   const actions = [
-    key.onUpdate !== 'no action' ? ` on update ${key.onUpdate}` : '',
-    key.onDelete !== 'no action' ? ` on delete ${key.onDelete}` : ''
+    onUpdate !== 'no action' ? ` on update ${onUpdate}` : '',
+    onDelete !== 'no action' ? ` on delete ${onDelete}` : ''
   ].join('')
   return `${name}foreign key (${list(type, key.columns)}) references ${qualifiedName(type, key.references)} (${list(type, key.referencedColumns)})${actions}`
 }
@@ -254,7 +267,7 @@ export function createTableSql(type: DbType, def: TableDef, name: TableRef = def
   const lines = def.columns.map((c) => columnSql(type, c, c.name === inline))
   if (def.primaryKey.length && !inline) {
     const constraint =
-      type === 'postgres' && def.primaryKeyName
+      (type === 'postgres' || type === 'mssql') && def.primaryKeyName
         ? `constraint ${ident(type, def.primaryKeyName)} `
         : ''
     lines.push(`${constraint}primary key (${list(type, def.primaryKey)})`)
@@ -426,9 +439,111 @@ export function alterTablePlan(type: DbType, before: TableDef, after: EditedTabl
       return postgresPlan(before, after, c)
     case 'mysql':
       return mysqlPlan(before, after, c)
+    case 'mssql':
+      return mssqlPlan(before, after, c)
     case 'sqlite':
       return sqlitePlan(before, after, c)
   }
+}
+
+// SQL Server: ALTER TABLE a change at a time, in one transaction (its DDL is transactional).
+// A default is a constraint of its own, which must go before its column is changed or dropped,
+// and comes back after; renames are sp_rename's.
+function mssqlPlan(before: TableDef, after: EditedTable, c: Changes): DdlPlan {
+  const type = 'mssql'
+  const t = qualifiedName(type, before.table)
+  const q = (name: string): string => ident(type, name)
+  const alter = (clause: string): string => `alter table ${t} ${clause}`
+  // sp_rename takes the object's name as a string.
+  const named = (...parts: string[]): string =>
+    `N'${[before.table.schema ?? 'dbo', before.table.name, ...parts].map(q).join('.').replaceAll("'", "''")}'`
+  const literal = (text: string): string => `N'${text.replaceAll("'", "''")}'`
+  for (const { before: was, after: now } of c.altered) {
+    if (was.autoIncrement !== now.autoIncrement) {
+      throw new Error(
+        `SQL Server can’t make an existing column numbered automatically, or stop it being: “${now.name}”. Add a new column instead.`
+      )
+    }
+  }
+  // SQL Server won't change a column's type or nullability while an index or foreign key uses it,
+  // so those go first and come back after, as they are by then.
+  const retyped = new Set(
+    c.altered
+      .filter(
+        (a) =>
+          a.before.type.trim() !== a.after.type.trim() || a.before.nullable !== a.after.nullable
+      )
+      .map((a) => a.before.name)
+  )
+  const uses = (columns: string[], definition?: string): boolean =>
+    columns.some((col) => retyped.has(col)) ||
+    (definition !== undefined && [...retyped].some((col) => definition.includes(`[${col}]`)))
+  const droppedIndexes = [...c.droppedIndexes]
+  const addedIndexes = [...c.addedIndexes]
+  for (const index of before.indexes) {
+    if (droppedIndexes.includes(index) || !uses(index.columns, index.definition)) continue
+    droppedIndexes.push(index)
+    const now = after.indexes.find((i) => i.was === index.name)
+    if (now && !addedIndexes.includes(now)) addedIndexes.push(now)
+  }
+  const droppedKeys = [...c.droppedKeys]
+  const addedKeys = [...c.addedKeys]
+  for (const key of before.foreignKeys) {
+    if (droppedKeys.includes(key) || !uses(key.columns)) continue
+    droppedKeys.push(key)
+    const now = after.foreignKeys.find((k) => k.was === key.name)
+    if (now && !addedKeys.includes(now)) addedKeys.push(now)
+  }
+  const out: string[] = []
+  for (const key of droppedKeys) out.push(alter(`drop constraint ${q(key.name)}`))
+  for (const index of droppedIndexes) {
+    out.push(
+      index.constraint
+        ? alter(`drop constraint ${q(index.name)}`)
+        : `drop index ${q(index.name)} on ${t}`
+    )
+  }
+  if (c.primaryKey && before.primaryKey.length) {
+    out.push(alter(`drop constraint ${q(before.primaryKeyName ?? `PK_${before.table.name}`)}`))
+  }
+  // Defaults in the way of a column changed or dropped.
+  const changing = new Set([
+    ...c.dropped.map((col) => col.name),
+    ...c.altered.map((a) => a.before.name)
+  ])
+  for (const col of before.columns) {
+    if (changing.has(col.name) && col.defaultName)
+      out.push(alter(`drop constraint ${q(col.defaultName)}`))
+  }
+  for (const column of c.dropped) out.push(alter(`drop column ${q(column.name)}`))
+  for (const { from, to } of c.renamed) {
+    out.push(`exec sp_rename ${named(from)}, ${literal(to.name)}, N'COLUMN'`)
+  }
+  for (const { before: was, after: now } of c.altered) {
+    const column = q(now.name)
+    if (was.type.trim() !== now.type.trim() || was.nullable !== now.nullable) {
+      out.push(alter(`alter column ${column} ${now.type} ${now.nullable ? 'null' : 'not null'}`))
+    }
+    if (now.default !== null) {
+      const name = was.defaultName ?? `DF_${before.table.name}_${now.name}`
+      out.push(alter(`add constraint ${q(name)} default ${now.default} for ${column}`))
+    }
+  }
+  for (const column of c.added) out.push(alter(`add ${columnSql(type, column)}`))
+  if (c.primaryKey && after.primaryKey.length) {
+    const name = before.primaryKeyName ?? `PK_${after.table.name}`
+    out.push(alter(`add constraint ${q(name)} primary key (${list(type, after.primaryKey)})`))
+  }
+  for (const index of addedIndexes) {
+    out.push(
+      index.constraint && !index.definition
+        ? alter(`add constraint ${q(index.name)} unique (${list(type, index.columns)})`)
+        : indexSql(type, before.table, index)
+    )
+  }
+  for (const key of addedKeys) out.push(alter(`add ${foreignKeySql(type, key)}`))
+  if (c.renamedTo) out.push(`exec sp_rename ${named()}, ${literal(c.renamedTo)}`)
+  return { statements: out, transaction: true, notes: [] }
 }
 
 function postgresPlan(before: TableDef, after: EditedTable, c: Changes): DdlPlan {

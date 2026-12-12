@@ -19,6 +19,7 @@
   --color-ok: var(--ok);
   --color-postgres: var(--postgres);
   --color-mysql: var(--mysql);
+  --color-mssql: var(--mssql);
   --color-sqlite: var(--sqlite);
   --color-logo: var(--logo);
 }
@@ -43,6 +44,7 @@
     --ok: #2b7146;
     --postgres: #2f6690;
     --mysql: #94560a;
+    --mssql: #a8323a;
     --sqlite: #3b7346;
     --syntax-string: #a3335f;
     --syntax-number: #6a4bb3;
@@ -63,6 +65,7 @@
       --ok: #79c495;
       --postgres: #82b1dc;
       --mysql: #e2a54f;
+      --mssql: #ec8d92;
       --sqlite: #8cc597;
       --syntax-string: #e88fb2;
       --syntax-number: #b6a2ef;
@@ -77,6 +80,9 @@
   }
   [data-db='mysql'] {
     --accent: var(--mysql);
+  }
+  [data-db='mssql'] {
+    --accent: var(--mssql);
   }
   [data-db='sqlite'] {
     --accent: var(--sqlite);

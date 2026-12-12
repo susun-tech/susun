@@ -65,6 +65,22 @@ export async function listObjects(client: Queries, type: DbType): Promise<DbObje
         ...(r[2] !== null ? { table: text(r[2]) } : {})
       }))
     }
+    case 'mssql': {
+      const { rows } = await client.query(`
+        select case o.type when 'V' then 'view' when 'P' then 'procedure' when 'TR' then 'trigger'
+            else 'function' end as kind,
+          s.name as [schema], o.name as name,
+          case when o.type = 'TR' then object_name(o.parent_object_id) end as tbl
+        from sys.objects o join sys.schemas s on s.schema_id = o.schema_id
+        where o.type in ('V', 'P', 'FN', 'IF', 'TF', 'TR') and o.is_ms_shipped = 0
+        order by 1, 2, 3`)
+      return rows.map((r) => ({
+        kind: text(r[0]) as ObjectKind,
+        schema: text(r[1]),
+        name: text(r[2]),
+        ...(r[3] !== null ? { table: text(r[3]) } : {})
+      }))
+    }
     case 'sqlite': {
       const { rows } = await client.query(
         `select type, name, tbl_name from sqlite_master where type in ('view', 'trigger') order by type, name`
@@ -96,6 +112,16 @@ export async function objectCreateSql(
     ])
     const sql = first(result, 'sql')
     if (!sql) throw missing()
+    return sql
+  }
+  if (type === 'mssql') {
+    const result = await client.query(
+      "select object_definition(object_id(quotename(@p1) + '.' + quotename(@p2))) as def",
+      [object.schema ?? 'dbo', object.name]
+    )
+    const sql = first(result, 'def')
+    // Null too for one encrypted WITH ENCRYPTION, or not this account's to see.
+    if (!sql) throw new Error(`SQL Server doesn’t show this ${object.kind}’s SQL to this account.`)
     return sql
   }
   if (type === 'mysql') {

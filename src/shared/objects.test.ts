@@ -95,3 +95,18 @@ describe('objectLabel and objectTemplate', () => {
     expect(objectTemplate('sqlite', 'trigger')).toContain('create trigger "new_trigger"')
   })
 })
+
+describe('SQL Server', () => {
+  it('opens a routine as CREATE OR ALTER, after any comments before it', () => {
+    expect(
+      editScript(
+        'mssql',
+        { kind: 'procedure', schema: 'dbo', name: 'p' },
+        '-- keeps the lights on\nCREATE PROCEDURE dbo.p AS SELECT 1'
+      )
+    ).toBe('-- keeps the lights on\ncreate or alter PROCEDURE dbo.p AS SELECT 1\n')
+    expect(dropObjectSql('mssql', { kind: 'trigger', schema: 'dbo', name: 't', table: 'x' })).toBe(
+      'drop trigger [dbo].[t]'
+    )
+  })
+})

@@ -116,7 +116,7 @@ export function StructureView({
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {!readOnly && (
           <div className="mb-4 flex items-end gap-3">
-            {type === 'postgres' && creating && (
+            {(type === 'postgres' || type === 'mssql') && creating && (
               <label className="flex flex-col gap-1">
                 <span className="text-[12px] text-muted">Schema</span>
                 <TextInput
@@ -236,7 +236,7 @@ function Columns({
   onChange: (def: EditedTable) => void
 }): React.JSX.Element {
   const typesId = useId()
-  const comments = type !== 'sqlite'
+  const comments = type !== 'sqlite' && type !== 'mssql'
   const set = (i: number, change: Partial<EditedColumn>): void =>
     onChange({ ...def, columns: def.columns.map((c, n) => (n === i ? { ...c, ...change } : c)) })
   const add = (): void => {

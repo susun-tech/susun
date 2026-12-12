@@ -149,8 +149,10 @@ function jsonWriter(type: DbType): ExportWriter {
 
 // A string literal. MySQL also reads a backslash as an escape (unless its NO_BACKSLASH_ESCAPES
 // mode is on), so there it is doubled too.
+// SQL Server's N'...' keeps characters outside the database's code page.
 function sqlString(type: DbType, value: string): string {
   const escaped = value.replaceAll("'", "''")
+  if (type === 'mssql') return `N'${escaped}'`
   return `'${type === 'mysql' ? escaped.replaceAll('\\', '\\\\') : escaped}'`
 }
 
@@ -166,6 +168,7 @@ function sqlLiteral(type: DbType, value: unknown): string {
     return type === 'postgres' ? String(value) : value ? '1' : '0'
   }
   if (value instanceof Uint8Array) {
+    if (type === 'mssql') return `0x${hexDigits(value)}`
     return type === 'postgres' ? `'\\x${hexDigits(value)}'` : `X'${hexDigits(value)}'`
   }
   if (value instanceof Date) return sqlString(type, value.toISOString())

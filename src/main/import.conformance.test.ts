@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beginSql } from '@shared/sql'
 import type { ConnectionConfig, DbType } from '@shared/types'
 import type { DbClient } from './db/client'
+import { MssqlClient } from './db/mssql'
 import { MysqlClient } from './db/mysql'
 import { PostgresClient } from './db/postgres'
 import { importCsv } from './import'
@@ -15,7 +17,8 @@ type ServerConfig = Extract<ConnectionConfig, { type: ServerType }>
 const SERVERS: { name: string; env: string; type: ServerType }[] = [
   { name: 'PostgreSQL', env: 'SUSUN_TEST_POSTGRES', type: 'postgres' },
   { name: 'MySQL', env: 'SUSUN_TEST_MYSQL', type: 'mysql' },
-  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' }
+  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' },
+  { name: 'SQL Server', env: 'SUSUN_TEST_MSSQL', type: 'mssql' }
 ]
 
 const TABLE = 'susun_import_rows'
@@ -25,11 +28,12 @@ function configFrom(url: string, type: ServerType): ServerConfig {
   return {
     type,
     host: hostname,
-    port: Number(port) || (type === 'postgres' ? 5432 : 3306),
+    port: Number(port) || (type === 'postgres' ? 5432 : type === 'mssql' ? 1433 : 3306),
     user: decodeURIComponent(username),
     password: decodeURIComponent(password),
     database: decodeURIComponent(pathname.slice(1)),
-    ssl: 'off'
+    // A SQL Server in a container has a certificate of its own making.
+    ssl: type === 'mssql' ? 'require' : 'off'
   }
 }
 
@@ -54,13 +58,21 @@ for (const server of SERVERS) {
     let client: DbClient
 
     beforeAll(async () => {
-      client = postgres ? new PostgresClient(config) : new MysqlClient(config)
+      client = postgres
+        ? new PostgresClient(config)
+        : config.type === 'mssql'
+          ? new MssqlClient(config)
+          : new MysqlClient(config)
       await client.connect()
       await client.query(`drop table if exists ${TABLE}`)
       await client.query(
-        `create table ${TABLE} (id int primary key, amount numeric(10, 2), big bigint, ` +
-          `at timestamp null, day date, flag boolean, label varchar(40), doc ${postgres ? 'jsonb' : 'json'}, ` +
-          `note varchar(10) default 'none')`
+        server.type === 'mssql'
+          ? `create table ${TABLE} (id int primary key, amount numeric(10, 2), big bigint, ` +
+              `at datetime2(0) null, day date, flag bit, label nvarchar(40), doc nvarchar(max), ` +
+              `note varchar(10) default 'none')`
+          : `create table ${TABLE} (id int primary key, amount numeric(10, 2), big bigint, ` +
+              `at timestamp null, day date, flag boolean, label varchar(40), doc ${postgres ? 'jsonb' : 'json'}, ` +
+              `note varchar(10) default 'none')`
       )
     })
     afterAll(async () => {
@@ -87,7 +99,7 @@ for (const server of SERVERS) {
     }
 
     it('converts each field to its column’s type', async () => {
-      await client.query('begin')
+      await client.query(beginSql(server.type))
       expect(await run(CSV)).toBe(4)
       await client.query('commit')
       const { rows } = await client.query(
@@ -99,7 +111,8 @@ for (const server of SERVERS) {
       expect(
         rows.map((r) => [
           r[0],
-          r[1],
+          // SQL Server's decimals arrive as numbers.
+          r[1] === null ? null : Number(r[1]).toFixed(2),
           r[2] === null ? null : String(r[2] as string | number),
           r[3],
           r[4],
@@ -127,7 +140,7 @@ for (const server of SERVERS) {
     })
 
     it('keeps nothing of a file with a row the database refuses', async () => {
-      await client.query('begin')
+      await client.query(beginSql(server.type))
       // Row 5 is new, but row 1 is already there.
       await expect(run(`${COLUMNS.join(',')}\n5,,,,,,,\n1,,,,,,,\n`)).rejects.toThrow(
         /lines 2 to 3 was refused/

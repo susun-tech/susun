@@ -29,7 +29,7 @@ export function ReviewDialog({
 }): React.JSX.Element {
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const script = plan ? planScript(plan) : ''
+  const script = plan ? planScript(plan, type) : ''
 
   const run = async (): Promise<void> => {
     if (!plan) return

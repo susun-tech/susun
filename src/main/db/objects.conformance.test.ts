@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { dropObjectSql, editScript, type DbObject } from '@shared/objects'
 import { splitStatements } from '@shared/split'
 import type { DbType, QueryResult } from '@shared/types'
+import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
 import { objectCreateSql, listObjects } from './objects'
 import { PostgresClient } from './postgres'
@@ -13,7 +14,7 @@ import { PostgresClient } from './postgres'
 // readonly.conformance.test.ts); SQLite always, on Node's own SQLite.
 type Db = { query(sql: string, params?: unknown[]): Promise<QueryResult>; close(): Promise<void> }
 
-function server(env: string, type: 'postgres' | 'mysql'): (() => Promise<Db>) | null {
+function server(env: string, type: 'postgres' | 'mysql' | 'mssql'): (() => Promise<Db>) | null {
   const url = process.env[env]
   if (!url) return null
   return async () => {
@@ -21,16 +22,18 @@ function server(env: string, type: 'postgres' | 'mysql'): (() => Promise<Db>) | 
     const config = {
       type,
       host: hostname,
-      port: Number(port) || (type === 'postgres' ? 5432 : 3306),
+      port: Number(port) || (type === 'postgres' ? 5432 : type === 'mssql' ? 1433 : 3306),
       user: decodeURIComponent(username),
       password: decodeURIComponent(password),
       database: decodeURIComponent(pathname.slice(1)),
-      ssl: 'off' as const
+      ssl: type === 'mssql' ? ('require' as const) : ('off' as const)
     }
     const client =
       type === 'postgres'
         ? new PostgresClient({ ...config, type })
-        : new MysqlClient({ ...config, type })
+        : type === 'mssql'
+          ? new MssqlClient({ ...config, type })
+          : new MysqlClient({ ...config, type })
     await client.connect()
     return { query: (sql, params) => client.query(sql, params), close: () => client.disconnect() }
   }
@@ -75,6 +78,13 @@ const SETUP: Record<DbType, string[]> = {
     `create trigger ${P}trg before insert on ${P}t for each row begin set new.n = 1; end`,
     `create event ${P}e on schedule every 1 day disable do delete from ${P}t where id < 0`
   ],
+  mssql: [
+    `create table ${P}t (id int primary key, n int)`,
+    `create view ${P}v as select id from ${P}t`,
+    `create function ${P}f(@a int) returns int as begin return @a + 1 end`,
+    `create procedure ${P}p as select 1 as one`,
+    `create trigger ${P}trg on ${P}t after insert as update ${P}t set n = 1 where id in (select id from inserted)`
+  ],
   sqlite: [
     `create table ${P}t (id integer primary key, n integer)`,
     `create view ${P}v as select id from ${P}t`,
@@ -96,6 +106,12 @@ const CLEANUP: Record<DbType, string[]> = {
     `drop procedure if exists ${P}p`,
     `drop table if exists ${P}t`
   ],
+  mssql: [
+    `drop view if exists ${P}v`,
+    `drop function if exists ${P}f`,
+    `drop procedure if exists ${P}p`,
+    `drop table if exists ${P}t`
+  ],
   sqlite: [`drop view if exists ${P}v`, `drop table if exists ${P}t`]
 }
 
@@ -103,6 +119,7 @@ const TARGETS: { name: string; type: DbType; connect: (() => Promise<Db>) | null
   { name: 'PostgreSQL', type: 'postgres', connect: server('SUSUN_TEST_POSTGRES', 'postgres') },
   { name: 'MySQL', type: 'mysql', connect: server('SUSUN_TEST_MYSQL', 'mysql') },
   { name: 'MariaDB', type: 'mysql', connect: server('SUSUN_TEST_MARIADB', 'mysql') },
+  { name: 'SQL Server', type: 'mssql', connect: server('SUSUN_TEST_MSSQL', 'mssql') },
   { name: 'SQLite', type: 'sqlite', connect: sqlite }
 ]
 
@@ -144,6 +161,7 @@ for (const target of TARGETS) {
           `trigger ${P}trg on ${P}t`,
           `view ${P}v`
         ],
+        mssql: [`function ${P}f`, `procedure ${P}p`, `trigger ${P}trg on ${P}t`, `view ${P}v`],
         sqlite: [`trigger ${P}trg on ${P}t`, `view ${P}v`]
       }[type]
       expect(kinds.sort()).toEqual(expected.sort())

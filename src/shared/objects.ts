@@ -29,6 +29,7 @@ export const KIND_LABELS: Record<ObjectKind, string> = {
 export const KINDS_OF: Record<DbType, ObjectKind[]> = {
   postgres: ['view', 'materialized view', 'function', 'procedure', 'trigger'],
   mysql: ['view', 'function', 'procedure', 'trigger', 'event'],
+  mssql: ['view', 'function', 'procedure', 'trigger'],
   sqlite: ['view', 'trigger']
 }
 
@@ -76,6 +77,11 @@ export function dropObjectSql(type: DbType, object: DbObject): string {
 // script does that; elsewhere it drops it first.
 export function editScript(type: DbType, object: DbObject, create: string): string {
   const body = create.trim().replace(/;\s*$/, '')
+  // SQL Server keeps the text as written, comments before CREATE included; CREATE OR ALTER (2016
+  // and newer) replaces any of its kinds in place.
+  if (type === 'mssql') {
+    return `${body.replace(/^((?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*)create\s+(?!or\s+alter\b)/i, '$1create or alter ')}\n`
+  }
   const replaced = (statement: string): string =>
     statement.replace(/^create\s+(?!or\s+replace\b)/i, 'create or replace ')
   if (
@@ -94,20 +100,30 @@ export function objectTemplate(type: DbType, kind: ObjectKind, schema?: string):
     schema ? `${quoteIdent(type, schema)}.${quoteIdent(type, n)}` : quoteIdent(type, n)
   switch (kind) {
     case 'view':
+      if (type === 'mssql') return `create view ${q('new_view')} as\nselect 1 as one\n`
       return `create view ${q('new_view')} as\nselect 1 as one;\n`
     case 'materialized view':
       return `create materialized view ${q('new_view')} as\nselect 1 as one;\n`
     case 'function':
+      if (type === 'mssql') {
+        return `create function ${q('new_function')}(@a int)\nreturns int\nas\nbegin\n  return @a + 1\nend\n`
+      }
       if (type === 'postgres') {
         return `create function ${q('new_function')}(a integer)\nreturns integer\nlanguage sql\nas $$\n  select a + 1\n$$;\n`
       }
       return `create function ${q('new_function')}(a int)\nreturns int\ndeterministic\nbegin\n  return a + 1;\nend;\n`
     case 'procedure':
+      if (type === 'mssql') {
+        return `create procedure ${q('new_procedure')}\nas\nbegin\n  set nocount on;\n  select 1 as one;\nend\n`
+      }
       if (type === 'postgres') {
         return `create procedure ${q('new_procedure')}()\nlanguage plpgsql\nas $$\nbegin\n  -- statements\nend\n$$;\n`
       }
       return `create procedure ${q('new_procedure')}()\nbegin\n  select 1;\nend;\n`
     case 'trigger':
+      if (type === 'mssql') {
+        return `create trigger ${q('new_trigger')}\non ${q('table_name')}\nafter insert\nas\nbegin\n  set nocount on;\n  -- inserted holds the new rows.\nend\n`
+      }
       if (type === 'postgres') {
         return `-- A trigger runs a function that returns trigger.\ncreate function ${q('new_trigger_function')}()\nreturns trigger\nlanguage plpgsql\nas $$\nbegin\n  return new;\nend\n$$;\n\ncreate trigger new_trigger\nbefore insert on ${q('table_name')}\nfor each row execute function ${q('new_trigger_function')}();\n`
       }

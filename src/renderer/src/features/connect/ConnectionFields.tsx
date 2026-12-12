@@ -234,7 +234,13 @@ export function ConnectionFields({
           <Field label="Database">
             <TextInput
               value={draft.database}
-              placeholder={draft.type === 'postgres' ? 'Same as the user name' : 'None'}
+              placeholder={
+                draft.type === 'postgres'
+                  ? 'Same as the user name'
+                  : draft.type === 'mssql'
+                    ? 'The login’s default'
+                    : 'None'
+              }
               onChange={set('database')}
             />
           </Field>

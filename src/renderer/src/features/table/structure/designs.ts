@@ -46,6 +46,23 @@ export const TYPE_SUGGESTIONS: Record<DbType, string[]> = {
     'json',
     'blob'
   ],
+  mssql: [
+    'int',
+    'bigint',
+    'smallint',
+    'bit',
+    'decimal(10,2)',
+    'float',
+    'nvarchar(255)',
+    'nvarchar(max)',
+    'varchar(255)',
+    'date',
+    'time',
+    'datetime2',
+    'datetimeoffset',
+    'uniqueidentifier',
+    'varbinary(max)'
+  ],
   sqlite: ['integer', 'real', 'text', 'blob', 'numeric']
 }
 
@@ -62,7 +79,7 @@ export const ACTION_ITEMS = FK_ACTIONS.map((a) => ({ value: a, label: ACTION_LAB
 export function newColumn(type: DbType, name: string): EditedColumn {
   return {
     name,
-    type: type === 'mysql' ? 'varchar(255)' : 'text',
+    type: type === 'mysql' ? 'varchar(255)' : type === 'mssql' ? 'nvarchar(255)' : 'text',
     nullable: true,
     default: null,
     autoIncrement: false,
@@ -77,7 +94,7 @@ export function newTable(type: DbType, schema?: string): EditedTable {
     columns: [
       {
         name: 'id',
-        type: type === 'mysql' ? 'int' : 'integer',
+        type: type === 'mysql' || type === 'mssql' ? 'int' : 'integer',
         nullable: false,
         default: null,
         autoIncrement: true,

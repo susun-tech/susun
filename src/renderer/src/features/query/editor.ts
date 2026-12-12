@@ -1,5 +1,5 @@
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { MySQL, PostgreSQL, SQLite, sql, type SQLDialect } from '@codemirror/lang-sql'
+import { MSSQL, MySQL, PostgreSQL, SQLite, sql, type SQLDialect } from '@codemirror/lang-sql'
 import { tags as t } from '@lezer/highlight'
 import { EditorView, type EditorState, type Extension } from '@uiw/react-codemirror'
 import { splitStatements, type Statement } from '@shared/split'
@@ -8,6 +8,7 @@ import type { DbType } from '@shared/types'
 const DIALECTS: Record<DbType, SQLDialect> = {
   postgres: PostgreSQL,
   mysql: MySQL,
+  mssql: MSSQL,
   sqlite: SQLite
 }
 

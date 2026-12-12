@@ -1,5 +1,6 @@
 import type { ConnectionConfig } from '@shared/types'
 import type { DbClient, StreamingClient } from './client'
+import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
 import { PostgresClient } from './postgres'
 import { ReadOnlyClient } from './readonly'
@@ -15,7 +16,9 @@ export function createClient(config: ConnectionConfig): StreamingClient {
     return new TunneledClient(config.ssh, target, (route) =>
       config.type === 'postgres'
         ? new PostgresClient(config, route)
-        : new MysqlClient(config, route)
+        : config.type === 'mssql'
+          ? new MssqlClient(config, route)
+          : new MysqlClient(config, route)
     )
   }
   switch (config.type) {
@@ -23,6 +26,8 @@ export function createClient(config: ConnectionConfig): StreamingClient {
       return new PostgresClient(config)
     case 'mysql':
       return new MysqlClient(config)
+    case 'mssql':
+      return new MssqlClient(config)
     case 'sqlite':
       return new SqliteClient(config)
   }

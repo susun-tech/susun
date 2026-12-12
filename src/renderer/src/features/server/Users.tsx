@@ -246,7 +246,7 @@ function FormBody({
   const database = useSession((s) =>
     s.session && s.session.config.type !== 'sqlite' ? s.session.config.database : ''
   )
-  const everyTable = type === 'mysql' ? database || undefined : 'public'
+  const everyTable = type === 'mysql' ? database || undefined : type === 'mssql' ? 'dbo' : 'public'
 
   useEffect(() => {
     if (form.kind !== 'grant') return

@@ -56,16 +56,67 @@ const ACTS_OUTSIDE = new RegExp(
   'i'
 )
 
+// SQL Server has no read-only transaction, and a batch can hold several statements, so a SELECT
+// could carry a COMMIT and then a write. Its statements may name none of these words, anywhere:
+// what writes, ends or leaves the transaction, runs other SQL, or reaches outside the database.
+// The rolled-back transaction around each statement is then a second check, and the account
+// (aiAccount.ts) the one that counts.
+const MSSQL_REFUSED = new RegExp(
+  '\\b(?:' +
+    [
+      'insert',
+      'update',
+      'delete',
+      'merge',
+      'drop',
+      'create',
+      'alter',
+      'truncate',
+      'exec',
+      'execute',
+      'grant',
+      'revoke',
+      'deny',
+      'commit',
+      'rollback',
+      'save',
+      'begin',
+      'kill',
+      'backup',
+      'restore',
+      'dbcc',
+      'bulk',
+      'openrowset',
+      'opendatasource',
+      'openquery',
+      'openxml',
+      'waitfor',
+      'shutdown',
+      'reconfigure',
+      'use',
+      'set',
+      'declare',
+      'into',
+      'go',
+      'xp_\\w*',
+      'sp_\\w*',
+      'next\\s+value\\s+for'
+    ].join('|') +
+    ')\\b',
+  'i'
+)
+
 export const READ_ONLY_REFUSAL =
   'This session is read-only: it runs only statements that read (SELECT, WITH, VALUES, TABLE, ' +
   'SHOW, EXPLAIN, DESCRIBE).'
 
 // Throws unless the statement is one a read-only session runs.
-export function assertReads(sql: string): void {
+export function assertReads(sql: string, type?: DbType): void {
   const first = FIRST_WORD.exec(sql)?.[1].toLowerCase()
   if (
     !first ||
     !READS.has(first) ||
+    (type === 'mssql' && MSSQL_REFUSED.test(sql)) ||
     EXECUTABLE_COMMENT.test(sql) ||
     WRITES_FILE.test(sql) ||
     ACTS_OUTSIDE.test(sql)
@@ -80,6 +131,8 @@ export function assertReads(sql: string): void {
 const BEGIN: Record<DbType, string[]> = {
   postgres: ['begin read only', 'select 1'],
   mysql: ['start transaction read only'],
+  // Not read-only (SQL Server has no such transaction), but rolled back all the same.
+  mssql: ['begin transaction'],
   sqlite: []
 }
 
@@ -91,14 +144,16 @@ const BEGIN: Record<DbType, string[]> = {
 export class ReadOnlyClient implements DbClient {
   private inner: DbClient
   private begin: string[]
+  private type: DbType
 
   constructor(inner: DbClient, type: DbType) {
     this.inner = inner
     this.begin = BEGIN[type]
+    this.type = type
   }
 
   async query(sql: string, params?: unknown[]): Promise<QueryResult> {
-    assertReads(sql)
+    assertReads(sql, this.type)
     if (this.begin.length === 0) return this.inner.query(sql, params)
     for (const statement of this.begin) await this.inner.query(statement)
     try {

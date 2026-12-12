@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   SERVER_VIEWS_OF,
   SERVER_VIEW_LABELS,
+  canStopQuery,
   killSql,
   processesSql,
   statusSql,
@@ -145,7 +146,7 @@ function Settings({
   )
 }
 
-// The connections to the server, each with Stop query and End connection.
+// The connections to the server, each with Stop query (where the database can) and End connection.
 function Processes({
   connectionId,
   type,
@@ -237,12 +238,16 @@ function Processes({
                     </td>
                   ))}
                   <td className="px-2 py-0.5 whitespace-nowrap">
-                    <Button
-                      className="h-6 px-2 text-[12px]"
-                      onClick={() => void kill(row[0], 'query')}
-                    >
-                      Stop query
-                    </Button>{' '}
+                    {canStopQuery(type) && (
+                      <>
+                        <Button
+                          className="h-6 px-2 text-[12px]"
+                          onClick={() => void kill(row[0], 'query')}
+                        >
+                          Stop query
+                        </Button>{' '}
+                      </>
+                    )}
                     <Button
                       variant="danger"
                       className="h-6 px-2 text-[12px]"

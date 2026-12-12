@@ -1,6 +1,7 @@
 import type { ColumnDef, FkAction, ForeignKeyDef, IndexDef, TableDef } from '@shared/ddl'
 import type { DbType, QueryResult, TableRef } from '@shared/types'
 import type { DbClient } from './client'
+import { MSSQL_TYPE } from './mssql'
 
 // A table's whole definition (src/shared/ddl.ts), read from each database's catalog through
 // ordinary queries, so any session's client can read it.
@@ -42,6 +43,8 @@ export async function describeTable(
       return describePostgres(client, table)
     case 'mysql':
       return describeMysql(client, table)
+    case 'mssql':
+      return describeMssql(client, table)
     case 'sqlite':
       return describeSqlite(client, table)
   }
@@ -283,6 +286,129 @@ async function describeMysql(client: Queries, table: TableRef): Promise<TableDef
     })
   )
   return { table, ...(view ? { view: true } : {}), columns, primaryKey, indexes, foreignKeys }
+}
+
+// --- SQL Server -----------------------------------------------------------------------------
+
+// Names joined by a character no name has, as STRING_AGG gives them.
+const SEP = String.fromCharCode(1)
+
+async function describeMssql(client: Queries, table: TableRef): Promise<TableDef> {
+  const found = records(
+    await client.query(
+      `select o.object_id as id, s.name as [schema], o.type as type from sys.objects o
+       join sys.schemas s on s.schema_id = o.schema_id
+       where o.object_id = object_id(quotename(coalesce(@p1, schema_name())) + '.' + quotename(@p2))`,
+      [table.schema ?? null, table.name]
+    )
+  )[0]
+  if (!found) throw new Error(`There’s no table “${table.name}”.`)
+  const id = Number(found.id)
+  const ref = { schema: text(found.schema), name: table.name }
+  const columns = records(
+    await client.query(
+      `select c.name as name, ${MSSQL_TYPE} as type, c.is_nullable as nullable,
+         dc.definition as dflt, dc.name as dflt_name, c.is_identity as is_identity,
+         cc.definition as computed
+       from sys.columns c join sys.types t on t.user_type_id = c.user_type_id
+       left join sys.default_constraints dc on dc.object_id = c.default_object_id
+       left join sys.computed_columns cc on cc.object_id = c.object_id and cc.column_id = c.column_id
+       where c.object_id = @p1 order by c.column_id`,
+      [id]
+    )
+  ).map((r): ColumnDef => ({
+    name: text(r.name),
+    type: text(r.type),
+    nullable: flag(r.nullable),
+    default: r.dflt === null ? null : text(r.dflt),
+    autoIncrement: flag(r.is_identity),
+    comment: '',
+    ...(r.dflt_name !== null ? { defaultName: text(r.dflt_name) } : {}),
+    ...(r.computed !== null ? { generated: text(r.computed) } : {})
+  }))
+  if (text(found.type).trim() === 'V') {
+    return { table: ref, view: true, columns, primaryKey: [], indexes: [], foreignKeys: [] }
+  }
+  const indexRows = records(
+    await client.query(
+      `select i.name as name, i.is_primary_key as pk, i.is_unique as is_unique,
+         i.is_unique_constraint as is_constraint, i.type_desc as kind, i.filter_definition as filter,
+         string_agg(case when ic.is_included_column = 0 then c.name end, '${SEP}')
+           within group (order by ic.key_ordinal) as keys,
+         string_agg(case when ic.is_included_column = 0 and ic.is_descending_key = 1 then c.name end, '${SEP}') as descending,
+         string_agg(case when ic.is_included_column = 1 then c.name end, '${SEP}') as included
+       from sys.indexes i
+       join sys.index_columns ic on ic.object_id = i.object_id and ic.index_id = i.index_id
+       join sys.columns c on c.object_id = ic.object_id and c.column_id = ic.column_id
+       where i.object_id = @p1 and i.type > 0 and i.is_hypothetical = 0
+       group by i.name, i.is_primary_key, i.is_unique, i.is_unique_constraint, i.type_desc, i.filter_definition
+       order by i.name`,
+      [id]
+    )
+  )
+  const names = (v: unknown): string[] => (v === null ? [] : text(v).split(SEP))
+  const pk = indexRows.find((r) => flag(r.pk))
+  const q = (n: string): string => `[${n.replaceAll(']', ']]')}]`
+  const t = `${q(ref.schema)}.${q(ref.name)}`
+  const indexes = indexRows
+    .filter((r) => !flag(r.pk))
+    .map((r): IndexDef => {
+      const name = text(r.name)
+      const keys = names(r.keys)
+      const descending = new Set(names(r.descending))
+      const included = names(r.included)
+      const kind = text(r.kind).toLowerCase()
+      const custom =
+        kind !== 'nonclustered' || r.filter !== null || included.length > 0 || descending.size > 0
+      const index: IndexDef = {
+        name,
+        columns: custom ? [] : keys,
+        unique: flag(r.is_unique),
+        ...(flag(r.is_constraint) ? { constraint: true } : {})
+      }
+      if (custom) {
+        const cols = keys.map((k) => `${q(k)}${descending.has(k) ? ' desc' : ''}`).join(', ')
+        index.definition =
+          `create ${flag(r.is_unique) ? 'unique ' : ''}${kind} index ${q(name)} on ${t} (${cols})` +
+          (included.length ? ` include (${included.map(q).join(', ')})` : '') +
+          (r.filter !== null ? ` where ${text(r.filter)}` : '')
+      }
+      return index
+    })
+  const keyRows = records(
+    await client.query(
+      `select fk.name as name, pc.name as column_name, rs.name as ref_schema, rt.name as ref_table,
+         rc.name as ref_column, fk.update_referential_action_desc as on_update,
+         fk.delete_referential_action_desc as on_delete
+       from sys.foreign_keys fk
+       join sys.foreign_key_columns fkc on fkc.constraint_object_id = fk.object_id
+       join sys.columns pc on pc.object_id = fkc.parent_object_id and pc.column_id = fkc.parent_column_id
+       join sys.tables rt on rt.object_id = fk.referenced_object_id
+       join sys.schemas rs on rs.schema_id = rt.schema_id
+       join sys.columns rc on rc.object_id = fkc.referenced_object_id and rc.column_id = fkc.referenced_column_id
+       where fk.parent_object_id = @p1
+       order by fk.name, fkc.constraint_column_id`,
+      [id]
+    )
+  )
+  const foreignKeys = [...Map.groupBy(keyRows, (r) => text(r.name)).entries()].map(
+    ([name, parts]): ForeignKeyDef => ({
+      name,
+      columns: parts.map((p) => text(p.column_name)),
+      references: { schema: text(parts[0].ref_schema), name: text(parts[0].ref_table) },
+      referencedColumns: parts.map((p) => text(p.ref_column)),
+      onUpdate: action(parts[0].on_update),
+      onDelete: action(parts[0].on_delete)
+    })
+  )
+  return {
+    table: ref,
+    columns,
+    primaryKey: pk ? names(pk.keys) : [],
+    primaryKeyName: pk ? text(pk.name) : undefined,
+    indexes,
+    foreignKeys
+  }
 }
 
 // --- SQLite ---------------------------------------------------------------------------------

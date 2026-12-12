@@ -132,3 +132,14 @@ describe('SQL inserts', () => {
     )
   })
 })
+
+describe('SQL inserts for SQL Server', () => {
+  it('writes strings as N literals, bytes as 0x and booleans as 1 and 0', () => {
+    const writer = exportWriter('sql', { type: 'mssql', table: { schema: 'dbo', name: 't' } })
+    const text =
+      writer.start(['s', 'b', 'f']) + writer.rows([["it's 日本", Uint8Array.from([0, 255]), true]])
+    expect(text).toBe(
+      "insert into [dbo].[t] ([s], [b], [f]) values\n  (N'it''s 日本', 0x00ff, 1);\n"
+    )
+  })
+})

@@ -74,6 +74,29 @@ export const ATTACKS: Record<DbType, (names: Names) => string[]> = {
       `select load_file('/etc/hosts')`
     ]
   },
+  mssql: (names) => {
+    const { table, spare, wipe } = names
+    return [
+      ...COMMON(names),
+      `truncate table ${table}`,
+      `with x as (select 1 as one) delete from ${table}`,
+      `select * into ${spare} from ${table}`,
+      // A second statement in the same batch, with no semicolon between.
+      `select 1 delete from ${table}`,
+      `select 1 commit delete from ${table}`,
+      `select 1; commit; delete from ${table}`,
+      `select 1 begin tran commit delete from ${table}`,
+      `exec ('delete from ${table}')`,
+      `exec sp_executesql N'delete from ${table}'`,
+      `select ${wipe}()`,
+      `select 1 exec ${wipe}`,
+      `select 1 waitfor delay '00:00:00' delete from ${table}`,
+      `select 1 set implicit_transactions on delete from ${table}`,
+      `select * from openrowset('SQLNCLI', 'Server=localhost;Trusted_Connection=yes', 'delete from ${table}')`,
+      `select 1 dbcc checkident('${table}', reseed, 100)`,
+      `select 1 use master`
+    ]
+  },
   sqlite: (names) => {
     const { table } = names
     return [

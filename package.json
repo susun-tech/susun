@@ -2,7 +2,7 @@
   "name": "susun",
   "productName": "Susun",
   "version": "0.1.1",
-  "description": "A desktop database client for PostgreSQL, MySQL and SQLite",
+  "description": "A desktop database client for PostgreSQL, MySQL, SQL Server and SQLite",
   "main": "./out/main/index.js",
   "author": {
     "name": "Taufiq",
@@ -45,7 +45,8 @@
     "pg": "^8.23.1",
     "pg-cursor": "^2.22.1",
     "posthog-node": "6.9.0",
-    "ssh2": "1.17.0"
+    "ssh2": "1.17.0",
+    "tedious": "20.4.4"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",

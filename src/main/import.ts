@@ -94,7 +94,7 @@ export async function importCsv(
 ): Promise<number> {
   const { mapping } = options
   if (mapping.columns.length === 0) throw new Error('No column is given a field of the file.')
-  const perInsert = rowsPerInsert(mapping.columns.length)
+  const perInsert = rowsPerInsert(mapping.columns.length, options.type)
   const parser = new CsvParser(options.delimiter)
   let fieldCount: number | undefined
   let skipHeader = options.header

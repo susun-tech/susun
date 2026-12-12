@@ -1,4 +1,4 @@
-import { qualifiedName, quoteIdent, type Parameterized } from './sql'
+import { placeholders, qualifiedName, quoteIdent, type Parameterized } from './sql'
 import type { DbType, TableRef } from './types'
 
 // Reading a CSV file into a table's rows. Pure, with unit tests in csv.test.ts. The file is
@@ -245,13 +245,16 @@ export function fieldFor(type: DbType, dataType: string, field: CsvField): CsvFi
   return word === 'true' ? '1' : word === 'false' ? '0' : field
 }
 
-// Most placeholders one statement takes. SQLite allows 32,766, Postgres and MySQL 65,535.
+// Most placeholders one statement takes. SQLite allows 32,766, Postgres and MySQL 65,535, SQL
+// Server 2,100.
 const MAX_PARAMS = 30000
+const MSSQL_MAX_PARAMS = 2000
 
 // How many rows one INSERT carries: 100, or fewer for a table so wide that 100 rows would take
 // more placeholders than a statement may have.
-export function rowsPerInsert(columnCount: number): number {
-  return Math.max(1, Math.min(100, Math.floor(MAX_PARAMS / Math.max(1, columnCount))))
+export function rowsPerInsert(columnCount: number, type?: DbType): number {
+  const max = type === 'mssql' ? MSSQL_MAX_PARAMS : MAX_PARAMS
+  return Math.max(1, Math.min(100, Math.floor(max / Math.max(1, columnCount))))
 }
 
 // One INSERT of the rows into the columns, with every value a parameter. Values go as text, which
@@ -262,8 +265,7 @@ export function insertRowsSql(
   columns: string[],
   rows: CsvField[][]
 ): Parameterized {
-  let n = 0
-  const next = (): string => (type === 'postgres' ? `$${++n}` : '?')
+  const next = placeholders(type)
   const params: unknown[] = []
   const values = rows.map((row) => {
     params.push(...row)

@@ -241,6 +241,7 @@ export function Segmented<T extends string>({
 const DB_MARKS: Record<DbType, string> = {
   postgres: 'bg-postgres',
   mysql: 'bg-mysql',
+  mssql: 'bg-mssql',
   sqlite: 'bg-sqlite'
 }
 

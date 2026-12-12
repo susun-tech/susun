@@ -9,8 +9,10 @@ import {
   type EditedTable,
   type TableDef
 } from '@shared/ddl'
+import { beginSql } from '@shared/sql'
 import type { ConnectionConfig, DbType, QueryResult } from '@shared/types'
 import { describeTable } from './describe'
+import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
 import { PostgresClient } from './postgres'
 
@@ -26,20 +28,21 @@ interface Target {
   connect: () => Promise<Queries & { close(): Promise<void> }>
 }
 
-function serverConfig(url: string, type: 'postgres' | 'mysql'): ConnectionConfig {
+function serverConfig(url: string, type: 'postgres' | 'mysql' | 'mssql'): ConnectionConfig {
   const { hostname, port, username, password, pathname } = new URL(url)
   return {
     type,
     host: hostname,
-    port: Number(port) || (type === 'postgres' ? 5432 : 3306),
+    port: Number(port) || (type === 'postgres' ? 5432 : type === 'mssql' ? 1433 : 3306),
     user: decodeURIComponent(username),
     password: decodeURIComponent(password),
     database: decodeURIComponent(pathname.slice(1)),
-    ssl: 'off'
+    // A SQL Server in a container has a certificate of its own making.
+    ssl: type === 'mssql' ? 'require' : 'off'
   }
 }
 
-function server(name: string, env: string, type: 'postgres' | 'mysql'): Target | null {
+function server(name: string, env: string, type: 'postgres' | 'mysql' | 'mssql'): Target | null {
   const url = process.env[env]
   if (!url) return null
   return {
@@ -48,7 +51,11 @@ function server(name: string, env: string, type: 'postgres' | 'mysql'): Target |
     connect: async () => {
       const config = serverConfig(url, type)
       const client =
-        config.type === 'postgres' ? new PostgresClient(config) : new MysqlClient(config as never)
+        config.type === 'postgres'
+          ? new PostgresClient(config)
+          : config.type === 'mssql'
+            ? new MssqlClient(config)
+            : new MysqlClient(config as never)
       await client.connect()
       return { query: (sql, params) => client.query(sql, params), close: () => client.disconnect() }
     }
@@ -82,13 +89,14 @@ const TARGETS = [
   server('PostgreSQL', 'SUSUN_TEST_POSTGRES', 'postgres'),
   server('MySQL', 'SUSUN_TEST_MYSQL', 'mysql'),
   server('MariaDB', 'SUSUN_TEST_MARIADB', 'mysql'),
+  server('SQL Server', 'SUSUN_TEST_MSSQL', 'mssql'),
   sqlite
 ].filter((t): t is Target => t !== null)
 
 // What applyDdl in ipc.ts does with a plan.
-async function apply(db: Queries, plan: DdlPlan): Promise<void> {
+async function apply(db: Queries, plan: DdlPlan, type: DbType): Promise<void> {
   if (plan.foreignKeysOff) await db.query('pragma foreign_keys = off')
-  if (plan.transaction) await db.query('begin')
+  if (plan.transaction) await db.query(beginSql(type))
   try {
     for (const sql of plan.statements) await db.query(sql)
     if (plan.checkForeignKeys) {
@@ -114,8 +122,14 @@ for (const target of TARGETS) {
     let db: Queries & { close(): Promise<void> }
     const t = (name: string): string => `${PREFIX}${name}`
     const ref = (name: string): { name: string } => ({ name: t(name) })
-    const int = type === 'mysql' ? 'int(11)' : 'integer'
-    const text = type === 'mysql' ? 'varchar(100)' : 'text'
+    const int = type === 'mysql' ? 'int(11)' : type === 'mssql' ? 'int' : 'integer'
+    const text = type === 'mysql' ? 'varchar(100)' : type === 'mssql' ? 'nvarchar(100)' : 'text'
+    // How each database writes a literal default back: Postgres with its type, SQL Server in
+    // brackets.
+    const literal = (value: string): string =>
+      type === 'postgres' ? `'${value}'::text` : type === 'mssql' ? `('${value}')` : `'${value}'`
+    // SQLite and SQL Server keep no column comments.
+    const comments = type === 'postgres' || type === 'mysql'
 
     async function drop(): Promise<void> {
       await db.query(`drop view if exists ${t('titles')}`).catch(() => {})
@@ -161,7 +175,7 @@ for (const target of TARGETS) {
             nullable: true,
             default: "'none'",
             autoIncrement: false,
-            comment: type === 'sqlite' ? '' : 'free text'
+            comment: comments ? 'free text' : ''
           }
         ],
         primaryKey: ['id'],
@@ -178,7 +192,7 @@ for (const target of TARGETS) {
         ],
         sqlite: type === 'sqlite' ? { triggers: [], withoutRowid: false, strict: false } : undefined
       })
-      await apply(db, plan)
+      await apply(db, plan, type)
       // A view on the table, which a rebuild must not break.
       await db.query(`create view ${t('titles')} as select title from ${t('books')}`)
       await db.query(`insert into ${t('authors')} (id, name) values (1, 'Le Guin')`)
@@ -203,9 +217,8 @@ for (const target of TARGETS) {
         ['author_id', true, false],
         ['note', true, false]
       ])
-      // Postgres says what type a literal is.
-      expect(def.columns[3].default).toBe(type === 'postgres' ? "'none'::text" : "'none'")
-      if (type !== 'sqlite') expect(def.columns[3].comment).toBe('free text')
+      expect(def.columns[3].default).toBe(literal('none'))
+      if (comments) expect(def.columns[3].comment).toBe('free text')
       expect(def.primaryKey).toEqual(['id'])
       expect(def.indexes.find((i) => i.name === t('books_title'))).toMatchObject({
         columns: ['title'],
@@ -232,9 +245,12 @@ for (const target of TARGETS) {
           .map((i) => ({ ...i, name: `${i.name}_copy` })),
         foreignKeys: def.foreignKeys.map((k) => ({ ...k, name: k.name && `${k.name}_copy` }))
       }
-      await apply(db, createTablePlan(type, copy))
+      await apply(db, createTablePlan(type, copy), type)
       const again = await read('books_copy')
-      expect(again.columns).toEqual(def.columns)
+      // SQL Server names a default's constraint itself, differently each time.
+      const unnamed = (columns: TableDef['columns']): unknown[] =>
+        columns.map((c) => ({ ...c, defaultName: undefined }))
+      expect(unnamed(again.columns)).toEqual(unnamed(def.columns))
       expect(again.primaryKey).toEqual(def.primaryKey)
       expect(again.foreignKeys.map((k) => k.columns)).toEqual(def.foreignKeys.map((k) => k.columns))
     })
@@ -247,7 +263,7 @@ for (const target of TARGETS) {
         columns: [
           ...after.columns.map((c) =>
             c.name === 'note'
-              ? { ...c, default: "'n/a'", comment: type === 'sqlite' ? '' : 'remarks' }
+              ? { ...c, default: "'n/a'", comment: comments ? 'remarks' : '' }
               : c.name === 'author_id'
                 ? { ...c, nullable: type === 'sqlite' }
                 : c
@@ -265,18 +281,16 @@ for (const target of TARGETS) {
       }
       // Kindred has no author, which NOT NULL refuses: the change fails, and changes nothing.
       if (type !== 'sqlite') {
-        await expect(apply(db, alterTablePlan(type, before, after))).rejects.toThrow()
-        if (type === 'postgres') expect(await read()).toEqual(before)
+        await expect(apply(db, alterTablePlan(type, before, after), type)).rejects.toThrow()
+        if (type === 'postgres' || type === 'mssql') expect(await read()).toEqual(before)
         await db.query(`update ${t('books')} set author_id = 1`)
       }
-      await apply(db, alterTablePlan(type, await read(), after))
+      await apply(db, alterTablePlan(type, await read(), after), type)
       const now = await read()
       expect(now.columns.map((c) => c.name)).toEqual(['id', 'name', 'author_id', 'note', 'pages'])
-      expect(now.columns[3].default).toBe(type === 'postgres' ? "'n/a'::text" : "'n/a'")
-      if (type !== 'sqlite') {
-        expect(now.columns[3].comment).toBe('remarks')
-        expect(now.columns[2].nullable).toBe(false)
-      }
+      expect(now.columns[3].default).toBe(literal('n/a'))
+      if (comments) expect(now.columns[3].comment).toBe('remarks')
+      if (type !== 'sqlite') expect(now.columns[2].nullable).toBe(false)
       expect(now.indexes.map((i) => i.name)).toEqual(
         expect.arrayContaining([t('books_title'), t('books_pages')])
       )
@@ -291,14 +305,15 @@ for (const target of TARGETS) {
       after.columns = after.columns.map((c) =>
         c.name === 'pages' ? { ...c, type: type === 'mysql' ? 'bigint(20)' : 'bigint' } : c
       )
-      after.foreignKeys = after.foreignKeys.map((k) => ({ ...k, onDelete: 'restrict' }))
+      after.foreignKeys = after.foreignKeys.map((k) => ({ ...k, onDelete: 'no action' }))
       after.table = { ...after.table, name: t('library') }
       const plan = alterTablePlan(type, before, after)
       if (type === 'sqlite') expect(plan.foreignKeysOff).toBe(true)
-      await apply(db, plan)
+      await apply(db, plan, type)
       const now = await read('library')
       expect(now.columns.find((c) => c.name === 'pages')?.type.toLowerCase()).toMatch(/^bigint/)
-      expect(now.foreignKeys[0].onDelete).toBe('restrict')
+      // MySQL reads NO ACTION as RESTRICT, which it treats it as.
+      expect(now.foreignKeys[0].onDelete).toBe(type === 'mysql' ? 'restrict' : 'no action')
       const { rows } = await db.query(`select count(*) from ${t('library')}`)
       expect(Number(rows[0][0])).toBe(2)
     })

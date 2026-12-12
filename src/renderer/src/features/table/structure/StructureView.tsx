@@ -253,7 +253,7 @@ function Columns({
     onChange({ ...def, columns: [...def.columns, column] })
   }
   const remove = (i: number): void => {
-    const name = def.columns[i].name
+    const name = def.columns[i].refName ?? def.columns[i].name
     onChange({
       ...def,
       columns: def.columns.filter((_, n) => n !== i),
@@ -298,7 +298,7 @@ function Columns({
                     className={`${INPUT} min-w-32`}
                     value={c.name}
                     disabled={readOnly}
-                    onChange={(e) => onChange(renameColumn(def, c.name, e.target.value))}
+                    onChange={(e) => onChange(renameColumn(def, i, e.target.value))}
                   />
                 </td>
                 <td className={CELL}>
@@ -338,9 +338,9 @@ function Columns({
                     type="checkbox"
                     aria-label={`Column ${n} in the primary key`}
                     className={CHECK}
-                    checked={def.primaryKey.includes(c.name)}
+                    checked={def.primaryKey.includes(c.refName ?? c.name)}
                     disabled={readOnly}
-                    onChange={(e) => toggleKey(c.name, e.target.checked)}
+                    onChange={(e) => toggleKey(c.refName ?? c.name, e.target.checked)}
                   />
                 </td>
                 <td className={`${CELL} text-center`}>

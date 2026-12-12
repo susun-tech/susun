@@ -72,6 +72,7 @@ async function describePostgres(client: Queries, table: TableRef): Promise<Table
     await client.query(
       `select a.attname as name, format_type(a.atttypid, a.atttypmod) as type,
          not a.attnotnull as nullable, a.attidentity <> '' as identity, a.attgenerated <> '' as generated,
+         a.attgenerated = 's' as stored,
          pg_get_expr(d.adbin, d.adrelid) as expr, coalesce(col_description(a.attrelid, a.attnum), '') as comment
        from pg_attribute a
        left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
@@ -86,7 +87,7 @@ async function describePostgres(client: Queries, table: TableRef): Promise<Table
     default: flag(r.generated) || r.expr === null ? null : text(r.expr),
     autoIncrement: flag(r.identity),
     comment: text(r.comment),
-    ...(flag(r.generated) ? { generated: text(r.expr) } : {})
+    ...(flag(r.generated) ? { generated: text(r.expr), stored: flag(r.stored) } : {})
   }))
   const pk = records(
     await client.query(
@@ -214,7 +215,7 @@ async function describeMysql(client: Queries, table: TableRef): Promise<TableDef
       default: generated ? null : mysqlDefault(r.column_default, type, extra, mariadb),
       autoIncrement: /auto_increment/i.test(extra),
       comment: text(r.column_comment),
-      ...(generated ? { generated } : {}),
+      ...(generated ? { generated, stored: /(stored|persistent) generated/i.test(extra) } : {}),
       ...(r.collation_name ? { collation: text(r.collation_name) } : {}),
       ...(rest ? { extra: rest } : {})
     }
@@ -309,7 +310,7 @@ async function describeMssql(client: Queries, table: TableRef): Promise<TableDef
     await client.query(
       `select c.name as name, ${MSSQL_TYPE} as type, c.is_nullable as nullable,
          dc.definition as dflt, dc.name as dflt_name, c.is_identity as is_identity,
-         cc.definition as computed
+         cc.definition as computed, cc.is_persisted as persisted
        from sys.columns c join sys.types t on t.user_type_id = c.user_type_id
        left join sys.default_constraints dc on dc.object_id = c.default_object_id
        left join sys.computed_columns cc on cc.object_id = c.object_id and cc.column_id = c.column_id
@@ -324,7 +325,7 @@ async function describeMssql(client: Queries, table: TableRef): Promise<TableDef
     autoIncrement: flag(r.is_identity),
     comment: '',
     ...(r.dflt_name !== null ? { defaultName: text(r.dflt_name) } : {}),
-    ...(r.computed !== null ? { generated: text(r.computed) } : {})
+    ...(r.computed !== null ? { generated: text(r.computed), stored: flag(r.persisted) } : {})
   }))
   if (text(found.type).trim() === 'V') {
     return { table: ref, view: true, columns, primaryKey: [], indexes: [], foreignKeys: [] }
@@ -476,7 +477,7 @@ async function describeSqlite(client: Queries, table: TableRef): Promise<TableDe
       default: c.dflt_value === null ? null : text(c.dflt_value),
       autoIncrement: autoincrement && primaryKey.length === 1 && primaryKey[0] === text(c.name),
       comment: '',
-      ...(Number(c.hidden) >= 2 ? { generated: '?' } : {})
+      ...(Number(c.hidden) >= 2 ? { generated: '?', stored: Number(c.hidden) === 3 } : {})
     }))
   const indexes: IndexDef[] = []
   const indexSql = new Map(

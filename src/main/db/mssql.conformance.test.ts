@@ -29,11 +29,13 @@ describe.skipIf(!url)('SQL Server client', () => {
     await client.query('drop table if exists susun_mssql_rows')
     await client.query(`create table susun_mssql_rows (
       id int primary key, big bigint, amount decimal(10, 2), at datetime2(7), day date,
-      old datetime, t time(3), flag bit, label nvarchar(40), data varbinary(4), guid uniqueidentifier)`)
+      old datetime, t time(3), flag bit, label nvarchar(40), data varbinary(4), guid uniqueidentifier,
+      small smalldatetime)`)
     await client.query(`insert into susun_mssql_rows values
       (1, 9007199254740993, 12.50, '2026-12-10 01:02:03.4567891', '2026-12-10',
-       '2026-12-10 01:02:03.997', '13:14:15.123', 1, N'日本語', 0x00ff, '6F9619FF-8B86-D011-B42D-00C04FC964FF'),
-      (2, null, null, null, null, null, null, 0, '', null, null)`)
+       '2026-12-10 01:02:03.997', '13:14:15.123', 1, N'日本語', 0x00ff, '6F9619FF-8B86-D011-B42D-00C04FC964FF',
+       '2026-12-10 01:02'),
+      (2, null, null, null, null, null, null, 0, '', null, null, null)`)
   })
   afterAll(async () => {
     await client.query('drop table if exists susun_mssql_rows').catch(() => {})
@@ -55,7 +57,8 @@ describe.skipIf(!url)('SQL Server client', () => {
       'flag',
       'label',
       'data',
-      'guid'
+      'guid',
+      'small'
     ])
     expect(rowCount).toBe(2)
     expect(rows[0]).toEqual([
@@ -69,9 +72,11 @@ describe.skipIf(!url)('SQL Server client', () => {
       true,
       '日本語',
       Buffer.from([0, 255]),
-      '6F9619FF-8B86-D011-B42D-00C04FC964FF'
+      '6F9619FF-8B86-D011-B42D-00C04FC964FF',
+      // A smalldatetime has no seconds' fraction to show.
+      '2026-12-10 01:02:00'
     ])
-    expect(rows[1]).toEqual([2, null, null, null, null, null, null, false, '', null, null])
+    expect(rows[1]).toEqual([2, null, null, null, null, null, null, false, '', null, null, null])
   })
 
   it('takes parameters, and counts the rows a change touched', async () => {

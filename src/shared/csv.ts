@@ -112,6 +112,7 @@ export class CsvParser {
   }
 
   private endField(): void {
+    this.quotedCr = false
     this.fields.push(this.quoted || this.field !== '' ? this.field : null)
     this.field = ''
     this.quoted = false

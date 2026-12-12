@@ -3,6 +3,7 @@ import {
   alterTablePlan,
   checkDefinition,
   createTableSql,
+  planScript,
   renameColumn,
   startEditing,
   type ColumnDef,
@@ -53,7 +54,13 @@ function edit(
   rename: [string, string][] = []
 ): EditedTable {
   let edited = structuredClone(startEditing(def))
-  for (const [from, to] of rename) edited = renameColumn(edited, from, to)
+  for (const [from, to] of rename) {
+    edited = renameColumn(
+      edited,
+      edited.columns.findIndex((c) => c.name === from),
+      to
+    )
+  }
   change(edited)
   return edited
 }
@@ -321,7 +328,7 @@ describe('alterTablePlan on SQLite', () => {
 describe('renameColumn', () => {
   it('renames the column wherever the table names it', () => {
     const def = { ...startEditing(books('postgres')), primaryKey: ['id', 'title'] }
-    const renamed = renameColumn(def, 'title', 'name')
+    const renamed = renameColumn(def, 1, 'name')
     expect(renamed.columns[1]).toMatchObject({ name: 'name', was: 'title' })
     expect(renamed.primaryKey).toEqual(['id', 'name'])
     expect(renamed.indexes[0].columns).toEqual(['name'])
@@ -408,5 +415,100 @@ describe('alterTablePlan on SQL Server', () => {
     expect(create).toContain('constraint [PK_books] primary key ([id])')
     expect(create).toContain('references [dbo].[x] ([id]) on delete cascade')
     expect(create).not.toContain('restrict')
+  })
+})
+
+describe('renameColumn while a name is typed', () => {
+  it('renames only the column typed in, through a name another column has', () => {
+    let def: EditedTable = {
+      ...startEditing(books('postgres')),
+      columns: [...startEditing(books('postgres')).columns, { ...column('t', 'text'), id: 'new' }]
+    }
+    // Typing `title2` into the new column `t`: for a moment it is `title`, as column 2 is.
+    for (const name of ['ti', 'tit', 'titl', 'title', 'title2']) {
+      def = renameColumn(def, 4, name)
+    }
+    expect(def.columns.map((c) => c.name)).toEqual(['id', 'title', 'author_id', 'note', 'title2'])
+    expect(def.indexes[0].columns).toEqual(['title'])
+    expect(alterTablePlan('postgres', books('postgres'), def).statements).toEqual([
+      'alter table "public"."books" add column "title2" text'
+    ])
+  })
+})
+
+describe('renaming a referenced column through another column’s name', () => {
+  it('keeps the index on the column renamed', () => {
+    // `author_id` has an index; it is renamed to `title2`, passing through `title`.
+    let def: EditedTable = {
+      ...startEditing(books('postgres')),
+      indexes: [{ name: 'by_author', columns: ['author_id'], unique: false, was: 'by_author' }]
+    }
+    const before: TableDef = {
+      ...books('postgres'),
+      indexes: [{ name: 'by_author', columns: ['author_id'], unique: false }]
+    }
+    for (const name of ['t', 'ti', 'tit', 'titl', 'title', 'title2'])
+      def = renameColumn(def, 2, name)
+    expect(def.columns.map((c) => c.name)).toEqual(['id', 'title', 'title2', 'note'])
+    expect(def.indexes[0].columns).toEqual(['title2'])
+    expect(alterTablePlan('postgres', before, def).statements).toEqual([
+      'alter table "public"."books" rename column "author_id" to "title2"'
+    ])
+  })
+})
+
+describe('generated columns', () => {
+  const generated = (type: DbType, stored: boolean): string =>
+    createTableSql(type, {
+      table: { name: 'g' },
+      columns: [column('twice', 'int', { generated: 'id * 2', stored, nullable: false })],
+      primaryKey: [],
+      indexes: [],
+      foreignKeys: []
+    })[0]
+
+  it('say whether they are stored, in each database’s words', () => {
+    expect(generated('postgres', true)).toContain('"twice" int generated always as (id * 2) stored')
+    expect(generated('postgres', false)).toContain('generated always as (id * 2) virtual')
+    expect(generated('mysql', true)).toContain(
+      '`twice` int generated always as (id * 2) stored not null'
+    )
+    expect(generated('mssql', true)).toContain('[twice] as id * 2 persisted')
+    expect(generated('mssql', false)).not.toContain('persisted')
+  })
+})
+
+describe('retyping a SQL Server primary key column', () => {
+  it('drops the key first and adds it back after', () => {
+    const before: TableDef = {
+      table: { schema: 'dbo', name: 't' },
+      columns: [column('id', 'int', { nullable: false })],
+      primaryKey: ['id'],
+      primaryKeyName: 'PK_t',
+      indexes: [],
+      foreignKeys: []
+    }
+    const after = edit(before, (t) => (t.columns[0].type = 'bigint'))
+    expect(alterTablePlan('mssql', before, after).statements).toEqual([
+      'alter table [dbo].[t] drop constraint [PK_t]',
+      'alter table [dbo].[t] alter column [id] bigint not null',
+      'alter table [dbo].[t] add constraint [PK_t] primary key ([id])'
+    ])
+  })
+})
+
+describe('planScript', () => {
+  it('sends each statement as its own batch on SQL Server', () => {
+    const plan = {
+      statements: ['alter table t add c int', 'create index i on t (c)'],
+      transaction: true,
+      notes: []
+    }
+    expect(planScript(plan, 'mssql')).toBe(
+      'begin transaction;\ngo\n\nalter table t add c int;\ngo\n\ncreate index i on t (c);\ngo\n\ncommit;\ngo\n'
+    )
+    expect(planScript(plan, 'postgres')).toBe(
+      'begin;\n\nalter table t add c int;\n\ncreate index i on t (c);\n\ncommit;\n'
+    )
   })
 })

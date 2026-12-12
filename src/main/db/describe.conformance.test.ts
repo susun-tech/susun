@@ -98,7 +98,11 @@ async function apply(db: Queries, plan: DdlPlan, type: DbType): Promise<void> {
   if (plan.foreignKeysOff) await db.query('pragma foreign_keys = off')
   if (plan.transaction) await db.query(beginSql(type))
   try {
-    for (const sql of plan.statements) await db.query(sql)
+    for (const sql of plan.statements) {
+      await db.query(sql).catch((err: Error) => {
+        throw new Error(`${err.message}\n${sql}`)
+      })
+    }
     if (plan.checkForeignKeys) {
       const { rows } = await db.query('select * from pragma_foreign_key_check(?)', [
         plan.checkForeignKeys.name
@@ -133,7 +137,15 @@ for (const target of TARGETS) {
 
     async function drop(): Promise<void> {
       await db.query(`drop view if exists ${t('titles')}`).catch(() => {})
-      for (const name of ['books', 'books_copy', 'library', 'authors']) {
+      for (const name of [
+        'books',
+        'books_copy',
+        'library',
+        'authors',
+        'gen',
+        'gen_copy',
+        'keyed'
+      ]) {
         await db.query(`drop table if exists ${t(name)}`).catch(() => {})
       }
     }
@@ -257,7 +269,12 @@ for (const target of TARGETS) {
 
     it('changes columns, keeps the rows, and reads back the change', async () => {
       const before = await read()
-      let after = renameColumn(startEditing(before), 'title', 'name')
+      const start = startEditing(before)
+      let after = renameColumn(
+        start,
+        start.columns.findIndex((c) => c.name === 'title'),
+        'name'
+      )
       after = {
         ...after,
         columns: [
@@ -298,6 +315,89 @@ for (const target of TARGETS) {
       const { rows } = await db.query(`select name from ${t('books')} order by id`)
       expect(rows).toEqual([['The Dispossessed'], ['Kindred']])
     })
+
+    it('retypes a primary key column', async () => {
+      await db.query(`create table ${t('keyed')} (id ${int} primary key, n ${int})`)
+      await db.query(`insert into ${t('keyed')} (id, n) values (1, 2)`)
+      const before = await read('keyed')
+      const after = startEditing(before)
+      after.columns = after.columns.map((c) =>
+        c.name === 'id' ? { ...c, type: type === 'mysql' ? 'bigint(20)' : 'bigint' } : c
+      )
+      await apply(db, alterTablePlan(type, before, after), type)
+      const now = await read('keyed')
+      expect(now.columns[0].type.toLowerCase()).toMatch(/^bigint/)
+      expect(now.primaryKey).toEqual(['id'])
+      expect((await db.query(`select n from ${t('keyed')} where id = 1`)).rows).toEqual([[2]])
+    })
+
+    // SQLite's generated columns block a rebuild, and describe can't read their expression.
+    it.skipIf(type === 'sqlite')(
+      'keeps a stored generated column stored, through SQL: Create and a rename',
+      async () => {
+        const expression = type === 'mssql' ? '[id]*(2)' : 'id * 2'
+        await apply(
+          db,
+          createTablePlan(type, {
+            table: ref('gen'),
+            columns: [
+              {
+                name: 'id',
+                type: int,
+                nullable: false,
+                default: null,
+                autoIncrement: false,
+                comment: ''
+              },
+              {
+                name: 'twice',
+                type: int,
+                nullable: true,
+                default: null,
+                autoIncrement: false,
+                comment: '',
+                generated: expression,
+                stored: true
+              }
+            ],
+            primaryKey: ['id'],
+            indexes: [],
+            foreignKeys: []
+          }),
+          type
+        )
+        const def = await read('gen')
+        expect(def.columns[1]).toMatchObject({ generated: expect.any(String), stored: true })
+        // SQL: Create table, under another name.
+        await apply(
+          db,
+          createTablePlan(type, {
+            ...startEditing(def),
+            table: { ...def.table, name: t('gen_copy') },
+            primaryKeyName: undefined
+          }),
+          type
+        )
+        expect((await read('gen_copy')).columns[1]).toMatchObject({
+          generated: def.columns[1].generated,
+          stored: true
+        })
+        // A rename keeps it as it was. SQL Server can't rename a computed column at all.
+        const rename = renameColumn(startEditing(def), 1, 'double')
+        if (type === 'mssql') {
+          expect(() => alterTablePlan(type, def, rename)).toThrow(/can’t rename a computed column/)
+          return
+        }
+        await apply(db, alterTablePlan(type, def, rename), type)
+        const renamed = await read('gen')
+        expect(renamed.columns[1]).toMatchObject({ name: 'double', stored: true })
+        await db.query(`insert into ${t('gen')} (id) values (21)`)
+        const { rows } = await db.query(
+          `select ${type === 'mysql' ? '`double`' : '"double"'} from ${t('gen')}`
+        )
+        expect(Number(rows[0][0])).toBe(42)
+      }
+    )
 
     it('changes a column’s type and a foreign key, and renames the table', async () => {
       const before = await read()

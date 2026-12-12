@@ -101,6 +101,10 @@ function fromServer(value: unknown, meta: ColumnMetaData): unknown {
       return `${day} ${time}${fraction(value, scale)} +00:00`
     case 'SmallDateTime':
       return `${day} ${time}`
+    case 'DateTimeN':
+      // tedious names a nullable smalldatetime as it does a nullable datetime: its 4 bytes tell.
+      if (meta.dataLength === 4) return `${day} ${time}`
+      return `${day} ${time}.${String(value.getUTCMilliseconds()).padStart(3, '0')}`
     default:
       // datetime: to the millisecond, as SQL Server shows it.
       return `${day} ${time}.${String(value.getUTCMilliseconds()).padStart(3, '0')}`

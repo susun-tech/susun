@@ -849,8 +849,8 @@ const importHandlers: Handlers<ImportApi> = {
     const shared = isInMemory(open.config)
     const client = shared ? open.client : createClient(open.config)
     const job = { cancelled: false, cancel: () => (shared ? Promise.resolve() : client.cancel()) }
-    importJobs.set(id, job)
     const { size } = await stat(path)
+    importJobs.set(id, job)
     let bytes = 0
     let told = 0
     const progress = (rows: number): void => {

@@ -182,3 +182,10 @@ describe('SQL Server inserts', () => {
     expect(rowsPerInsert(3, 'mssql')).toBe(100)
   })
 })
+
+describe('line numbers after a field ending in CR', () => {
+  it('count the next field’s line breaks from its own start', () => {
+    const records = parseCsv('"a\r",x\n"\nb",y\nc,z\n', ',')
+    expect(records.map((r) => r.line)).toEqual([1, 3, 5])
+  })
+})

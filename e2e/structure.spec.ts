@@ -146,3 +146,19 @@ test('SQL: Create table opens the statements that make a table', async () => {
     'create table "authors" (  "id" INTEGER,  "name" TEXT not null,  primary key ("id"));'
   )
 })
+
+test('typing a name that passes through another column’s renames only the one typed in', async () => {
+  await openStructure('books')
+  // `author_id` has an index; typed one key at a time, `name2` is for a moment `name`, column 2's.
+  const field = page.getByLabel('Column 3 name')
+  await field.click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A')
+  await field.pressSequentially('name2')
+  await expect(page.getByLabel('Column 2 name')).toHaveValue('name')
+  await page.getByRole('button', { name: 'Review SQL…' }).click()
+  await expect(review().getByLabel('SQL to run')).toHaveText(
+    'begin;\n\nalter table "books" rename column "author_id" to "name2";\n\ncommit;\n'
+  )
+  await review().getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Discard' }).click()
+})

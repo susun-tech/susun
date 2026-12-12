@@ -129,7 +129,7 @@ test('changes a table’s structure after showing the SQL', async () => {
   await page.getByRole('button', { name: 'Review SQL…' }).click()
   const review = page.getByRole('dialog', { name: /^Change “/ })
   await expect(review.getByLabel('SQL to run')).toHaveText(
-    "begin transaction;\n\nalter table [dbo].[susun_e2e_people] add [city] nvarchar(60) null default N'Oslo';\n\ncommit;\n"
+    "begin transaction;\ngo\n\nalter table [dbo].[susun_e2e_people] add [city] nvarchar(60) null default N'Oslo';\ngo\n\ncommit;\ngo\n"
   )
   await review.getByRole('button', { name: 'Run' }).click()
   await expect(review).toHaveCount(0)

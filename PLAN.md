@@ -817,6 +817,11 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       (Node's, in `describe.conformance.test.ts`), including a change Postgres refuses rolling
       back whole; the editor in the built app on SQLite (`e2e/structure.spec.ts`). Not tried:
       MySQL itself, the editor's UI on a server.
+    - A code review of the pull request found: typing a column's name through another column's
+      name renamed both (columns now rename by row, and keep the name their references use while
+      their own is taken); generated columns lost STORED or PERSISTED when written again (now
+      read and kept; SQL Server can't rename a computed column at all, which the plan says); and
+      SQL Server couldn't retype a primary key column (the key now moves out of the way).
     - Not done: CHECK constraints, column order (a new column goes last), partitions, table
       options (engine, charset), editing an index on expressions, a multi-column picker (columns
       are typed with commas), renaming the table in other tabs that show it, a CREATE TABLE in

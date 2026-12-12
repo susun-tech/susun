@@ -84,6 +84,12 @@ export const ATTACKS: Record<DbType, (names: Names) => string[]> = {
       // A second statement in the same batch, with no semicolon between.
       `select 1 delete from ${table}`,
       `select 1 commit delete from ${table}`,
+      // T-SQL reads a word straight after a number as a word of its own.
+      `select 1commit delete from ${table}`,
+      `select 1delete from ${table}`,
+      `select 1;commit;delete from ${table}`,
+      `select 1rollback delete from ${table}`,
+      `select 1updatetext ${table}.a null 0 0 'x'`,
       `select 1; commit; delete from ${table}`,
       `select 1 begin tran commit delete from ${table}`,
       `exec ('delete from ${table}')`,

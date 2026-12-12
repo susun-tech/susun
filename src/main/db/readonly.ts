@@ -61,8 +61,13 @@ const ACTS_OUTSIDE = new RegExp(
 // what writes, ends or leaves the transaction, runs other SQL, or reaches outside the database.
 // The rolled-back transaction around each statement is then a second check, and the account
 // (aiAccount.ts) the one that counts.
+//
+// A word counts wherever no letter, `_`, `@`, `#` or `$` touches it: T-SQL reads `1commit` as the
+// number 1 and then COMMIT, so a digit before a word doesn't hide it (`\b` would). A name that
+// merely contains one of the words after a digit (`x1delete`) is refused too: the cost of not
+// parsing T-SQL here.
 const MSSQL_REFUSED = new RegExp(
-  '\\b(?:' +
+  '(?<![A-Za-z_@#$])(?:' +
     [
       'insert',
       'update',
@@ -98,11 +103,22 @@ const MSSQL_REFUSED = new RegExp(
       'declare',
       'into',
       'go',
+      'writetext',
+      'updatetext',
+      'receive',
+      'send',
+      'checkpoint',
+      'setuser',
+      'revert',
+      'open',
+      'fetch',
+      'close',
+      'deallocate',
       'xp_\\w*',
       'sp_\\w*',
       'next\\s+value\\s+for'
     ].join('|') +
-    ')\\b',
+    ')(?![A-Za-z0-9_@#$])',
   'i'
 )
 
@@ -157,7 +173,19 @@ export class ReadOnlyClient implements DbClient {
     if (this.begin.length === 0) return this.inner.query(sql, params)
     for (const statement of this.begin) await this.inner.query(statement)
     try {
-      return await this.inner.query(sql, params)
+      const result = await this.inner.query(sql, params)
+      // SQL Server: had the statement ended its transaction, what it did after would have stayed.
+      // Its result isn't given, and the session says so, though the checks above should make this
+      // impossible.
+      if (this.type === 'mssql') {
+        const { rows } = await this.inner.query('select @@trancount')
+        if (Number(rows[0]?.[0]) !== 1) {
+          throw new Error(
+            'The statement ended its read-only transaction, so its result is refused.'
+          )
+        }
+      }
+      return result
     } finally {
       // Also leaves a transaction the statement's error aborted. A lost connection has none.
       await this.inner.query('rollback').catch(() => undefined)

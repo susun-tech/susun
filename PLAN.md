@@ -867,6 +867,11 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       (CREATE OR ALTER), server tools (End connection only: SQL Server can't stop another
       connection's query alone), and AI access (a rolled-back transaction, a refused-word check,
       and a db_datareader login, every attack tried on the server).
+    - A security review found after the commit that the refused-word check missed a word right
+      after a number: T-SQL reads `select 1commit delete from t` as a COMMIT and a DELETE, and on
+      the server it did delete the rows. Fixed: a word counts unless a letter, `_`, `@`, `#` or
+      `$` touches it, more words are refused, and `@@TRANCOUNT` afterwards refuses the result of a
+      statement that ended its transaction. Such attacks are in `readonly.attacks.ts`.
     - Found while trying it: SQL Server won't alter a column an index or foreign key uses, so
       the plan drops and remakes them; its catalog names clash in collation in a UNION; the SQL a
       review showed began a transaction with `begin`, which SQL Server reads as a block.

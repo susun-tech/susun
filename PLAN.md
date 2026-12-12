@@ -5,13 +5,18 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 ## Open decisions (ask the user before acting)
 
+- Firebird (step 17): the pure JavaScript driver, `node-firebird`, is MPL-2.0, which isn't among
+  the licenses Susun allows (MIT, ISC, BSD, Apache-2.0, the Unlicense); the MIT driver,
+  `node-firebird-driver-native`, needs Firebird's own client library installed on each machine.
+  The user chose to skip Firebird for now (12 Dec 2026).
+
 - Packaging (step 13): the exact project email address for the Linux packages' maintainer (the user
   chose a project address on susun.tech, 5 Dec 2026, rather than a personal one).
 
 ## Later (noted, to look at after step 11)
 
-- The rest of a table's right-click menu: Rename, Duplicate, Hide, SQL: Create (Postgres has no built-in
-  DDL dump, so Susun would rebuild it), Import from file. (Export is done: step 17.)
+- The rest of a table's right-click menu: Rename (the Structure view can), Duplicate, Hide. (Export,
+  CSV import and SQL: Create table are done: step 17.)
 - A query still running on a tab whose SQL is saved closes with no prompt (the save prompt only asks about
   unsaved SQL; Disconnect's old confirmation asked about running queries too).
 - Unsaved SQL is lost on quit when the user chooses Don't Save (keeping query tabs between launches would
@@ -29,6 +34,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 - **MIT** (the user's choice, 10 Nov 2026, after a day on Apache-2.0 with a NOTICE file forks had to
   keep). Anyone may use, fork, change and ship Susun, closed-source included, keeping only the license
   and its copyright notice.
+- **The Unlicense is allowed for dependencies** (the user's choice, 12 Dec 2026): `tweetnacl`, which
+  ssh2 brings through `bcrypt-pbkdf`, is under it. It gives the code to the public domain and asks
+  nothing, not even a notice, so it fits an MIT app; CLAUDE.md lists it with the others.
 - **UI SDK for menus, selects, tooltips, the switch and segmented controls; Lucide for icons** (the
   user's choices: shadcn/ui on Base UI until 5 Dec 2026, then Vercel's UI SDK, `@ui-sdk/react`, in beta
   and pinned). Its unstyled parts are wrapped in `components/ui-sdk/` in Susun's compact look and
@@ -741,17 +749,167 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       again), an in-memory SQLite database beyond 10,000 rows.
     - CSV cells that start with `=`, `+`, `-` or `@` are written as they are: Excel may read them as
       formulas. An option to guard them is worth adding with the others.
-  - [ ] Import a CSV file into a table (column mapping, a preview, one transaction, batches).
-  - [ ] SSH tunnels (and client certificates for TLS): how a bank's databases are usually reached.
-  - [ ] Structure editing: create and alter tables, columns, indexes and foreign keys in the
-    Structure view, shown as the SQL it will run before it runs. Needs each database's DDL written
-    out (and gives export its CREATE TABLE).
-  - [ ] Views, procedures, functions, triggers and events: listed in the sidebar, their SQL opened,
-    edited and saved.
-  - [ ] Server tools: the process list with Kill, server variables and status, table maintenance
-    (analyze, optimize, check, repair) and a user and privilege manager.
-  - [ ] More databases: SQL Server first (the `mssql` or `tedious` driver, MIT), then Firebird.
-    Each needs its client, its SQL in `sql.ts` and `split.ts`, its read-only transaction and attacks.
+  - [x] Import a CSV file into a table (12 Dec 2026): Import from CSV… in a table's right-click
+    menu, after the Open dialog: the separator (guessed from the file's first lines), whether the
+    first row is column names, each column's field (matched by name, or by position without a
+    header; a column left out gets its default), and a preview of the first rows as they will go
+    in. Checked against HeidiSQL 12.23's help, which says little of its dialog beyond a file
+    format to describe; LOAD DATA was not used, so it works the same on every database.
+    - The file is parsed as it is read (`src/shared/csv.ts`, RFC 4180, the reverse of export: an
+      empty field is NULL, `""` an empty string) and inserted 100 rows to a statement (fewer for a
+      very wide table), all in one transaction on a connection of its own (`src/main/import.ts`).
+      A refused row rolls back the whole file and names its lines; Cancel rolls it back too. The
+      top band's pill (shared with exports) shows rows and percent of the file read.
+    - Values go as text for the database to convert. Found trying it on MariaDB: `true` and
+      `false` are refused by a `tinyint(1)`, so in MySQL's and SQLite's boolean columns they
+      become 1 and 0.
+    - Tried for real: PostgreSQL 18 and MariaDB 13 (types, NULLs, rollback), the UI on SQLite and
+      on PostgreSQL 18 (20,000 rows, and Cancel part way with nothing kept and nothing left
+      running). Not tried: MySQL itself, Windows or Linux, a file of millions of rows.
+    - Not done: encodings other than UTF-8 (a Windows-1252 file is refused, naming the line), a
+      header row that isn't the first, skipping lines, other quote or escape characters, what to
+      do with a duplicate key (skip or replace, as `INSERT IGNORE` and `REPLACE` would), creating
+      a new table from a file, Excel files, an import button in the table tab, and LOAD DATA or
+      COPY (faster, but each database's own, and LOAD DATA LOCAL is often turned off).
+  - [x] SSH tunnels (and client certificates for TLS): how a bank's databases are usually reached
+    (12 Dec 2026). Checked against HeidiSQL 12.23's help: it runs plink or ssh.exe with a host,
+    port, user, password or key file and a local port; Susun does it in the app with `ssh2`
+    (MIT, pinned), so nothing else needs installing and no local port is chosen by hand.
+    - Connect through an SSH server: host, port, user, and a password, a key file (OpenSSH format,
+      with a passphrase; a PuTTY .ppk is refused with how to export it) or the SSH agent. A tunnel
+      is one SSH connection per login and target, shared by every session and closed after the
+      last (`src/main/db/ssh.ts`, `tunneled.ts`); each database connection is a channel of its
+      own over it, which the driver uses as its socket, so TLS still names the database's host.
+      At first a listener on 127.0.0.1 carried them; a security review pointed out that on a
+      shared machine (a virtual desktop) another user could have used it, so nothing listens. A new host key is shown and asked about once, a changed one warned about;
+      trusted keys are in the `ssh_hosts` table. The SSH password and passphrase are encrypted
+      in `connections.ssh_secret`.
+    - TLS certificate files: a CA trusted besides the system's (with Verify), and a client
+      certificate and key.
+    - Tried for real: the tunnel against ssh2's own server (password, key with passphrase, wrong
+      login, a refused or changed host key, a dropped SSH connection, two clients sharing one),
+      PostgreSQL 18 through it in the built app (saved, restarted, not asked again) and MariaDB 13
+      through it (with a cancel); a client certificate on PostgreSQL 18 (`cert` authentication,
+      a CA of its own). Not tried: a real OpenSSH server, the SSH agent, Windows (Pageant), MySQL's
+      client certificates.
+    - Not done: a jump through more than one SSH server, keyboard-interactive login (one-time
+      codes), reading `~/.ssh/config` or `known_hosts`, PuTTY keys, a TLS key with a passphrase,
+      choosing ciphers.
+  - [x] Structure editing (12 Dec 2026): create and alter tables, columns, indexes and foreign
+    keys in the Structure view, shown as the SQL it will run before it runs. HeidiSQL 12.23's help
+    says only that its table editor is "feature-rich"; this covers columns (name, type, not null,
+    default, numbered, comment), the primary key, indexes, foreign keys and the table's name.
+    - `src/shared/ddl.ts` (pure, unit-tested): a table's definition, the CREATE statements, and
+      the plan that changes one definition into another, per database. Postgres: ALTER TABLE a
+      change at a time, in one transaction. MySQL: one ALTER with every clause (a changed column
+      written whole with CHANGE, keeping its collation, comment and EXTRA), foreign keys dropped
+      before and added after; MySQL commits DDL as it goes, and the dialog says so. SQLite: in
+      place where its ALTER TABLE can (rename, add a plain column, drop one no key or index
+      uses, indexes), else the rebuild its documentation describes (new table, rows copied, old
+      dropped, new renamed, indexes and triggers made again, foreign keys off and then checked
+      before commit). A table with what a rebuild can't carry (CHECK, COLLATE, a generated
+      column, ON CONFLICT, DEFERRABLE) is refused, with a word to use a query tab.
+    - `src/main/db/describe.ts` reads the definition from each catalog with ordinary queries. An
+      index on expressions, partial, or of another kind is kept whole and can only be dropped.
+    - Found while trying it: Postgres reports a literal default with its type (`'none'::text`),
+      shown as such; SQLite's rename during a rebuild failed on a view reading the table, fixed
+      with `legacy_alter_table` around it, as SQLite's documentation suggests.
+    - Tried for real: describe, create, change and rename on PostgreSQL 18, MariaDB 13 and SQLite
+      (Node's, in `describe.conformance.test.ts`), including a change Postgres refuses rolling
+      back whole; the editor in the built app on SQLite (`e2e/structure.spec.ts`). Not tried:
+      MySQL itself, the editor's UI on a server.
+    - A code review of the pull request found: typing a column's name through another column's
+      name renamed both (columns now rename by row, and keep the name their references use while
+      their own is taken); generated columns lost STORED or PERSISTED when written again (now
+      read and kept; SQL Server can't rename a computed column at all, which the plan says); and
+      SQL Server couldn't retype a primary key column (the key now moves out of the way, with a
+      foreign key of the table's own that refers to it; one in another table still stops it).
+      Reviewing those fixes in turn found: names that trade places, or freed by a column removed,
+      left references behind (references now follow every rename at once, once no two columns
+      share a name); SQL: Create table dropped NOT NULL from a generated column, and on SQLite
+      wrote `generated always as (?)` (it is now the table's own CREATE statement); and Open in
+      a query tab on SQL Server, stopping at a failed batch, left the change half done in an
+      open transaction (it now runs under `set xact_abort on`, which rolls it all back). The
+      server tests, side by side, could also meet each other's tables and sessions: they now
+      run a file at a time.
+    - A second review of the whole pull request found: editing a Postgres view dropped its
+      options (security_invoker among them; now written into the CREATE); a split table tab
+      copied its unsaved structure, which could later plan a drop of a renamed column (the copy
+      has none now, and edits naming what the table no longer has are refused); drop-then-create
+      edit scripts lost the object when the CREATE failed (one transaction on Postgres and
+      SQLite, a warning on MySQL; a materialized view gets its indexes and grants back); SQL
+      Server's drop of an account could stop half done (the login now goes first); the import
+      refused a U+FFFD the file really held (bytes are now checked as they are decoded); and
+      splitting the Server tab made a second one (it now moves).
+    - Not done: CHECK constraints, column order (a new column goes last), partitions, table
+      options (engine, charset), editing an index on expressions, a multi-column picker (columns
+      are typed with commas), renaming the table in other tabs that show it, a CREATE TABLE in
+      an export's SQL.
+  - [x] Views, procedures, functions, triggers and events: listed in the sidebar, their SQL opened,
+    edited and saved (12 Dec 2026). HeidiSQL 12.23 lists them in its database tree and edits each
+    in an editor of its own whose Save runs the DDL; Susun opens the SQL in a query tab instead,
+    as a script that replaces the object, so running the tab is the save.
+    - A sidebar view, Views and routines, lists them by kind (`src/main/db/objects.ts` reads each
+      catalog; `src/shared/objects.ts` makes the scripts, drops and templates). The script is
+      CREATE OR REPLACE where the database has it (Postgres views and routines, MySQL views),
+      else a DROP IF EXISTS and the database's own CREATE. A run that may have changed the
+      schema (CREATE, ALTER, DROP, RENAME) makes the Tables view and this one read again.
+    - Tried for real: every kind on PostgreSQL 18, MariaDB 13 and SQLite, listed, its script run
+      through the app's splitter, then dropped (`objects.conformance.test.ts`); the view in the
+      built app on SQLite (`e2e/objects.spec.ts`). Not tried: MySQL itself.
+    - Not done: editors with fields (a routine's parameters, a trigger's timing) as HeidiSQL has,
+      Postgres sequences, types and extensions, MySQL's DEFINER changed on the way, a routine's
+      body hidden from an account without SHOW CREATE ROUTINE (refused, saying why).
+  - [x] Server tools (12 Dec 2026): the process list with Kill, server variables and status, table
+    maintenance (analyze, optimize, check, repair) and a user and privilege manager. Checked
+    against HeidiSQL 12.23's release notes (its help says nothing of them): it also shows
+    processes' memory and program, edits variables, and has a role manager for Postgres.
+    - A Server tab (connection menu, Server tools; `features/server/`, a tab type of its own, one
+      per window): Processes (`pg_stat_activity`, MySQL's processlist) with Stop query and End
+      connection after a confirmation, refreshed every 5 seconds if asked; Variables and Status
+      in the result grid, filtered by name; Users (Postgres's login roles, MySQL's user@host):
+      add, change password, grant or revoke SELECT, INSERT, UPDATE, DELETE on a table or every
+      table, drop. Each account form shows its SQL with the password hidden and runs it through
+      `applyDdl`. A Postgres drop runs DROP OWNED first, which the dialog says. SQLite shows its
+      pragmas and size. The SQL is in `src/shared/server.ts`.
+    - Maintenance in a table's menu runs its statement in a query tab, so what it reports shows.
+    - Found while trying it: MariaDB's mysql.user has no `account_locked`; the list keeps to user
+      and host.
+    - Tried for real: every statement on PostgreSQL 18, MariaDB 13 and SQLite, an account made,
+      granted, logged in as and dropped, and Kill stopping another connection's sleep
+      (`server.conformance.test.ts`); the tab in the built app on SQLite and PostgreSQL 18. Not
+      tried: MySQL itself.
+    - Not done: editing a variable (SET GLOBAL, ALTER SYSTEM), roles and role membership, column,
+      schema and database privileges, privileges other than the four, account locking and
+      expiry, memory per process.
+  - [x] SQL Server (12 Dec 2026), tried against SQL Server 2022 Developer edition in Docker (the
+    user allowed the download and accepted its terms). tedious 20.4.4 (MIT), pinned; it brings
+    Microsoft's Azure SDK packages, all MIT. HeidiSQL reaches SQL Server through FreeTDS or ODBC;
+    Susun's driver is JavaScript, so nothing else needs installing.
+    - Everything item 17 added works on it: the table browser and editing, scripts split at `GO`
+      into batches, export and CSV import, SSH and TLS, structure editing, views and routines
+      (CREATE OR ALTER), server tools (End connection only: SQL Server can't stop another
+      connection's query alone), and AI access (a rolled-back transaction, a refused-word check,
+      and a db_datareader login, every attack tried on the server).
+    - A security review found after the commit that the refused-word check missed a word right
+      after a number: T-SQL reads `select 1commit delete from t` as a COMMIT and a DELETE, and on
+      the server it did delete the rows. Fixed: a word counts unless a letter, `_`, `@`, `#` or
+      `$` touches it, more words are refused, and `@@TRANCOUNT` afterwards refuses the result of a
+      statement that ended its transaction. A second review found the same after a hex literal
+      (`select 0xrollback delete from t` is 0x and ROLLBACK, also tried and true), so the check
+      now splits the statement as T-SQL's lexer does (numbers, hex literals, then names) and
+      checks each word. Such attacks are in `readonly.attacks.ts`.
+    - Found while trying it: SQL Server won't alter a column an index or foreign key uses, so
+      the plan drops and remakes them; its catalog names clash in collation in a UNION; the SQL a
+      review showed began a transaction with `begin`, which SQL Server reads as a block.
+    - Tried for real: every conformance test, the client (types, row limit, Cancel, stream), and
+      the app end to end (`e2e/mssql.spec.ts`), SSH with TLS through the tunnel. Not tried:
+      Azure SQL, an older SQL Server than 2022, Windows, a SQL Server that forces encryption with
+      a CA's certificate (Verify).
+    - Not done: Windows authentication (NTLM, Kerberos) and Azure AD logins, named instances (by
+      SQL Browser), column comments (extended properties), decimals beyond 15 digits shown
+      exactly, a `datetimeoffset`'s offset, Stop query in the Server tab, GO's repeat count.
+  - [ ] Firebird: waiting on the user (12 Dec 2026, "skip Firebird for now"); see Open decisions.
   - Where it would run (the user, 10 Dec 2026): a company network reached only over VPN, in one of
     two layers. The first is a work computer on the VPN. The second, more restrictive, is a virtual
     desktop inside that network. Assume neither reaches the internet: no update check or download

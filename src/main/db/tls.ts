@@ -1,21 +1,46 @@
+import { readFileSync } from 'fs'
+import { homedir } from 'os'
 import { getCACertificates } from 'tls'
-import type { SslMode } from '@shared/types'
+import type { SslMode, TlsFiles } from '@shared/types'
 
 export interface TlsOptions {
   rejectUnauthorized: boolean
   ca?: string[]
+  cert?: string
+  key?: string
 }
 
-// Node's TLS options for an SslMode, or undefined for a plain connection.
-export function tlsOptions(mode: SslMode): TlsOptions | undefined {
-  switch (mode) {
-    case 'require':
-      return { rejectUnauthorized: false }
-    case 'verify':
-      return { rejectUnauthorized: true, ca: trustedCAs() }
-    default:
-      return undefined
+const FILE_NAMES: Record<keyof TlsFiles, string> = {
+  ca: 'CA certificate',
+  cert: 'client certificate',
+  key: 'client key'
+}
+
+function readPem(files: TlsFiles | undefined, which: keyof TlsFiles): string | undefined {
+  const path = files?.[which]?.trim()
+  if (!path) return undefined
+  const full = path === '~' || path.startsWith('~/') ? homedir() + path.slice(1) : path
+  try {
+    return readFileSync(full, 'utf8')
+  } catch (err) {
+    throw new Error(`Couldn’t read the ${FILE_NAMES[which]} file: ${(err as Error).message}`)
   }
+}
+
+// Node's TLS options for an SslMode, or undefined for a plain connection. `files` add a CA to
+// trust besides the system's (checked only by 'verify') and a client certificate and key, for a
+// server that asks for one.
+export function tlsOptions(mode: SslMode, files?: TlsFiles): TlsOptions | undefined {
+  if (mode === 'off') return undefined
+  const cert = readPem(files, 'cert')
+  const key = readPem(files, 'key')
+  if (Boolean(cert) !== Boolean(key)) {
+    throw new Error('A client certificate needs its key, and a key its certificate.')
+  }
+  const client = cert && key ? { cert, key } : {}
+  if (mode === 'require') return { rejectUnauthorized: false, ...client }
+  const ca = readPem(files, 'ca')
+  return { rejectUnauthorized: true, ca: ca ? [...trustedCAs(), ca] : trustedCAs(), ...client }
 }
 
 const NODE_HINT = '; if the root CA is installed locally, try running Node.js with --use-system-ca'

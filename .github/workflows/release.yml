@@ -188,6 +188,17 @@ jobs:
         options: >-
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s --health-timeout 5s --health-retries 30
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Susun-Ci-2026!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Susun-Ci-2026! -Q 'select 1'"
+          --health-interval 10s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -209,10 +220,12 @@ jobs:
           SUSUN_TEST_POSTGRES: postgres://postgres:susun@127.0.0.1:5432/postgres
           SUSUN_TEST_MYSQL: mysql://root:susun@127.0.0.1:3306/susun
           SUSUN_TEST_MARIADB: mysql://root:susun@127.0.0.1:3307/susun
+          SUSUN_TEST_MSSQL: mssql://sa:Susun-Ci-2026!@127.0.0.1:1433/master
         run: >-
           pnpm exec vitest run
           src/main/db/readonly.conformance.test.ts
           src/main/db/stream.conformance.test.ts
+          src/main/db/mssql.conformance.test.ts
 
   release:
     name: Draft the release

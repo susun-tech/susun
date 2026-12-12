@@ -25,6 +25,9 @@ import type {
   TableRef,
   UpdateState
 } from './types'
+import type { DdlPlan, TableDef } from './ddl'
+import type { DbObject } from './objects'
+import type { CsvDelimiter, CsvFile, CsvImport, ImportProgress, ImportResult } from './csv'
 import type { ExportFormat, ExportProgress, ExportResult } from './export'
 import type { Filter, Order, Parameterized } from './sql'
 
@@ -37,6 +40,7 @@ export interface Api {
   dialog: DialogApi
   files: FilesApi
   export: ExportApi
+  import: ImportApi
   history: HistoryApi
   settings: SettingsApi
   updates: UpdatesApi
@@ -92,6 +96,16 @@ export interface DbApi {
   listColumnsOf(connectionId: string, tables: TableRef[]): Promise<ColumnInfo[][]>
   // Every foreign key in the database (on Postgres, in every schema but the system's).
   listForeignKeys(connectionId: string): Promise<ForeignKeyInfo[]>
+  // The table's whole definition: columns, primary key, indexes and foreign keys.
+  describeTable(connectionId: string, table: TableRef): Promise<TableDef>
+  // Runs a plan from src/shared/ddl.ts (a table created or changed) on a session of its own: in
+  // one transaction if it says so, rolled back whole if a statement fails; otherwise statement by
+  // statement, stopping at the first that fails. Rejects saying which statement (from 1) failed.
+  applyDdl(connectionId: string, plan: DdlPlan): Promise<void>
+  // The database's views, routines, triggers and events (src/shared/objects.ts).
+  listObjects(connectionId: string): Promise<DbObject[]>
+  // The script that edits one: run, it replaces the object with what the script says.
+  objectSql(connectionId: string, object: DbObject): Promise<string>
   // `sessionId` is from `openSession`, or a connection id for the connection's own session. A
   // session that has lost its connection reconnects first, unless it may have held state (an open
   // transaction, a setting, a temporary table): then the first call rejects, saying what was lost,
@@ -121,6 +135,9 @@ export interface ConnectionsApi {
 export interface DialogApi {
   // Asks the user to pick a SQLite database file. Resolves to its path, or null if cancelled.
   openSqliteFile(): Promise<string | null>
+  // Asks the user to pick an SSH private key, or a certificate or key file for TLS. Resolves to
+  // its path, or null if cancelled.
+  openKeyFile(kind: 'ssh' | 'tls'): Promise<string | null>
   // Asks the user to confirm something that can't be undone, in a native dialog whose default
   // button is Cancel. Resolves to whether they chose `confirmLabel`.
   confirm(message: string, detail: string, confirmLabel: string): Promise<boolean>
@@ -189,6 +206,25 @@ export interface ExportApi {
   cancel(id: string): Promise<void>
   // Shows a file this window exported in the system's file manager.
   reveal(path: string): Promise<void>
+}
+
+// A CSV file into a table (src/main/import.ts).
+export interface ImportApi {
+  // Asks the user for a CSV file and reads its start. Resolves to null if they cancel.
+  pickCsv(): Promise<CsvFile | null>
+  // Reads the start of a file this window picked again, split by another delimiter.
+  previewCsv(path: string, delimiter: CsvDelimiter): Promise<CsvFile>
+  // Inserts the file's records into the table, a batch at a time, all in one transaction on a
+  // connection of its own, as the account connected as: if one row is refused, none are kept.
+  // `path` must be a file this window picked. How far it is arrives as `AppApi.onImportProgress`
+  // with this `id`, and `cancel(id)` stops it, which rolls it back and resolves this to null.
+  table(
+    id: string,
+    connectionId: string,
+    path: string,
+    what: CsvImport
+  ): Promise<ImportResult | null>
+  cancel(id: string): Promise<void>
 }
 
 // Each connection's runs, kept between launches (the last 1,000).
@@ -295,6 +331,7 @@ export interface AppEvents {
   'app:chatDelta': ChatDelta
   'app:chatKeysChanged': ChatKeys
   'app:exportProgress': ExportProgress
+  'app:importProgress': ImportProgress
 }
 
 export interface AppApi {
@@ -316,6 +353,7 @@ export interface AppApi {
   onChatDelta(listener: (delta: ChatDelta) => void): () => void
   onChatKeysChanged(listener: (keys: ChatKeys) => void): () => void
   onExportProgress(listener: (progress: ExportProgress) => void): () => void
+  onImportProgress(listener: (progress: ImportProgress) => void): () => void
   // Opens the Settings window, as the app menu's Settings… does.
   openSettings(): Promise<void>
 }

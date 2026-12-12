@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type { SqlFile } from '@shared/api'
+import type { EditedTable } from '@shared/ddl'
+import type { ServerView } from '@shared/server'
 import type { Statement } from '@shared/split'
 import type { Filter, Order } from '@shared/sql'
 import type { QueryResult, TableRef } from '@shared/types'
@@ -94,6 +96,10 @@ export interface TableTabState {
   // Changed cells not saved yet, by row (the row's key values as JSON). They outlast paging,
   // sorting and filtering, since a row is found by its primary key, not its place.
   edits?: Record<string, RowEdit>
+  // The Structure view's changes not run yet: the table as edited (features/table/structure).
+  design?: EditedTable
+  // A table not made yet (New table): only its Structure view shows, and `design` is all of it.
+  creating?: true
 }
 
 // A row's unsaved changes: its primary key as read, which the UPDATE finds it by, and the new values
@@ -107,7 +113,7 @@ export type TableView = 'data' | 'structure'
 
 // What the table tab can change about itself.
 export type TableTabChanges = Partial<
-  Pick<TableTabState, 'view' | 'page' | 'order' | 'filter' | 'edits'>
+  Pick<TableTabState, 'view' | 'page' | 'order' | 'filter' | 'edits' | 'design'>
 >
 
 // An ER diagram: the tables around `table`, with their columns and the foreign keys between them.
@@ -133,7 +139,18 @@ export type DiagramScope = 'related' | 'all'
 
 export type DiagramTabChanges = Partial<Pick<DiagramTabState, 'scope' | 'positions' | 'viewport'>>
 
-export type Tab = QueryTabState | TableTabState | DiagramTabState
+// The Server tab (features/server): the server's processes, variables, status and accounts. A
+// window has at most one.
+export interface ServerTabState {
+  id: string
+  type: 'server'
+  title: string
+  view: ServerView
+  // It has no rows to select (declared so any tab's `selectedRow` can be read).
+  selectedRow?: never
+}
+
+export type Tab = QueryTabState | TableTabState | DiagramTabState | ServerTabState
 
 export interface TabsState {
   tabs: Tab[]
@@ -164,6 +181,13 @@ export interface TabsState {
   // `view` if given.
   openTable: (table: TableRef, view?: TableView) => void
   updateTable: (id: string, changes: TableTabChanges) => void
+  // Activates the Server tab, opening it in the focused pane if it isn't open, on `view` if given.
+  openServer: (view?: ServerView) => void
+  setServerView: (id: string, view: ServerView) => void
+  // Opens a tab for a new table, on its Structure view, starting from `design`.
+  openNewTable: (design: EditedTable) => void
+  // The tab's table was made, or renamed, as `table`: the tab is now on it, with no changes left.
+  tableChanged: (id: string, table: TableRef) => void
   // Activates a diagram tab on the table if one is open (the focused pane's, or else another
   // pane's), or opens one in the focused pane.
   openDiagram: (table: TableRef) => void
@@ -225,7 +249,7 @@ export function focusedTab(s: TabsState): Tab | undefined {
 // The row the Row panel shows for the tab: none while a table tab shows its structure, where its
 // rows aren't to be seen.
 export function shownRow(tab: Tab | undefined): SelectedRow | undefined {
-  if (!tab || tab.type === 'diagram') return undefined
+  if (!tab || tab.type === 'diagram' || tab.type === 'server') return undefined
   return tab.type === 'table' && tab.view !== 'data' ? undefined : tab.selectedRow
 }
 
@@ -383,6 +407,59 @@ export const useTabs = create<TabsState>()((set, get) => ({
       return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
     }),
 
+  openServer: (view) =>
+    set((s) => {
+      const existing = s.tabs.find((t) => t.type === 'server')
+      const pane = existing && paneOfTab(s.root, existing.id)
+      if (existing && pane) {
+        return {
+          tabs: view
+            ? s.tabs.map((t) => (t.id === existing.id && t.type === 'server' ? { ...t, view } : t))
+            : s.tabs,
+          root: updatePane(s.root, pane.id, (p) => ({ ...p, activeId: existing.id })),
+          focusedPaneId: pane.id
+        }
+      }
+      const tab: Tab = {
+        id: crypto.randomUUID(),
+        type: 'server',
+        title: 'Server',
+        view: view ?? 'processes'
+      }
+      return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
+    }),
+
+  setServerView: (id, view) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.id === id && t.type === 'server' ? { ...t, view } : t))
+    })),
+
+  openNewTable: (design) =>
+    set((s) => {
+      const tab: Tab = {
+        id: crypto.randomUUID(),
+        type: 'table',
+        title: 'New table',
+        table: design.table,
+        view: 'structure',
+        page: 0,
+        design,
+        creating: true
+      }
+      return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
+    }),
+
+  tableChanged: (id, table) =>
+    set((s) =>
+      updateTableTab(s, id, (t) => ({
+        ...t,
+        table: { schema: table.schema, name: table.name },
+        title: table.name,
+        design: undefined,
+        creating: undefined
+      }))
+    ),
+
   openDiagram: (table) =>
     set((s) => {
       const open = s.tabs.filter((t) => t.type === 'diagram' && sameTable(t.table, table))
@@ -427,7 +504,13 @@ export const useTabs = create<TabsState>()((set, get) => ({
   close: (tabId) =>
     set((s) => ({ tabs: s.tabs.filter((t) => t.id !== tabId), ...removeTab(s, tabId) })),
 
-  split: (tabId, side) =>
+  split: (tabId, side) => {
+    // A window has one Server tab: splitting it moves it.
+    const pane = paneOfTab(get().root, tabId)
+    if (pane && get().tabs.find((t) => t.id === tabId)?.type === 'server') {
+      get().moveTabToSide(tabId, pane.id, side)
+      return
+    }
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId)
       const pane = paneOfTab(s.root, tabId)
@@ -440,10 +523,21 @@ export const useTabs = create<TabsState>()((set, get) => ({
               ...(tab.file && { title: tab.title, file: tab.file })
             }
           : tab.type === 'table'
-            ? // The copy shows the same table, without the original's unsaved changes.
-              { ...tab, id: crypto.randomUUID(), edits: undefined }
-            : // The copy fits its own pane.
-              { ...tab, id: crypto.randomUUID(), viewport: undefined }
+            ? // The copy shows the same table, without the original's unsaved changes to its rows
+              // or structure, which a copy could later apply to the table as it no longer is. A
+              // New table's copy is a copy of its draft, as a query tab's is of its SQL.
+              tab.creating
+              ? { ...tab, id: crypto.randomUUID() }
+              : {
+                  ...tab,
+                  id: crypto.randomUUID(),
+                  edits: undefined,
+                  design: undefined
+                }
+            : tab.type === 'diagram'
+              ? // The copy fits its own pane.
+                { ...tab, id: crypto.randomUUID(), viewport: undefined }
+              : { ...tab, id: crypto.randomUUID() }
       const target = newPane([copy.id])
       return {
         tabs: [...s.tabs, copy],
@@ -451,7 +545,8 @@ export const useTabs = create<TabsState>()((set, get) => ({
         root: insertPane(s.root, pane.id, side, target),
         focusedPaneId: target.id
       }
-    }),
+    })
+  },
 
   moveToNewPane: (tabId, side) =>
     set((s) => {
@@ -544,7 +639,9 @@ export const useTabs = create<TabsState>()((set, get) => ({
 
   selectRow: (id, selectedRow) =>
     set((s) => ({
-      tabs: s.tabs.map((t) => (t.id === id && t.type !== 'diagram' ? { ...t, selectedRow } : t))
+      tabs: s.tabs.map((t) =>
+        t.id === id && (t.type === 'query' || t.type === 'table') ? { ...t, selectedRow } : t
+      )
     })),
 
   forgetRows: () =>

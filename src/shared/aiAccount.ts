@@ -43,6 +43,18 @@ create user '${AI_ACCOUNT_NAME}'@'%' identified by '${PASSWORD_PLACEHOLDER}';
 -- Only this database, and no FILE privilege, so it can't read or write the server's files.
 grant select, show view on ${quoteIdent('mysql', database || 'your_database')}.* to '${AI_ACCOUNT_NAME}'@'%';
 `,
+  mssql: (database) => `-- An account that can only read, for AI access in Susun.
+-- Run this as an admin, with a password of your own in place of ${PASSWORD_PLACEHOLDER} (SQL Server
+-- asks for upper and lower case letters, a digit and a symbol). Then add the account to this
+-- connection in Susun (Edit connection) and choose it under “AI access uses”.
+create login ${AI_ACCOUNT_NAME} with password = '${PASSWORD_PLACEHOLDER}';
+use ${quoteIdent('mssql', database || 'your_database')};
+create user ${AI_ACCOUNT_NAME} for login ${AI_ACCOUNT_NAME};
+-- db_datareader reads every table and view in this database, and nothing else. To keep a table
+-- from it:
+--   deny select on dbo.your_table to ${AI_ACCOUNT_NAME};
+alter role db_datareader add member ${AI_ACCOUNT_NAME};
+`,
   sqlite: null
 }
 

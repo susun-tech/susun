@@ -54,7 +54,7 @@ export function listTabs(s: Layout): { id: string; listed: ListedTab }[] {
           ...(panes.length > 1 && { pane: at + 1 }),
           title: tab.title,
           kind: tab.type,
-          ...(tab.type !== 'query' && { table: label(tab.table) }),
+          ...((tab.type === 'table' || tab.type === 'diagram') && { table: label(tab.table) }),
           ...(tab.type === 'query' && tab.file && { file: fileName(tab.file.path) }),
           ...(tab.type === 'query' && tab.ai && { ai: true as const }),
           ...(showing && { showing: true as const }),
@@ -102,6 +102,9 @@ export function tabContents(tab: Tab, listed: ListedTab, selection?: string): un
     }
   }
   if (tab.type === 'diagram') return { ...listed, scope: tab.scope }
+  if (tab.type === 'server') {
+    return { ...listed, view: tab.view, note: 'The server’s tools; what they show is not shared.' }
+  }
 
   const run = tab.run
   // Of the user's own run, only an error's first line: what follows it may quote a row.

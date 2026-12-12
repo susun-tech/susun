@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QueryResult } from '@shared/types'
 import type { DbClient } from './client'
-import { assertReads, ReadOnlyClient } from './readonly'
+import { assertReads, READ_ONLY_REFUSAL, ReadOnlyClient } from './readonly'
 
 const RESULT: QueryResult = { columns: ['a'], rows: [[1]], rowCount: 1, durationMs: 0 }
 
@@ -109,5 +109,36 @@ describe('ReadOnlyClient', () => {
     const { client, sent } = fake()
     await new ReadOnlyClient(client, 'sqlite').query('select 1')
     expect(sent).toEqual(['select 1'])
+  })
+})
+
+describe('SQL Server’s refused words', () => {
+  it('finds a word straight after a number, as T-SQL reads it', () => {
+    for (const sql of [
+      'select 1commit delete from t',
+      'select 0xrollback delete from t',
+      'select 1e5commit delete from t',
+      'select .5commit',
+      'select $1commit',
+      'select next value for s',
+      'select 1 from t where x = sp_who',
+      'select 1delete from t',
+      'select 1 commit',
+      'select [delete] from t',
+      'select a from t where b = 1 open c'
+    ]) {
+      expect(() => assertReads(sql, 'mssql'), sql).toThrow(READ_ONLY_REFUSAL)
+    }
+  })
+
+  it('lets a name that only contains a word go by', () => {
+    for (const sql of [
+      'select last_update, deleted_at, commits from t',
+      'select @@version as v',
+      'select opened, sender from t order by 1',
+      'select 0xdead as bytes, x1delete from t'
+    ]) {
+      expect(() => assertReads(sql, 'mssql'), sql).not.toThrow()
+    }
   })
 })

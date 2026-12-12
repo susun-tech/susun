@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  A desktop database client for PostgreSQL, MySQL and SQLite.<br>
+  A desktop database client for PostgreSQL, MySQL, SQL Server and SQLite.<br>
   SQL editor, table browser, JSON row viewer, ER diagrams and split panes, in one window.
 </p>
 
@@ -53,11 +53,39 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   so they cover the whole table, not just the page on screen.
 - Tables with a primary key can be edited in place. Changed cells stay highlighted until you
   **Save**, which applies every change in one transaction, or **Discard**.
-- The **Structure** view lists the columns with their types, nullability and defaults.
+- The **Structure** view lists a table's columns, indexes and foreign keys, and changes them:
+  rename, retype or add a column, change what it may hold or its default, change the primary key,
+  add or drop an index or a foreign key, or rename the table. **Review SQL…** shows exactly what
+  will run before it runs, and offers to open it in a query tab instead. PostgreSQL and SQLite run
+  it in one transaction, so a failure changes nothing; on SQLite, a change its `ALTER TABLE` can't
+  make rebuilds the table, keeping its rows, indexes and triggers. **New table** (in the Tables
+  header) makes a table the same way, and **SQL: Create table** in a table's menu opens the SQL
+  that makes it.
 - Right-click a table to view its data or structure, open its ER diagram, copy its name, start a
-  `SELECT`, export it, or truncate or drop it (after asking).
+  `SELECT`, export it, import a CSV file into it, or truncate or drop it (after asking).
 
-### Export
+### Views and routines
+
+- The sidebar's **Views and routines** lists the database's views, functions, procedures,
+  triggers and events (those it has: SQLite has views and triggers; PostgreSQL also materialized
+  views).
+- Click one to open the SQL that makes it in a query tab, as a script that replaces it: edit it
+  and run the tab to save the change. **+** beside each kind opens a template for a new one, and a
+  right-click drops one (after asking).
+
+### Server tools
+
+- **Server tools** in the connection menu opens a tab with the server's **Processes** (each other
+  connection, what it's running and for how long, with **Stop query** and **End connection**;
+  it can read again every 5 seconds), its **Variables** and **Status**, filtered by name, and its
+  **Users**: add one, change a password, grant or revoke SELECT, INSERT, UPDATE and DELETE on a
+  table or every table, or drop one, each shown as its SQL (with the password hidden) before it
+  runs. SQLite has no server, so it shows its settings and size.
+- A table's right-click menu has **Maintenance**: Analyze, Vacuum and Reindex on PostgreSQL;
+  Analyze, Check, Optimize and Repair on MySQL; Analyze, Check integrity and Reindex on SQLite.
+  Each runs in a query tab, which shows what it reports.
+
+### Export and import
 
 - Export rows as **CSV**, **JSON** or **SQL inserts**: a whole table from its right-click menu,
   the rows that pass a table tab's filter (in its order) from the tab's **Export** button, or a
@@ -69,6 +97,16 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   SQL inserts are written for the database you're connected to, 100 rows to a statement. They
   hold the rows only, not the table's definition.
 - A query's result exports the rows Susun kept of it, at most 10,000.
+- **Import from CSV…** in a table's right-click menu reads a CSV file into the table. Susun guesses
+  the separator (comma, semicolon, tab or pipe) and whether the first row names the columns, and
+  matches the file's fields to the table's columns by name; you can change any of it, and a
+  preview shows the first rows as they will be inserted. A column left out gets its default.
+- An empty field is NULL and `""` is an empty string, as in an export, so a file Susun exported
+  comes back as it was. The database turns each field into its column's type; `true` and `false`
+  go into MySQL's and SQLite's boolean columns as 1 and 0. The file must be UTF-8.
+- The rows go in batches on a connection of their own, all in one transaction: if the database
+  refuses one row, none of the file is kept, and Susun says which lines it was. The top bar shows
+  how far it is, and **Cancel** rolls it back.
 
 ### Row panel
 
@@ -111,9 +149,21 @@ pan and zoom stay with the tab.
   <img src="docs/images/connect-light.png" alt="The connect screen, with saved PostgreSQL, MySQL and SQLite connections on the left and the selected connection's settings on the right">
 </picture>
 
-- PostgreSQL, MySQL (and MariaDB) and SQLite.
+- PostgreSQL, MySQL (and MariaDB), SQL Server and SQLite.
+- SQL Server: SQL Server 2016 and newer, or Azure SQL, with a SQL login (not Windows
+  authentication). A query tab's script is split at `GO` lines, and each batch goes whole, as
+  SSMS sends it, so its variables last the batch. Decimals arrive as JavaScript numbers, so one
+  with more than 15 significant digits is rounded on screen, and a `datetimeoffset` shows in UTC.
+  Server tools can end another connection but not stop only its query.
 - TLS: off, require (encrypted), or verify (also checks the certificate and host name against the
-  system's trusted certificates).
+  system's trusted certificates). **Use certificate files** adds a CA to trust (such as a company's
+  own) and a client certificate and key, for a server that asks for one.
+- SSH tunnels: **Connect through an SSH server** reaches the database through a jump host, as
+  `ssh -L` does, logging in with a password, a private key file (OpenSSH format; a passphrase if it
+  has one) or your SSH agent (Pageant on Windows). The first time, Susun shows the server's host
+  key fingerprint and asks whether to trust it; it warns if that key later changes. Every tab of a
+  connection shares one SSH connection. The SSH password and passphrase are saved encrypted, like
+  the database password.
 - Saved connections keep their passwords encrypted with the system keychain.
 - Switch to a recent connection from the bar at the bottom of the sidebar.
 - If the server drops the connection, Susun reconnects the next time you run something. It never

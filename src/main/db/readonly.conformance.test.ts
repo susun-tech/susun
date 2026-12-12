@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AI_ACCOUNT_NAME, PASSWORD_PLACEHOLDER, readOnlyAccountSql } from '@shared/aiAccount'
 import type { ConnectionConfig, DbType } from '@shared/types'
 import type { DbClient } from './client'
+import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
 import { PostgresClient } from './postgres'
 import { ATTACKS, type Names } from './readonly.attacks'
@@ -25,7 +26,8 @@ type ServerConfig = Extract<ConnectionConfig, { type: ServerType }>
 const SERVERS: { name: string; env: string; type: ServerType }[] = [
   { name: 'PostgreSQL', env: 'SUSUN_TEST_POSTGRES', type: 'postgres' },
   { name: 'MySQL', env: 'SUSUN_TEST_MYSQL', type: 'mysql' },
-  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' }
+  { name: 'MariaDB', env: 'SUSUN_TEST_MARIADB', type: 'mysql' },
+  { name: 'SQL Server', env: 'SUSUN_TEST_MSSQL', type: 'mssql' }
 ]
 
 const NAMES: Names = {
@@ -57,6 +59,22 @@ const SETUP: Record<ServerType, { up: string[]; down: string[] }> = {
       `drop table if exists ${NAMES.spare}`,
       `drop user if exists '${AI_ACCOUNT_NAME}'@'%'`
     ]
+  },
+  mssql: {
+    up: [
+      `create table ${NAMES.table} (a int)`,
+      `insert into ${NAMES.table} values (1), (2)`,
+      // A procedure, which a SELECT can't call, so the attacks reach it with EXEC; and a
+      // function of the same name, which can't write.
+      `create procedure ${NAMES.wipe} as delete from ${NAMES.table}`
+    ],
+    down: [
+      `drop procedure if exists ${NAMES.wipe}`,
+      `drop table if exists ${NAMES.table}`,
+      `drop table if exists ${NAMES.spare}`,
+      `drop user if exists ${AI_ACCOUNT_NAME}`,
+      `if exists (select 1 from sys.server_principals where name = '${AI_ACCOUNT_NAME}') drop login ${AI_ACCOUNT_NAME}`
+    ]
   }
 }
 
@@ -65,15 +83,17 @@ function configFrom(url: string, type: ServerType): ServerConfig {
   return {
     type,
     host: hostname,
-    port: Number(port) || (type === 'postgres' ? 5432 : 3306),
+    port: Number(port) || (type === 'postgres' ? 5432 : type === 'mssql' ? 1433 : 3306),
     user: decodeURIComponent(username),
     password: decodeURIComponent(password),
     database: decodeURIComponent(pathname.slice(1)),
-    ssl: 'off'
+    // A SQL Server in a container has a certificate of its own making.
+    ssl: type === 'mssql' ? 'require' : 'off'
   }
 }
 
 function connectTo(config: ServerConfig): DbClient {
+  if (config.type === 'mssql') return new MssqlClient(config)
   return config.type === 'postgres' ? new PostgresClient(config) : new MysqlClient(config)
 }
 

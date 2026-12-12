@@ -159,3 +159,33 @@ describe('switching account', () => {
     expect(tab.type === 'query' && tab.sql).toBe('select 1')
   })
 })
+
+describe('splitting', () => {
+  beforeEach(() => {
+    setup()
+  })
+
+  it('copies a table tab without its unsaved structure', () => {
+    const design = {
+      table: { name: 't' },
+      columns: [],
+      primaryKey: [],
+      indexes: [],
+      foreignKeys: []
+    }
+    useTabs.getState().openTable({ name: 't' })
+    const id = useTabs.getState().tabs.at(-1)?.id ?? ''
+    useTabs.getState().updateTable(id, { design })
+    useTabs.getState().split(id, 'right')
+    const copy = useTabs.getState().tabs.at(-1) as Tab
+    expect(copy.type === 'table' && copy.design).toBe(undefined)
+  })
+
+  it('moves the Server tab rather than make a second', () => {
+    useTabs.getState().openServer()
+    const server = useTabs.getState().tabs.at(-1)?.id ?? ''
+    useTabs.getState().split(server, 'right')
+    expect(useTabs.getState().tabs.filter((t) => t.type === 'server')).toHaveLength(1)
+    expect(panes().at(-1)).toEqual({ tabs: [server], active: server })
+  })
+})

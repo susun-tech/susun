@@ -47,7 +47,10 @@ test("a table's menu opens its data", async () => {
     'ER Diagram',
     'Copy name',
     /^SQL: Select top/,
+    'SQL: Create table',
     'Export',
+    'Import from CSV…',
+    'Maintenance',
     'Truncate…',
     'Drop table…'
   ])
@@ -79,7 +82,7 @@ test("a view's menu has no ER diagram or truncate", async () => {
 test('the table tab switches between data and structure', async () => {
   await page.getByText('Structure', { exact: true }).click()
   await expect(page.getByRole('radio', { name: 'Structure', exact: true })).toBeChecked()
-  await expect(page.getByRole('cell', { name: 'author_id', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Column 3 name')).toHaveValue('author_id')
   await page.getByText('Data', { exact: true }).click()
   await expect(page.getByRole('radio', { name: 'Data', exact: true })).toBeChecked()
   await expect(page.getByRole('gridcell', { name: 'Kindred' })).toBeVisible()
@@ -162,6 +165,7 @@ test('the connection menu shows its submenus and disconnects', async () => {
   await expect(menu().getByRole('menuitem')).toHaveText([
     'Disconnect',
     'Edit connection',
+    'Server tools',
     'Switch connection'
   ])
   await item('Switch connection').hover()

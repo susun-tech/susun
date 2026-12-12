@@ -1,13 +1,22 @@
-import type { ConnectionConfig, DbType, SavedConnectionInput, SslMode } from '@shared/types'
+import type {
+  ConnectionConfig,
+  DbType,
+  SavedConnectionInput,
+  SshAuth,
+  SshConfig,
+  SslMode,
+  TlsFiles
+} from '@shared/types'
 import type { ConnectionSource } from '@renderer/store/session'
 
 export const DB_LABELS: Record<DbType, string> = {
   postgres: 'PostgreSQL',
   mysql: 'MySQL',
+  mssql: 'SQL Server',
   sqlite: 'SQLite'
 }
 
-const DEFAULT_PORTS = { postgres: '5432', mysql: '3306' }
+const DEFAULT_PORTS = { postgres: '5432', mysql: '3306', mssql: '1433' }
 
 // One of the form's logins. `id` is set once it is saved.
 export interface DraftAccount {
@@ -33,7 +42,34 @@ export interface Draft {
   aiAccess: 'off' | 'own' | number
   database: string
   ssl: SslMode
+  // Certificate files for TLS, used unless `ssl` is off.
+  tls: Required<TlsFiles>
+  // Whether the connection goes through an SSH server, and its login.
+  useSsh: boolean
+  ssh: DraftSsh
   file: string
+}
+
+export interface DraftSsh {
+  host: string
+  port: string
+  user: string
+  auth: SshAuth
+  password: string
+  keyFile: string
+  passphrase: string
+}
+
+function emptySsh(): DraftSsh {
+  return {
+    host: '',
+    port: '22',
+    user: '',
+    auth: 'password',
+    password: '',
+    keyFile: '',
+    passphrase: ''
+  }
 }
 
 export function emptyDraft(): Draft {
@@ -47,6 +83,9 @@ export function emptyDraft(): Draft {
     aiAccess: 'off',
     database: '',
     ssl: 'off',
+    tls: { ca: '', cert: '', key: '' },
+    useSsh: false,
+    ssh: emptySsh(),
     file: ''
   }
 }
@@ -64,7 +103,7 @@ export function draftFromSaved({
 }: ConnectionSource): Draft {
   if (config.type === 'sqlite')
     return { ...emptyDraft(), id, name, type: 'sqlite', file: config.file }
-  const { host, port, user, password, database, ssl } = config
+  const { host, port, user, password, database, ssl, tls, ssh } = config
   const drafts: DraftAccount[] = accounts?.length
     ? accounts.map((a) => ({ ...a }))
     : [{ user, password }]
@@ -89,7 +128,20 @@ export function draftFromSaved({
     aiAccess: aiAccess === 'account' ? (aiIndex >= 0 ? aiIndex : 'off') : (aiAccess ?? 'off'),
     database,
     // Connections saved before SSL modes existed have no `ssl`.
-    ssl: ssl ?? 'off'
+    ssl: ssl ?? 'off',
+    tls: { ca: tls?.ca ?? '', cert: tls?.cert ?? '', key: tls?.key ?? '' },
+    useSsh: Boolean(ssh),
+    ssh: ssh
+      ? {
+          host: ssh.host,
+          port: String(ssh.port),
+          user: ssh.user,
+          auth: ssh.auth,
+          password: ssh.password ?? '',
+          keyFile: ssh.keyFile ?? '',
+          passphrase: ssh.passphrase ?? ''
+        }
+      : emptySsh()
   }
 }
 
@@ -167,16 +219,61 @@ export function toConfig(draft: Draft): { config: ConnectionConfig } | { error: 
   }
   const { type, database, ssl } = draft
   const { user, password } = currentAccount(draft)
+  const ssh = draft.useSsh ? toSsh(draft.ssh) : undefined
+  if (ssh && 'error' in ssh) return ssh
+  const tls = toTls(draft)
   return {
-    config: { type, host, port, user: user.trim(), password, database: database.trim(), ssl }
+    config: {
+      type,
+      host,
+      port,
+      user: user.trim(),
+      password,
+      database: database.trim(),
+      ssl,
+      ...(tls ? { tls } : {}),
+      ...(ssh ? { ssh } : {})
+    }
   }
+}
+
+// The certificate files given, if any, while TLS is on.
+function toTls(draft: Draft): TlsFiles | undefined {
+  if (draft.ssl === 'off') return undefined
+  const files: TlsFiles = {}
+  for (const key of ['ca', 'cert', 'key'] as const) {
+    const path = draft.tls[key].trim()
+    if (path) files[key] = path
+  }
+  return Object.keys(files).length ? files : undefined
+}
+
+function toSsh(ssh: DraftSsh): SshConfig | { error: string } {
+  const host = ssh.host.trim()
+  if (!host) return { error: 'Enter the SSH server’s host name or IP address.' }
+  const port = Number(ssh.port.trim())
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return { error: 'The SSH port must be a whole number from 1 to 65535.' }
+  }
+  const user = ssh.user.trim()
+  if (!user) return { error: 'Enter the user name for the SSH server.' }
+  const config: SshConfig = { host, port, user, auth: ssh.auth }
+  if (ssh.auth === 'password') config.password = ssh.password
+  if (ssh.auth === 'key') {
+    const keyFile = ssh.keyFile.trim()
+    if (!keyFile) return { error: 'Choose the private key file for the SSH login.' }
+    config.keyFile = keyFile
+    if (ssh.passphrase) config.passphrase = ssh.passphrase
+  }
+  return config
 }
 
 // One line saying where a connection goes: "shop on db.example.com:5432", or the file name.
 export function describe(config: ConnectionConfig): string {
   if (config.type === 'sqlite') return fileName(config.file)
   const server = `${config.host}:${config.port}`
-  return config.database ? `${config.database} on ${server}` : server
+  const where = config.database ? `${config.database} on ${server}` : server
+  return config.ssh ? `${where} through ${config.ssh.host}` : where
 }
 
 // The name used when the user leaves the name field empty.

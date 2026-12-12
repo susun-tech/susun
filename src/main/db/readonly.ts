@@ -56,16 +56,88 @@ const ACTS_OUTSIDE = new RegExp(
   'i'
 )
 
+// SQL Server has no read-only transaction, and a batch can hold several statements, so a SELECT
+// could carry a COMMIT and then a write. Its statements may name none of these words, anywhere:
+// what writes, ends or leaves the transaction, runs other SQL, or reaches outside the database.
+// The rolled-back transaction around each statement is then a second check, and the account
+// (aiAccount.ts) the one that counts.
+const MSSQL_REFUSED = new Set([
+  'insert',
+  'update',
+  'delete',
+  'merge',
+  'drop',
+  'create',
+  'alter',
+  'truncate',
+  'exec',
+  'execute',
+  'grant',
+  'revoke',
+  'deny',
+  'commit',
+  'rollback',
+  'save',
+  'begin',
+  'kill',
+  'backup',
+  'restore',
+  'dbcc',
+  'bulk',
+  'openrowset',
+  'opendatasource',
+  'openquery',
+  'openxml',
+  'waitfor',
+  'shutdown',
+  'reconfigure',
+  'use',
+  'set',
+  'declare',
+  'into',
+  'go',
+  'writetext',
+  'updatetext',
+  'receive',
+  'send',
+  'checkpoint',
+  'setuser',
+  'revert',
+  'open',
+  'fetch',
+  'close',
+  'deallocate'
+])
+
+// The words of a T-SQL statement as its lexer splits them: a number (`0x` and its hex digits, or
+// digits with a point and an exponent) ends where its characters end, and what follows starts a
+// word of its own, so `1commit` is 1 and COMMIT and `0xrollback` is 0x and ROLLBACK; a name runs
+// on through letters and digits. Strings, quoted names and comments are read like the rest, so a
+// word in them is refused too: the cost of not parsing T-SQL here.
+const TSQL_TOKEN = /0x[0-9a-f]*|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d*)?|[a-z_@#][a-z0-9_@#$]*/gi
+
+function mssqlRefuses(sql: string): boolean {
+  const words = (sql.match(TSQL_TOKEN) ?? []).map((w) => w.toLowerCase())
+  return words.some(
+    (word, i) =>
+      MSSQL_REFUSED.has(word) ||
+      word.startsWith('xp_') ||
+      word.startsWith('sp_') ||
+      (word === 'next' && words[i + 1] === 'value' && words[i + 2] === 'for')
+  )
+}
+
 export const READ_ONLY_REFUSAL =
   'This session is read-only: it runs only statements that read (SELECT, WITH, VALUES, TABLE, ' +
   'SHOW, EXPLAIN, DESCRIBE).'
 
 // Throws unless the statement is one a read-only session runs.
-export function assertReads(sql: string): void {
+export function assertReads(sql: string, type?: DbType): void {
   const first = FIRST_WORD.exec(sql)?.[1].toLowerCase()
   if (
     !first ||
     !READS.has(first) ||
+    (type === 'mssql' && mssqlRefuses(sql)) ||
     EXECUTABLE_COMMENT.test(sql) ||
     WRITES_FILE.test(sql) ||
     ACTS_OUTSIDE.test(sql)
@@ -80,6 +152,8 @@ export function assertReads(sql: string): void {
 const BEGIN: Record<DbType, string[]> = {
   postgres: ['begin read only', 'select 1'],
   mysql: ['start transaction read only'],
+  // Not read-only (SQL Server has no such transaction), but rolled back all the same.
+  mssql: ['begin transaction'],
   sqlite: []
 }
 
@@ -91,18 +165,32 @@ const BEGIN: Record<DbType, string[]> = {
 export class ReadOnlyClient implements DbClient {
   private inner: DbClient
   private begin: string[]
+  private type: DbType
 
   constructor(inner: DbClient, type: DbType) {
     this.inner = inner
     this.begin = BEGIN[type]
+    this.type = type
   }
 
   async query(sql: string, params?: unknown[]): Promise<QueryResult> {
-    assertReads(sql)
+    assertReads(sql, this.type)
     if (this.begin.length === 0) return this.inner.query(sql, params)
     for (const statement of this.begin) await this.inner.query(statement)
     try {
-      return await this.inner.query(sql, params)
+      const result = await this.inner.query(sql, params)
+      // SQL Server: had the statement ended its transaction, what it did after would have stayed.
+      // Its result isn't given, and the session says so, though the checks above should make this
+      // impossible.
+      if (this.type === 'mssql') {
+        const { rows } = await this.inner.query('select @@trancount')
+        if (Number(rows[0]?.[0]) !== 1) {
+          throw new Error(
+            'The statement ended its read-only transaction, so its result is refused.'
+          )
+        }
+      }
+      return result
     } finally {
       // Also leaves a transaction the statement's error aborted. A lost connection has none.
       await this.inner.query('rollback').catch(() => undefined)

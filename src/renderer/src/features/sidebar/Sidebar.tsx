@@ -1,5 +1,11 @@
 import { useState } from 'react'
-import { AiIcon, HistoryIcon, SavedQueriesIcon, TablesIcon } from '@renderer/components/icons'
+import {
+  AiIcon,
+  HistoryIcon,
+  ObjectsIcon,
+  SavedQueriesIcon,
+  TablesIcon
+} from '@renderer/components/icons'
 import { moveFocus } from '@renderer/components/roving'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui-sdk/tooltip'
 import { SidePanel } from '@renderer/components/SidePanel'
@@ -9,18 +15,20 @@ import { useLayout, type SidebarView } from '@renderer/store/layout'
 import type { Session } from '@renderer/store/session'
 import { ConnectionBar } from './ConnectionBar'
 import { History } from './History'
+import { ObjectList } from './ObjectList'
 import { SavedQueries } from './SavedQueries'
 import { TableList } from './TableList'
 
 const VIEWS: { id: SidebarView; label: string; icon: React.JSX.Element }[] = [
   { id: 'tables', label: 'Tables', icon: <TablesIcon /> },
+  { id: 'objects', label: 'Views and routines', icon: <ObjectsIcon /> },
   { id: 'saved', label: 'Saved queries', icon: <SavedQueriesIcon /> },
   { id: 'history', label: 'Recent queries', icon: <HistoryIcon /> },
   { id: 'ai', label: 'AI activity', icon: <AiIcon /> }
 ]
 
-// The workspace's left side: the activity bar, which picks a view (tables, saved queries, recent
-// queries, AI activity), the view, and the connection bar beneath both. The AI activity button
+// The workspace's left side: the activity bar, which picks a view (tables, views and routines,
+// saved queries, recent queries, AI activity), the view, and the connection bar beneath both. The AI activity button
 // shows a dot when an AI app has done something since that view was last open. The views stay mounted while hidden,
 // so each keeps its filter and scroll, and the tables aren't fetched again.
 export function Sidebar({ session }: { session: Session }): React.JSX.Element {
@@ -76,6 +84,9 @@ export function Sidebar({ session }: { session: Session }): React.JSX.Element {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className={view === 'tables' ? 'contents' : 'hidden'}>
             <TableList connectionId={session.connectionId} />
+          </div>
+          <div className={view === 'objects' ? 'contents' : 'hidden'}>
+            <ObjectList connectionId={session.connectionId} />
           </div>
           <div className={view === 'saved' ? 'contents' : 'hidden'}>
             <SavedQueries connectionId={session.connectionId} />

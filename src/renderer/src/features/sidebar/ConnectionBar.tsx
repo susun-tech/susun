@@ -6,6 +6,7 @@ import {
   LinkIcon,
   PencilIcon,
   PowerIcon,
+  ServerIcon,
   RefreshIcon,
   SwitchIcon
 } from '@renderer/components/icons'
@@ -34,6 +35,7 @@ import {
   switchConnection
 } from '@renderer/features/workspace/connection'
 import { useSession, type Session } from '@renderer/store/session'
+import { useTabs } from '@renderer/store/tabs'
 
 // How many saved connections Switch connection lists.
 const RECENT = 6
@@ -138,6 +140,10 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
         <MenuItem onSelect={() => void editConnection()}>
           <PencilIcon />
           Edit connection
+        </MenuItem>
+        <MenuItem onSelect={() => useTabs.getState().openServer()}>
+          <ServerIcon />
+          Server tools
         </MenuItem>
         {accounts && (
           <MenuSub>

@@ -19,6 +19,7 @@ import {
 } from '@shared/types'
 import { STREAM_BATCH, type DbClient, type RowStream } from './client'
 import { CONNECT_TIMEOUT_MS, KEEPALIVE_DELAY_MS, connectError } from './errors'
+import type { Route } from './ssh'
 import { tlsOptions } from './tls'
 
 const LIST_TABLES = `
@@ -68,8 +69,8 @@ const LIST_FOREIGN_KEYS = `
 // the server is shutting down, or it timed out idle (MySQL 8.0.24 and later).
 const CLOSING_ERRORS = new Set([1927, 1053, 4031])
 
-async function connected(config: ServerConnectionConfig): Promise<Connection> {
-  const conn = await createConnection(connectionOptions(config)).catch((err) => {
+async function connected(config: ServerConnectionConfig, route?: Route): Promise<Connection> {
+  const conn = await createConnection(connectionOptions(config, route)).catch((err) => {
     throw connectError(err, config)
   })
   // A dropped connection emits 'error'; unhandled, it would crash the main process.
@@ -77,8 +78,10 @@ async function connected(config: ServerConnectionConfig): Promise<Connection> {
   return conn
 }
 
-function connectionOptions(config: ServerConnectionConfig): ConnectionOptions {
-  const tls = tlsOptions(config.ssl)
+// `route` gives the socket of an SSH tunnel, when the connection goes through one; TLS still names
+// the host.
+function connectionOptions(config: ServerConnectionConfig, route?: Route): ConnectionOptions {
+  const tls = tlsOptions(config.ssl, config.tls)
   return {
     host: config.host,
     port: config.port,
@@ -87,6 +90,7 @@ function connectionOptions(config: ServerConnectionConfig): ConnectionOptions {
     database: config.database || undefined,
     // mysql2 checks the certificate's host name only when asked to.
     ssl: tls && { ...tls, verifyIdentity: tls.rejectUnauthorized },
+    ...(route ? { stream: () => route.socket().connect() } : {}),
     connectTimeout: CONNECT_TIMEOUT_MS,
     enableKeepAlive: true,
     keepAliveInitialDelay: KEEPALIVE_DELAY_MS,
@@ -162,7 +166,11 @@ export class MysqlClient implements DbClient, RowStream {
   private running = new Set<(err: Error) => void>()
   private lostListener?: (reason: string) => void
 
-  constructor(config: ServerConnectionConfig) {
+  // `route`: an SSH tunnel's, which every connection it makes goes through (ssh.ts).
+  constructor(
+    config: ServerConnectionConfig,
+    private readonly route?: Route
+  ) {
     this.config = config
   }
 
@@ -173,7 +181,7 @@ export class MysqlClient implements DbClient, RowStream {
     if (this.config.ssl === 'verify' && isIP(this.config.host)) {
       throw new Error("MySQL's SSL Verify mode needs the server's host name, not an IP address")
     }
-    const conn = await connected(this.config)
+    const conn = await connected(this.config, this.route)
     this.conn = conn
     conn.on('error', (err) => {
       if (this.conn === conn) this.lostListener?.(err.message)
@@ -330,7 +338,7 @@ export class MysqlClient implements DbClient, RowStream {
   async cancel(): Promise<void> {
     const conn = this.conn
     if (!conn || this.running.size === 0) return
-    const other = await connected(this.config)
+    const other = await connected(this.config, this.route)
     try {
       await other.query(`KILL QUERY ${Number(conn.threadId)}`)
     } finally {

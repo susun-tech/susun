@@ -65,6 +65,7 @@ export type ChatKeys = Record<ChatProvider, boolean>
 const DIALECT: Record<DbType, string> = {
   postgres: 'PostgreSQL',
   mysql: 'MySQL or MariaDB',
+  mssql: 'SQL Server (T-SQL)',
   sqlite: 'SQLite'
 }
 

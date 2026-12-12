@@ -263,3 +263,24 @@ end`
     expect(split(`${trigger};\nselect 1`, 'sqlite')).toEqual([trigger, 'select 1'])
   })
 })
+
+describe('SQL Server batches', () => {
+  const batches = (sql: string): string[] => splitStatements(sql, 'mssql').map((s) => s.sql)
+
+  it('splits at GO lines and sends each batch whole, semicolons and all', () => {
+    expect(batches('declare @x int = 1; select @x;\ngo\nselect 2\nGO 3\n')).toEqual([
+      'declare @x int = 1; select @x;',
+      'select 2'
+    ])
+  })
+
+  it('keeps a GO inside a string, a bracketed name or a comment', () => {
+    const script = "select 'a\ngo\nb' as [x\ngo\n]\n/*\ngo\n*/\nselect 1"
+    expect(batches(script)).toEqual([script])
+  })
+
+  it('drops batches of only comments, and says where each batch starts', () => {
+    const found = splitStatements('-- note\ngo\n\n  create procedure p as select 1\ngo\n', 'mssql')
+    expect(found).toEqual([{ sql: 'create procedure p as select 1', from: 14, to: 44, line: 4 }])
+  })
+})

@@ -34,7 +34,7 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await t.close()
+  await t?.close()
   await new Promise((resolve) => server.close(resolve))
 })
 
@@ -57,6 +57,8 @@ function events(): {
 }
 
 test('a copy run from the source code can’t report, and doesn’t ask', async () => {
+  // A packaged copy has the project's token, so it can.
+  test.skip(PACKAGED, 'a packaged build can report')
   t = await launch()
   const { page } = t
   await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()

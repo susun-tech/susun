@@ -1,5 +1,5 @@
-import { DB_TYPES, SSL_MODES, type SslMode } from '@shared/types'
-import { useId } from 'react'
+import { DB_TYPES, SSH_AUTHS, SSL_MODES, type SshAuth, type SslMode } from '@shared/types'
+import { useId, useState } from 'react'
 import { PlusIcon, TrashIcon } from '@renderer/components/icons'
 import {
   Select,
@@ -10,6 +10,7 @@ import {
   SelectValue,
   SelectValueIcon
 } from '@renderer/components/ui-sdk/select'
+import { Switch } from '@renderer/components/ui-sdk/switch'
 import {
   Button,
   DbMark,
@@ -27,7 +28,8 @@ import {
   editAccount,
   removeAccount,
   withType,
-  type Draft
+  type Draft,
+  type DraftSsh
 } from './draft'
 
 // The Type dropdown's choices, so its trigger can show the chosen one's label.
@@ -232,7 +234,13 @@ export function ConnectionFields({
           <Field label="Database">
             <TextInput
               value={draft.database}
-              placeholder={draft.type === 'postgres' ? 'Same as the user name' : 'None'}
+              placeholder={
+                draft.type === 'postgres'
+                  ? 'Same as the user name'
+                  : draft.type === 'mssql'
+                    ? 'The login’s default'
+                    : 'None'
+              }
               onChange={set('database')}
             />
           </Field>
@@ -244,7 +252,189 @@ export function ConnectionFields({
               onChange={(ssl) => onChange({ ...draft, ssl })}
             />
             <p className="mt-1.5 max-w-[46ch] text-[12px] text-muted">{SSL_HINTS[draft.ssl]}</p>
+            {draft.ssl !== 'off' && <TlsFiles draft={draft} onChange={onChange} />}
           </div>
+          <SshFields draft={draft} onChange={onChange} />
+        </>
+      )}
+    </div>
+  )
+}
+
+const SSH_AUTH_LABELS: Record<SshAuth, string> = {
+  password: 'Password',
+  key: 'Key file',
+  agent: 'SSH agent'
+}
+
+// A path with a Choose… button that opens the system's file dialog.
+function FileField({
+  label,
+  value,
+  kind,
+  placeholder,
+  onChange
+}: {
+  label: string
+  value: string
+  kind: 'ssh' | 'tls'
+  placeholder?: string
+  onChange: (path: string) => void
+}): React.JSX.Element {
+  const choose = async (): Promise<void> => {
+    const path = await window.api.dialog.openKeyFile(kind)
+    if (path) onChange(path)
+  }
+  return (
+    <Field label={label}>
+      <div className="flex gap-2">
+        <TextInput
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          className="font-mono text-[12px]"
+        />
+        <Button onClick={() => void choose()}>Choose…</Button>
+      </div>
+    </Field>
+  )
+}
+
+// A CA to trust and a client certificate, for servers that need them. Hidden behind a link until
+// one is used, since most connections need none.
+function TlsFiles({
+  draft,
+  onChange
+}: {
+  draft: Draft
+  onChange: (draft: Draft) => void
+}): React.JSX.Element {
+  const used = Object.values(draft.tls).some((path) => path.trim())
+  const [shown, setShown] = useState(used)
+  const set = (key: keyof Draft['tls']) => (path: string) =>
+    onChange({ ...draft, tls: { ...draft.tls, [key]: path } })
+  if (!shown && !used) {
+    return (
+      <button
+        type="button"
+        className="focus-ring mt-2 rounded-[4px] text-[12px] text-muted hover:text-ink"
+        onClick={() => setShown(true)}
+      >
+        Use certificate files
+      </button>
+    )
+  }
+  return (
+    <div className="mt-3 flex flex-col gap-3">
+      <FileField
+        label="CA certificate"
+        kind="tls"
+        value={draft.tls.ca}
+        placeholder="None"
+        onChange={set('ca')}
+      />
+      {draft.ssl === 'require' && draft.tls.ca.trim() && (
+        <p className="-mt-2 max-w-[46ch] text-[12px] text-muted">
+          Require doesn’t check the server’s certificate, so the CA is used only with Verify.
+        </p>
+      )}
+      <FileField
+        label="Client certificate"
+        kind="tls"
+        value={draft.tls.cert}
+        placeholder="None"
+        onChange={set('cert')}
+      />
+      <FileField
+        label="Client key"
+        kind="tls"
+        value={draft.tls.key}
+        placeholder="None"
+        onChange={set('key')}
+      />
+    </div>
+  )
+}
+
+// The SSH server a connection goes through, as `ssh -L` would, and its login.
+function SshFields({
+  draft,
+  onChange
+}: {
+  draft: Draft
+  onChange: (draft: Draft) => void
+}): React.JSX.Element {
+  const ssh = draft.ssh
+  const set = (change: Partial<DraftSsh>): void =>
+    onChange({ ...draft, ssh: { ...ssh, ...change } })
+  return (
+    <div className="flex flex-col gap-3">
+      <label className="flex items-center gap-2">
+        <Switch
+          checked={draft.useSsh}
+          onCheckedChange={(useSsh) => onChange({ ...draft, useSsh })}
+        />
+        Connect through an SSH server
+      </label>
+      {draft.useSsh && (
+        <>
+          <p className="-mt-1 max-w-[46ch] text-[12px] text-muted">
+            Host and Port above are then where the SSH server finds the database: often localhost.
+          </p>
+          <div className="flex gap-3">
+            <Field label="SSH host" className="flex-1">
+              <TextInput value={ssh.host} onChange={(e) => set({ host: e.target.value })} />
+            </Field>
+            <Field label="SSH port" className="w-24">
+              <TextInput
+                value={ssh.port}
+                inputMode="numeric"
+                onChange={(e) => set({ port: e.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label="SSH user">
+            <TextInput value={ssh.user} onChange={(e) => set({ user: e.target.value })} />
+          </Field>
+          <Segmented
+            legend="SSH login"
+            value={ssh.auth}
+            options={SSH_AUTHS.map((auth) => ({ value: auth, label: SSH_AUTH_LABELS[auth] }))}
+            onChange={(auth) => set({ auth })}
+          />
+          {ssh.auth === 'password' && (
+            <Field label="SSH password">
+              <PasswordInput
+                key={`${draft.id ?? 'new'}/ssh`}
+                value={ssh.password}
+                onChange={(e) => set({ password: e.target.value })}
+              />
+            </Field>
+          )}
+          {ssh.auth === 'key' && (
+            <>
+              <FileField
+                label="Private key file"
+                kind="ssh"
+                value={ssh.keyFile}
+                placeholder="~/.ssh/id_ed25519"
+                onChange={(keyFile) => set({ keyFile })}
+              />
+              <Field label="Passphrase">
+                <PasswordInput
+                  key={`${draft.id ?? 'new'}/passphrase`}
+                  value={ssh.passphrase}
+                  placeholder="None"
+                  onChange={(e) => set({ passphrase: e.target.value })}
+                />
+              </Field>
+            </>
+          )}
+          {ssh.auth === 'agent' && (
+            <p className="max-w-[46ch] text-[12px] text-muted">
+              Logs in with the keys your SSH agent holds (Pageant on Windows).
+            </p>
+          )}
         </>
       )}
     </div>

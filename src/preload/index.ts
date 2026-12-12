@@ -36,6 +36,10 @@ const api: Api = {
     listColumns: (connectionId, table) => invoke('db:listColumns', connectionId, table),
     listColumnsOf: (connectionId, tables) => invoke('db:listColumnsOf', connectionId, tables),
     listForeignKeys: (connectionId) => invoke('db:listForeignKeys', connectionId),
+    describeTable: (connectionId, table) => invoke('db:describeTable', connectionId, table),
+    applyDdl: (connectionId, plan) => invoke('db:applyDdl', connectionId, plan),
+    listObjects: (connectionId) => invoke('db:listObjects', connectionId),
+    objectSql: (connectionId, object) => invoke('db:objectSql', connectionId, object),
     query: (sessionId, sql, params) => invoke('db:query', sessionId, sql, params),
     cancel: (sessionId) => invoke('db:cancel', sessionId)
   },
@@ -46,6 +50,7 @@ const api: Api = {
   },
   dialog: {
     openSqliteFile: () => invoke('dialog:openSqliteFile'),
+    openKeyFile: (kind) => invoke('dialog:openKeyFile', kind),
     confirm: (message, detail, confirmLabel) =>
       invoke('dialog:confirm', message, detail, confirmLabel),
     showError: (message, detail) => invoke('dialog:showError', message, detail)
@@ -64,6 +69,12 @@ const api: Api = {
       invoke('export:table', id, connectionId, format, what),
     cancel: (id) => invoke('export:cancel', id),
     reveal: (path) => invoke('export:reveal', path)
+  },
+  import: {
+    pickCsv: () => invoke('import:pickCsv'),
+    previewCsv: (path, delimiter) => invoke('import:previewCsv', path, delimiter),
+    table: (id, connectionId, path, what) => invoke('import:table', id, connectionId, path, what),
+    cancel: (id) => invoke('import:cancel', id)
   },
   history: {
     list: (connectionId) => invoke('history:list', connectionId),
@@ -113,6 +124,7 @@ const api: Api = {
     onChatDelta: (listener) => listen('app:chatDelta', listener),
     onChatKeysChanged: (listener) => listen('app:chatKeysChanged', listener),
     onExportProgress: (listener) => listen('app:exportProgress', listener),
+    onImportProgress: (listener) => listen('app:importProgress', listener),
     openSettings: () => invoke('app:openSettings')
   }
 }

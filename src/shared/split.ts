@@ -72,12 +72,68 @@ function endOfBlockComment(sql: string, i: number, nested: boolean): number {
   return sql.length
 }
 
+// A line that is `GO` alone (with an optional count, which is ignored), as sqlcmd and SSMS read it.
+const GO_LINE = /^[ \t]*go(?:[ \t]+\d+)?[ \t]*(?:--[^\n]*)?$/i
+
+// SQL Server's scripts are batches, separated by GO lines, as sqlcmd and SSMS send them: a batch
+// goes whole, since its variables last only as long as it, and CREATE PROCEDURE must start one.
+// A GO inside a string, a bracketed name or a block comment is part of it. A batch that is only
+// comments is dropped.
+function splitBatches(sql: string): Statement[] {
+  const batches: Statement[] = []
+  const n = sql.length
+  let start = 0
+  let line = 1
+  let startLine = 1
+  let i = 0
+  const finish = (end: number): void => {
+    const text = sql.slice(start, end)
+    const lead = text.length - text.trimStart().length
+    const body = text.trim()
+    if (body && !/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*$/.test(body)) {
+      const from = start + lead
+      let first = startLine
+      for (let k = start; k < from; k++) if (sql[k] === '\n') first++
+      batches.push({ sql: body, from, to: from + body.length, line: first })
+    }
+  }
+  while (i < n) {
+    const c = sql[i]
+    // At the start of a line, a GO line ends the batch.
+    if (i === 0 || sql[i - 1] === '\n') {
+      const end = endOfLine(sql, i)
+      if (GO_LINE.test(sql.slice(i, end))) {
+        finish(i)
+        start = end
+        i = end
+        startLine = line
+        continue
+      }
+    }
+    let end = -1
+    if (c === "'" || c === '"') end = endOfQuoted(sql, i, c, false)
+    else if (c === '[') end = endOfQuoted(sql, i, ']', false)
+    else if (c === '-' && sql[i + 1] === '-') end = endOfLine(sql, i)
+    else if (c === '/' && sql[i + 1] === '*') end = endOfBlockComment(sql, i, true)
+    if (end !== -1) {
+      for (let k = i; k < end; k++) if (sql[k] === '\n') line++
+      i = end
+      continue
+    }
+    if (c === '\n') line++
+    i++
+  }
+  finish(n)
+  return batches
+}
+
 // Splits a script into statements the way the database's own command-line client does (psql, the
 // mysql client, sqlite3), so semicolons inside strings, quoted names, comments, Postgres
 // dollar-quoted bodies, and the BEGIN ... END body of a trigger or routine don't end a statement.
 // MySQL's client-side `DELIMITER` command is understood and left out. Statements that are only
 // comments are dropped. Nothing is validated: what isn't SQL goes to the database as it is.
 export function splitStatements(sql: string, type: DbType): Statement[] {
+  if (type === 'mssql') return splitBatches(sql)
   const statements: Statement[] = []
   const n = sql.length
   let delimiter = ';'

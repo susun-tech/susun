@@ -8,6 +8,7 @@ import { listenForAgent } from './features/agent/actions'
 import { listenForChat } from './features/chat/chat'
 import { listenForCommands } from './commands'
 import { listenForExports } from './features/export/exports'
+import { listenForImports } from './features/import/imports'
 import { FeedbackWindow } from './features/feedback/FeedbackWindow'
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { FRAMELESS } from './platform'
@@ -28,6 +29,7 @@ if (!page) {
   listenForAgent()
   listenForChat()
   listenForExports()
+  listenForImports()
 }
 followUpdates()
 

@@ -1,7 +1,9 @@
 import { app, nativeTheme, BrowserWindow } from 'electron'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { startAgent } from './agent/server'
+import { setHostKeyCheck } from './db/ssh'
 import { registerIpc } from './ipc'
+import { askToTrustHost, sshHostKeys } from './sshHosts'
 import { setAppMenu } from './menu'
 import icon from '../../resources/icon.png?asset'
 import { startUpdates } from './updates'
@@ -27,6 +29,7 @@ void app.whenReady().then(() => {
   })
 
   registerIpc()
+  setHostKeyCheck(sshHostKeys, askToTrustHost)
   setAppMenu()
 
   // The page follows the OS theme by itself; the windows' backgrounds follow it here.

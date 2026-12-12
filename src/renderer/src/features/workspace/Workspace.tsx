@@ -4,6 +4,7 @@ import { MainArea } from '@renderer/components/SidePanel'
 import { IconButton } from '@renderer/components/ui'
 import { ChatPanel } from '@renderer/features/chat/ChatPanel'
 import { ExportStatus } from '@renderer/features/export/ExportStatus'
+import { ImportDialog } from '@renderer/features/import/ImportDialog'
 import { RowPanel } from '@renderer/features/json-viewer/RowPanel'
 import { FRAMELESS } from '@renderer/platform'
 import { Sidebar } from '@renderer/features/sidebar/Sidebar'
@@ -65,6 +66,7 @@ export function Workspace({ session }: { session: Session }): React.JSX.Element 
         {showRow && <RowPanel />}
         {showChat && <ChatPanel />}
       </div>
+      <ImportDialog connectionId={session.connectionId} />
     </div>
   )
 }

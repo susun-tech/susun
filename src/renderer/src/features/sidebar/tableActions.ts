@@ -1,6 +1,11 @@
+import { tableSql } from '@shared/ddl'
+import type { Maintenance } from '@shared/server'
+import { splitStatements } from '@shared/split'
 import { dropSql, selectTopSql, truncateSql } from '@shared/sql'
 import type { DbType, TableInfo } from '@shared/types'
-import { sameTable, useTabs } from '@renderer/store/tabs'
+import { useSession } from '@renderer/store/session'
+import { runQuery } from '@renderer/features/query/run'
+import { focusedTab, sameTable, useTabs } from '@renderer/store/tabs'
 
 // What a table's right-click menu in the Tables view does. Changes run on the connection's own
 // session, after a native confirmation; a failure is shown in a native dialog.
@@ -27,6 +32,30 @@ export function erDiagram(table: TableInfo): void {
 // Opens a query tab with a SELECT of the table's first rows, not run.
 export function selectTop(type: DbType, table: TableInfo): void {
   useTabs.getState().openQuery(undefined, selectTopSql(type, table))
+}
+
+// Opens a query tab with the statements that make the table as it is now, not run.
+export async function createSql(
+  connectionId: string,
+  type: DbType,
+  table: TableInfo
+): Promise<void> {
+  try {
+    const def = await window.api.db.describeTable(connectionId, table)
+    useTabs.getState().openQuery(undefined, `${tableSql(type, def).join(';\n\n')};\n`)
+  } catch (err) {
+    await window.api.dialog.showError(`Couldn’t read “${shownName(table)}”`, (err as Error).message)
+  }
+}
+
+// Runs a maintenance statement (Analyze, Vacuum, Check, ...) in a new query tab, where what it
+// reports shows as a result.
+export function maintain(connectionId: string, type: DbType, item: Maintenance): void {
+  useTabs.getState().openQuery(undefined, `${item.sql};\n`)
+  const tab = focusedTab(useTabs.getState())
+  if (tab?.type === 'query') {
+    void runQuery(connectionId, tab.id, splitStatements(tab.sql, type))
+  }
 }
 
 export function copyName(table: TableInfo): void {
@@ -57,7 +86,10 @@ export async function truncate(
     'The table stays, empty. This can’t be undone.',
     type === 'sqlite' ? 'Delete rows' : 'Truncate'
   )
-  if (confirmed) await run(connectionId, truncateSql(type, table), `Couldn’t empty “${name}”`)
+  if (!confirmed) return
+  if (await run(connectionId, truncateSql(type, table), `Couldn’t empty “${name}”`)) {
+    useSession.getState().dataChanged()
+  }
 }
 
 // Drops the table or view, once the user confirms; then closes its tabs (its data and its diagrams)
@@ -81,7 +113,9 @@ export async function drop(
   if (!(await run(connectionId, dropSql(type, table), `Couldn’t drop “${name}”`))) return
   const { tabs, close } = useTabs.getState()
   for (const tab of tabs) {
-    if (tab.type !== 'query' && sameTable(tab.table, table)) close(tab.id)
+    if ((tab.type === 'table' || tab.type === 'diagram') && sameTable(tab.table, table)) {
+      close(tab.id)
+    }
   }
   dropped()
 }

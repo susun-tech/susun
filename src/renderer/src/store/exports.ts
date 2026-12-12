@@ -1,14 +1,20 @@
 import { create } from 'zustand'
 import type { ExportFormat } from '@shared/export'
 
-// An export this window started. Running ones are a table's; a query result's is done at once.
+// An export or import this window started. Running exports are a table's; a query result's is
+// done at once. An import is always of a CSV file into a table.
 export interface ExportJob {
   id: string
+  kind: 'export' | 'import'
   // The table's name, or the query tab's title.
   name: string
   format: ExportFormat
+  // An import's file name.
+  file?: string
+  // How much of an import's file is read, 0 to 1.
+  fraction?: number
   state: 'running' | 'done' | 'failed'
-  // Rows written so far, or in all once done.
+  // Rows written (or inserted) so far, or in all once done.
   rows: number
   // The file, once done.
   path?: string

@@ -28,9 +28,11 @@ import {
   Power,
   RotateCw,
   Scan,
+  Server,
   Sparkles,
   Spline,
   Square,
+  SquareFunction,
   Table2,
   Trash2,
   type LucideIcon,
@@ -90,6 +92,7 @@ export const SwitchIcon = sized(ArrowLeftRight, NORMAL)
 export const AccountIcon = sized(UserRound, NORMAL)
 export const FolderOpenIcon = sized(FolderOpen, NORMAL)
 export const TrashIcon = sized(Trash2, NORMAL)
+export const ServerIcon = sized(Server, NORMAL)
 // A table's pages.
 export const PreviousIcon = sized(ChevronLeft, NORMAL)
 export const NextIcon = sized(ChevronRight, NORMAL)
@@ -103,6 +106,7 @@ export const CollapseAllIcon = sized(ChevronsDownUp, NORMAL)
 export const ExpandAllIcon = sized(ChevronsUpDown, NORMAL)
 
 export const TablesIcon = sized(Database, LARGE)
+export const ObjectsIcon = sized(SquareFunction, LARGE)
 export const SavedQueriesIcon = sized(FileCode, LARGE)
 export const HistoryIcon = sized(History, LARGE)
 export const AiIcon = sized(Sparkles, LARGE)

@@ -19,6 +19,7 @@ import {
 import { STREAM_BATCH, type DbClient, type RowStream } from './client'
 import { stopsAtLimit } from './limit'
 import { CONNECT_TIMEOUT_MS, KEEPALIVE_DELAY_MS, NOT_POSTGRES, connectError } from './errors'
+import type { Route, TunnelSocket } from './ssh'
 import { tlsOptions } from './tls'
 
 // relkind: r table, p partitioned table, f foreign table, v view, m materialized view.
@@ -132,7 +133,8 @@ function read(
   })
 }
 
-function clientConfig(config: ServerConnectionConfig): ClientConfig {
+// `route` gives the sockets of an SSH tunnel, when the connection goes through one.
+function clientConfig(config: ServerConnectionConfig, route?: Route): ClientConfig {
   return {
     host: config.host,
     port: config.port,
@@ -140,11 +142,11 @@ function clientConfig(config: ServerConnectionConfig): ClientConfig {
     password: config.password,
     database: config.database || undefined,
     // Explicitly false when off: left undefined, pg would read PGSSLMODE from the environment.
-    ssl: tlsOptions(config.ssl) ?? false,
+    ssl: tlsOptions(config.ssl, config.tls) ?? false,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     keepAlive: true,
     keepAliveInitialDelayMillis: KEEPALIVE_DELAY_MS,
-    stream: () => new GuardedSocket(),
+    stream: () => guarded(route ? route.socket() : new Socket()),
     application_name: 'Susun',
     types: TYPES
   }
@@ -153,23 +155,25 @@ function clientConfig(config: ServerConnectionConfig): ClientConfig {
 // pg parses what the server sends in the socket's 'data' handler, and on bytes that aren't the
 // Postgres protocol (as when the port is a MySQL server's) it throws there, where nothing can catch
 // it: the main process would get an uncaught exception and the connect would never settle. This
-// socket turns such a throw into a socket error, which fails the connect (or the query) instead.
-class GuardedSocket extends Socket {
-  override emit(event: string | symbol, ...args: unknown[]): boolean {
+// guard turns such a throw into a socket error, which fails the connect (or the query) instead.
+function guarded<T extends Socket | TunnelSocket>(socket: T): T {
+  const emit = socket.emit.bind(socket)
+  socket.emit = ((event: string | symbol, ...args: unknown[]): boolean => {
     try {
-      return super.emit(event, ...args)
+      return emit(event, ...args)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      this.destroy(
+      socket.destroy(
         Object.assign(new Error(`Not the PostgreSQL protocol: ${message}`), { code: NOT_POSTGRES })
       )
       return true
     }
-  }
+  }) as typeof socket.emit
+  return socket
 }
 
-async function connected(config: ServerConnectionConfig): Promise<Client> {
-  const client = new Client(clientConfig(config))
+async function connected(config: ServerConnectionConfig, route?: Route): Promise<Client> {
+  const client = new Client(clientConfig(config, route))
   // A dropped connection emits 'error'; unhandled, it would crash the main process.
   client.on('error', (err) => console.error('postgres connection error:', err.message))
   await client.connect().catch((err) => {
@@ -186,12 +190,16 @@ export class PostgresClient implements DbClient, RowStream {
   private running = 0
   private lostListener?: (reason: string) => void
 
-  constructor(config: ServerConnectionConfig) {
+  // `route`: an SSH tunnel's, which every connection it makes goes through (ssh.ts).
+  constructor(
+    config: ServerConnectionConfig,
+    private readonly route?: Route
+  ) {
     this.config = config
   }
 
   async connect(): Promise<void> {
-    const client = await connected(this.config)
+    const client = await connected(this.config, this.route)
     this.client = client
     client.on('error', (err) => this.lost(client, err.message))
     client.on('end', () => this.lost(client, 'Connection terminated'))
@@ -359,7 +367,7 @@ export class PostgresClient implements DbClient, RowStream {
   // request". An open transaction stays open, in the aborted state.
   async cancel(): Promise<void> {
     if (this.running === 0 || this.pid === undefined) return
-    const other = await connected(this.config)
+    const other = await connected(this.config, this.route)
     try {
       await other.query('select pg_cancel_backend($1)', [this.pid])
     } finally {

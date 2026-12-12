@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  beginSql,
   countSql,
   dropSql,
   qualifiedName,
@@ -163,5 +164,42 @@ describe('selectAllSql', () => {
       sql: 'select * from `orders` where `status` = ? order by `id` desc',
       params: ['paid']
     })
+  })
+})
+
+describe('SQL Server', () => {
+  const table = { schema: 'dbo', name: 'a]b' }
+
+  it('quotes names in brackets and starts transactions with BEGIN TRANSACTION', () => {
+    expect(quoteIdent('mssql', 'a]b')).toBe('[a]]b]')
+    expect(qualifiedName('mssql', table)).toBe('[dbo].[a]]b]')
+    expect(beginSql('mssql')).toBe('begin transaction')
+    expect(beginSql('postgres')).toBe('begin')
+  })
+
+  it('uses TOP, and OFFSET ... FETCH with an ORDER BY it needs', () => {
+    expect(selectTopSql('mssql', table)).toBe('select top 100 * from [dbo].[a]]b];')
+    expect(selectPageSql('mssql', table, { order: [], limit: 101, offset: 200 }).sql).toBe(
+      'select * from [dbo].[a]]b] order by (select null) offset 200 rows fetch next 101 rows only'
+    )
+    expect(
+      selectPageSql('mssql', table, {
+        order: [{ column: 'id', direction: 'desc' }],
+        limit: 10,
+        offset: 0
+      }).sql
+    ).toBe('select * from [dbo].[a]]b] order by [id] desc offset 0 rows fetch next 10 rows only')
+  })
+
+  it('numbers @p placeholders, and escapes [ in LIKE', () => {
+    expect(
+      selectAllSql('mssql', table, { filter: { column: 'n', operator: 'contains', value: '[x]%' } })
+    ).toEqual({
+      sql: "select * from [dbo].[a]]b] where cast([n] as nvarchar(max)) like @p1 escape '!'",
+      params: ['%![x]!%%']
+    })
+    expect(
+      updateRowSql('mssql', table, [{ column: 'n', value: 1 }], [{ column: 'id', value: 2 }]).sql
+    ).toBe('update [dbo].[a]]b] set [n] = @p1 where [id] = @p2')
   })
 })

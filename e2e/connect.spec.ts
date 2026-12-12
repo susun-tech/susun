@@ -17,7 +17,7 @@ test('the Type dropdown lists the databases and changes the form', async () => {
 
   await type.click()
   const options = page.getByRole('option')
-  await expect(options).toHaveText(['PostgreSQL', 'MySQL', 'SQLite'])
+  await expect(options).toHaveText(['PostgreSQL', 'MySQL', 'SQL Server', 'SQLite'])
   await page.getByRole('option', { name: 'MySQL' }).click()
   await expect(options).toHaveCount(0)
   await expect(type).toHaveText(/MySQL/)
@@ -27,6 +27,8 @@ test('the Type dropdown lists the databases and changes the form', async () => {
   await type.focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('option', { name: 'SQLite' })).toBeVisible()
+  // From MySQL, past SQL Server.
+  await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(type).toHaveText(/SQLite/)

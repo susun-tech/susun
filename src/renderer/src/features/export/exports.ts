@@ -17,7 +17,14 @@ function fail(id: string, err: Error): void {
 }
 
 function start(name: string, format: ExportFormat): ExportJob {
-  const job: ExportJob = { id: crypto.randomUUID(), name, format, state: 'running', rows: 0 }
+  const job: ExportJob = {
+    id: crypto.randomUUID(),
+    kind: 'export',
+    name,
+    format,
+    state: 'running',
+    rows: 0
+  }
   useExports.getState().add(job)
   return job
 }

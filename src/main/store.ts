@@ -57,7 +57,15 @@ const MIGRATIONS = [
   )`,
   // AI access: an accounts id (AI apps' queries log in as it), 'own' (as the account connected
   // as), or null (AI apps may not read this database).
-  `alter table connections add column ai_account text`
+  `alter table connections add column ai_account text`,
+  // SSH tunnels: the login's password and key passphrase, and the host keys the user trusted.
+  `alter table connections add column ssh_secret blob; -- {password, passphrase} as JSON, encrypted
+  create table ssh_hosts ( -- SSH servers' host keys, as the user trusted them (sshHosts.ts)
+    host text not null,
+    port integer not null,
+    fingerprint text not null, -- SHA256:..., as OpenSSH prints it
+    primary key (host, port)
+  )`
 ]
 
 let db: Database.Database | undefined

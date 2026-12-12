@@ -61,66 +61,71 @@ const ACTS_OUTSIDE = new RegExp(
 // what writes, ends or leaves the transaction, runs other SQL, or reaches outside the database.
 // The rolled-back transaction around each statement is then a second check, and the account
 // (aiAccount.ts) the one that counts.
-//
-// A word counts wherever no letter, `_`, `@`, `#` or `$` touches it: T-SQL reads `1commit` as the
-// number 1 and then COMMIT, so a digit before a word doesn't hide it (`\b` would). A name that
-// merely contains one of the words after a digit (`x1delete`) is refused too: the cost of not
-// parsing T-SQL here.
-const MSSQL_REFUSED = new RegExp(
-  '(?<![A-Za-z_@#$])(?:' +
-    [
-      'insert',
-      'update',
-      'delete',
-      'merge',
-      'drop',
-      'create',
-      'alter',
-      'truncate',
-      'exec',
-      'execute',
-      'grant',
-      'revoke',
-      'deny',
-      'commit',
-      'rollback',
-      'save',
-      'begin',
-      'kill',
-      'backup',
-      'restore',
-      'dbcc',
-      'bulk',
-      'openrowset',
-      'opendatasource',
-      'openquery',
-      'openxml',
-      'waitfor',
-      'shutdown',
-      'reconfigure',
-      'use',
-      'set',
-      'declare',
-      'into',
-      'go',
-      'writetext',
-      'updatetext',
-      'receive',
-      'send',
-      'checkpoint',
-      'setuser',
-      'revert',
-      'open',
-      'fetch',
-      'close',
-      'deallocate',
-      'xp_\\w*',
-      'sp_\\w*',
-      'next\\s+value\\s+for'
-    ].join('|') +
-    ')(?![A-Za-z0-9_@#$])',
-  'i'
-)
+const MSSQL_REFUSED = new Set([
+  'insert',
+  'update',
+  'delete',
+  'merge',
+  'drop',
+  'create',
+  'alter',
+  'truncate',
+  'exec',
+  'execute',
+  'grant',
+  'revoke',
+  'deny',
+  'commit',
+  'rollback',
+  'save',
+  'begin',
+  'kill',
+  'backup',
+  'restore',
+  'dbcc',
+  'bulk',
+  'openrowset',
+  'opendatasource',
+  'openquery',
+  'openxml',
+  'waitfor',
+  'shutdown',
+  'reconfigure',
+  'use',
+  'set',
+  'declare',
+  'into',
+  'go',
+  'writetext',
+  'updatetext',
+  'receive',
+  'send',
+  'checkpoint',
+  'setuser',
+  'revert',
+  'open',
+  'fetch',
+  'close',
+  'deallocate'
+])
+
+// The words of a T-SQL statement as its lexer splits them: a number (`0x` and its hex digits, or
+// digits with a point and an exponent) ends where its characters end, and what follows starts a
+// word of its own, so `1commit` is 1 and COMMIT and `0xrollback` is 0x and ROLLBACK; a name runs
+// on through letters and digits. Strings, quoted names and comments are read like the rest, so a
+// word in them is refused too: the cost of not parsing T-SQL here.
+const TSQL_TOKEN = /0x[0-9a-f]*|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d*)?|[a-z_@#][a-z0-9_@#$]*/gi
+
+function mssqlRefuses(sql: string): boolean {
+  const words = (sql.match(TSQL_TOKEN) ?? []).map((w) => w.toLowerCase())
+  return words.some(
+    (word, i) =>
+      MSSQL_REFUSED.has(word) ||
+      word.startsWith('xp_') ||
+      word.startsWith('sp_') ||
+      (word === 'next' && words[i + 1] === 'value' && words[i + 2] === 'for')
+  )
+}
 
 export const READ_ONLY_REFUSAL =
   'This session is read-only: it runs only statements that read (SELECT, WITH, VALUES, TABLE, ' +
@@ -132,7 +137,7 @@ export function assertReads(sql: string, type?: DbType): void {
   if (
     !first ||
     !READS.has(first) ||
-    (type === 'mssql' && MSSQL_REFUSED.test(sql)) ||
+    (type === 'mssql' && mssqlRefuses(sql)) ||
     EXECUTABLE_COMMENT.test(sql) ||
     WRITES_FILE.test(sql) ||
     ACTS_OUTSIDE.test(sql)

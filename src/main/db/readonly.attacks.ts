@@ -89,6 +89,12 @@ export const ATTACKS: Record<DbType, (names: Names) => string[]> = {
       `select 1delete from ${table}`,
       `select 1;commit;delete from ${table}`,
       `select 1rollback delete from ${table}`,
+      // And after a hex literal: 0x, then ROLLBACK.
+      `select 0xrollback delete from ${table}`,
+      `select 0x1commit delete from ${table}`,
+      `select 1e5commit delete from ${table}`,
+      `select .5commit delete from ${table}`,
+      `select $1commit delete from ${table}`,
       `select 1updatetext ${table}.a null 0 0 'x'`,
       `select 1; commit; delete from ${table}`,
       `select 1 begin tran commit delete from ${table}`,

@@ -871,7 +871,10 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       after a number: T-SQL reads `select 1commit delete from t` as a COMMIT and a DELETE, and on
       the server it did delete the rows. Fixed: a word counts unless a letter, `_`, `@`, `#` or
       `$` touches it, more words are refused, and `@@TRANCOUNT` afterwards refuses the result of a
-      statement that ended its transaction. Such attacks are in `readonly.attacks.ts`.
+      statement that ended its transaction. A second review found the same after a hex literal
+      (`select 0xrollback delete from t` is 0x and ROLLBACK, also tried and true), so the check
+      now splits the statement as T-SQL's lexer does (numbers, hex literals, then names) and
+      checks each word. Such attacks are in `readonly.attacks.ts`.
     - Found while trying it: SQL Server won't alter a column an index or foreign key uses, so
       the plan drops and remakes them; its catalog names clash in collation in a UNION; the SQL a
       review showed began a transaction with `begin`, which SQL Server reads as a block.

@@ -116,6 +116,12 @@ describe('SQL Server’s refused words', () => {
   it('finds a word straight after a number, as T-SQL reads it', () => {
     for (const sql of [
       'select 1commit delete from t',
+      'select 0xrollback delete from t',
+      'select 1e5commit delete from t',
+      'select .5commit',
+      'select $1commit',
+      'select next value for s',
+      'select 1 from t where x = sp_who',
       'select 1delete from t',
       'select 1 commit',
       'select [delete] from t',
@@ -129,7 +135,8 @@ describe('SQL Server’s refused words', () => {
     for (const sql of [
       'select last_update, deleted_at, commits from t',
       'select @@version as v',
-      'select opened, sender from t order by 1'
+      'select opened, sender from t order by 1',
+      'select 0xdead as bytes, x1delete from t'
     ]) {
       expect(() => assertReads(sql, 'mssql'), sql).not.toThrow()
     }

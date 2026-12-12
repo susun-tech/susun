@@ -6,11 +6,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 ## Open decisions (ask the user before acting)
 
 - Firebird (step 17): the pure JavaScript driver, `node-firebird`, is MPL-2.0, which isn't among
-  the licenses Susun allows (MIT, ISC, BSD, Apache-2.0); the MIT driver,
+  the licenses Susun allows (MIT, ISC, BSD, Apache-2.0, the Unlicense); the MIT driver,
   `node-firebird-driver-native`, needs Firebird's own client library installed on each machine.
   The user chose to skip Firebird for now (12 Dec 2026).
-- Licenses: ssh2 brought `tweetnacl`, under the Unlicense (a public-domain dedication), which isn't
-  among the licenses CLAUDE.md lists, though it asks for less than MIT.
 
 - Packaging (step 13): the exact project email address for the Linux packages' maintainer (the user
   chose a project address on susun.tech, 5 Dec 2026, rather than a personal one).
@@ -36,6 +34,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 - **MIT** (the user's choice, 10 Nov 2026, after a day on Apache-2.0 with a NOTICE file forks had to
   keep). Anyone may use, fork, change and ship Susun, closed-source included, keeping only the license
   and its copyright notice.
+- **The Unlicense is allowed for dependencies** (the user's choice, 12 Dec 2026): `tweetnacl`, which
+  ssh2 brings through `bcrypt-pbkdf`, is under it. It gives the code to the public domain and asks
+  nothing, not even a notice, so it fits an MIT app; CLAUDE.md lists it with the others.
 - **UI SDK for menus, selects, tooltips, the switch and segmented controls; Lucide for icons** (the
   user's choices: shadcn/ui on Base UI until 5 Dec 2026, then Vercel's UI SDK, `@ui-sdk/react`, in beta
   and pinned). Its unstyled parts are wrapped in `components/ui-sdk/` in Susun's compact look and

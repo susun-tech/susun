@@ -138,7 +138,7 @@ Two TypeScript projects: `tsconfig.node.json` (main, preload, shared, vite confi
 
 ## License
 
-MIT (`LICENSE`). Code and dependencies need a license that allows that (MIT, ISC, BSD or Apache-2.0); GPL code, Beekeeper Studio's included, can't go in, since it would make the app GPL.
+MIT (`LICENSE`). Code and dependencies need a license that allows that (MIT, ISC, BSD, Apache-2.0 or the Unlicense, a public-domain dedication the user allowed on 12 Dec 2026 for `tweetnacl`, which ssh2 brings); GPL code, Beekeeper Studio's included, can't go in, since it would make the app GPL.
 
 ## Beekeeper Studio reference and licensing
 

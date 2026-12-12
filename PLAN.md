@@ -5,6 +5,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 ## Open decisions (ask the user before acting)
 
+- SQL Server (step 17): testing it needs a server, and none is on this machine; Microsoft's Docker
+  image (`mcr.microsoft.com/mssql/server`) is a large download, which needs the user's yes.
+- Firebird (step 17): the pure JavaScript driver, `node-firebird`, is MPL-2.0, which isn't among
+  the licenses Susun allows (MIT, ISC, BSD, Apache-2.0); the MIT driver,
+  `node-firebird-driver-native`, needs Firebird's own client library installed on each machine.
+
 - Packaging (step 13): the exact project email address for the Linux packages' maintainer (the user
   chose a project address on susun.tech, 5 Dec 2026, rather than a personal one).
 
@@ -829,8 +835,28 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - Not done: editors with fields (a routine's parameters, a trigger's timing) as HeidiSQL has,
       Postgres sequences, types and extensions, MySQL's DEFINER changed on the way, a routine's
       body hidden from an account without SHOW CREATE ROUTINE (refused, saying why).
-  - [ ] Server tools: the process list with Kill, server variables and status, table maintenance
-    (analyze, optimize, check, repair) and a user and privilege manager.
+  - [x] Server tools (12 Dec 2026): the process list with Kill, server variables and status, table
+    maintenance (analyze, optimize, check, repair) and a user and privilege manager. Checked
+    against HeidiSQL 12.23's release notes (its help says nothing of them): it also shows
+    processes' memory and program, edits variables, and has a role manager for Postgres.
+    - A Server tab (connection menu, Server tools; `features/server/`, a tab type of its own, one
+      per window): Processes (`pg_stat_activity`, MySQL's processlist) with Stop query and End
+      connection after a confirmation, refreshed every 5 seconds if asked; Variables and Status
+      in the result grid, filtered by name; Users (Postgres's login roles, MySQL's user@host):
+      add, change password, grant or revoke SELECT, INSERT, UPDATE, DELETE on a table or every
+      table, drop. Each account form shows its SQL with the password hidden and runs it through
+      `applyDdl`. A Postgres drop runs DROP OWNED first, which the dialog says. SQLite shows its
+      pragmas and size. The SQL is in `src/shared/server.ts`.
+    - Maintenance in a table's menu runs its statement in a query tab, so what it reports shows.
+    - Found while trying it: MariaDB's mysql.user has no `account_locked`; the list keeps to user
+      and host.
+    - Tried for real: every statement on PostgreSQL 18, MariaDB 13 and SQLite, an account made,
+      granted, logged in as and dropped, and Kill stopping another connection's sleep
+      (`server.conformance.test.ts`); the tab in the built app on SQLite and PostgreSQL 18. Not
+      tried: MySQL itself.
+    - Not done: editing a variable (SET GLOBAL, ALTER SYSTEM), roles and role membership, column,
+      schema and database privileges, privileges other than the four, account locking and
+      expiry, memory per process.
   - [ ] More databases: SQL Server first (the `mssql` or `tedious` driver, MIT), then Firebird.
     Each needs its client, its SQL in `sql.ts` and `split.ts`, its read-only transaction and attacks.
   - Where it would run (the user, 10 Dec 2026): a company network reached only over VPN, in one of

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { maintenanceOf } from '@shared/server'
 import { SELECT_TOP_ROWS } from '@shared/sql'
 import type { DbType, TableInfo, TableRef } from '@shared/types'
 import {
@@ -35,6 +36,7 @@ import {
   copyName,
   createSql,
   drop,
+  maintain,
   erDiagram,
   selectTop,
   truncate,
@@ -378,6 +380,18 @@ function TableMenu({
         </MenuSubContent>
       </MenuSub>
       {!view && <MenuItem onSelect={() => void importCsv(table)}>Import from CSV…</MenuItem>}
+      {!view && (
+        <MenuSub>
+          <MenuSubTrigger>Maintenance</MenuSubTrigger>
+          <MenuSubContent aria-label="Maintenance">
+            {maintenanceOf(type, table).map((item) => (
+              <MenuItem key={item.label} onSelect={() => maintain(connectionId, type, item)}>
+                {item.label}
+              </MenuItem>
+            ))}
+          </MenuSubContent>
+        </MenuSub>
+      )}
       <MenuSeparator />
       {!view && (
         <MenuItem destructive onSelect={() => void truncate(connectionId, type, table)}>

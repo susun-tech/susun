@@ -44,6 +44,7 @@ function focusFocusedPane(): void {
 // A tab's tooltip: a query file's path, or a table's schema-qualified name.
 function tabTitle(tab: Tab): string {
   if (tab.type === 'query') return tab.file?.path ?? tab.title
+  if (tab.type === 'server') return 'The server’s processes, variables, status and accounts'
   const name = tab.table.schema ? `${tab.table.schema}.${tab.table.name}` : tab.table.name
   return tab.type === 'diagram' ? `ER diagram of ${name}` : name
 }

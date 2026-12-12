@@ -1,8 +1,11 @@
 import { createTableSql } from '@shared/ddl'
+import type { Maintenance } from '@shared/server'
+import { splitStatements } from '@shared/split'
 import { dropSql, selectTopSql, truncateSql } from '@shared/sql'
 import type { DbType, TableInfo } from '@shared/types'
 import { useSession } from '@renderer/store/session'
-import { sameTable, useTabs } from '@renderer/store/tabs'
+import { runQuery } from '@renderer/features/query/run'
+import { focusedTab, sameTable, useTabs } from '@renderer/store/tabs'
 
 // What a table's right-click menu in the Tables view does. Changes run on the connection's own
 // session, after a native confirmation; a failure is shown in a native dialog.
@@ -42,6 +45,16 @@ export async function createSql(
     useTabs.getState().openQuery(undefined, `${createTableSql(type, def).join(';\n\n')};\n`)
   } catch (err) {
     await window.api.dialog.showError(`Couldn’t read “${shownName(table)}”`, (err as Error).message)
+  }
+}
+
+// Runs a maintenance statement (Analyze, Vacuum, Check, ...) in a new query tab, where what it
+// reports shows as a result.
+export function maintain(connectionId: string, type: DbType, item: Maintenance): void {
+  useTabs.getState().openQuery(undefined, `${item.sql};\n`)
+  const tab = focusedTab(useTabs.getState())
+  if (tab?.type === 'query') {
+    void runQuery(connectionId, tab.id, splitStatements(tab.sql, type))
   }
 }
 
@@ -100,7 +113,9 @@ export async function drop(
   if (!(await run(connectionId, dropSql(type, table), `Couldn’t drop “${name}”`))) return
   const { tabs, close } = useTabs.getState()
   for (const tab of tabs) {
-    if (tab.type !== 'query' && sameTable(tab.table, table)) close(tab.id)
+    if ((tab.type === 'table' || tab.type === 'diagram') && sameTable(tab.table, table)) {
+      close(tab.id)
+    }
   }
   dropped()
 }

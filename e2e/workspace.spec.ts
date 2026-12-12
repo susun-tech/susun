@@ -50,6 +50,7 @@ test("a table's menu opens its data", async () => {
     'SQL: Create table',
     'Export',
     'Import from CSV…',
+    'Maintenance',
     'Truncate…',
     'Drop table…'
   ])
@@ -164,6 +165,7 @@ test('the connection menu shows its submenus and disconnects', async () => {
   await expect(menu().getByRole('menuitem')).toHaveText([
     'Disconnect',
     'Edit connection',
+    'Server tools',
     'Switch connection'
   ])
   await item('Switch connection').hover()

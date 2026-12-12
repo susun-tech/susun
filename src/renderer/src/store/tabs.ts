@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { SqlFile } from '@shared/api'
 import type { EditedTable } from '@shared/ddl'
+import type { ServerView } from '@shared/server'
 import type { Statement } from '@shared/split'
 import type { Filter, Order } from '@shared/sql'
 import type { QueryResult, TableRef } from '@shared/types'
@@ -138,7 +139,18 @@ export type DiagramScope = 'related' | 'all'
 
 export type DiagramTabChanges = Partial<Pick<DiagramTabState, 'scope' | 'positions' | 'viewport'>>
 
-export type Tab = QueryTabState | TableTabState | DiagramTabState
+// The Server tab (features/server): the server's processes, variables, status and accounts. A
+// window has at most one.
+export interface ServerTabState {
+  id: string
+  type: 'server'
+  title: string
+  view: ServerView
+  // It has no rows to select (declared so any tab's `selectedRow` can be read).
+  selectedRow?: never
+}
+
+export type Tab = QueryTabState | TableTabState | DiagramTabState | ServerTabState
 
 export interface TabsState {
   tabs: Tab[]
@@ -169,6 +181,9 @@ export interface TabsState {
   // `view` if given.
   openTable: (table: TableRef, view?: TableView) => void
   updateTable: (id: string, changes: TableTabChanges) => void
+  // Activates the Server tab, opening it in the focused pane if it isn't open, on `view` if given.
+  openServer: (view?: ServerView) => void
+  setServerView: (id: string, view: ServerView) => void
   // Opens a tab for a new table, on its Structure view, starting from `design`.
   openNewTable: (design: EditedTable) => void
   // The tab's table was made, or renamed, as `table`: the tab is now on it, with no changes left.
@@ -234,7 +249,7 @@ export function focusedTab(s: TabsState): Tab | undefined {
 // The row the Row panel shows for the tab: none while a table tab shows its structure, where its
 // rows aren't to be seen.
 export function shownRow(tab: Tab | undefined): SelectedRow | undefined {
-  if (!tab || tab.type === 'diagram') return undefined
+  if (!tab || tab.type === 'diagram' || tab.type === 'server') return undefined
   return tab.type === 'table' && tab.view !== 'data' ? undefined : tab.selectedRow
 }
 
@@ -392,6 +407,33 @@ export const useTabs = create<TabsState>()((set, get) => ({
       return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
     }),
 
+  openServer: (view) =>
+    set((s) => {
+      const existing = s.tabs.find((t) => t.type === 'server')
+      const pane = existing && paneOfTab(s.root, existing.id)
+      if (existing && pane) {
+        return {
+          tabs: view
+            ? s.tabs.map((t) => (t.id === existing.id && t.type === 'server' ? { ...t, view } : t))
+            : s.tabs,
+          root: updatePane(s.root, pane.id, (p) => ({ ...p, activeId: existing.id })),
+          focusedPaneId: pane.id
+        }
+      }
+      const tab: Tab = {
+        id: crypto.randomUUID(),
+        type: 'server',
+        title: 'Server',
+        view: view ?? 'processes'
+      }
+      return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
+    }),
+
+  setServerView: (id, view) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.id === id && t.type === 'server' ? { ...t, view } : t))
+    })),
+
   openNewTable: (design) =>
     set((s) => {
       const tab: Tab = {
@@ -477,8 +519,10 @@ export const useTabs = create<TabsState>()((set, get) => ({
           : tab.type === 'table'
             ? // The copy shows the same table, without the original's unsaved changes.
               { ...tab, id: crypto.randomUUID(), edits: undefined }
-            : // The copy fits its own pane.
-              { ...tab, id: crypto.randomUUID(), viewport: undefined }
+            : tab.type === 'diagram'
+              ? // The copy fits its own pane.
+                { ...tab, id: crypto.randomUUID(), viewport: undefined }
+              : { ...tab, id: crypto.randomUUID() }
       const target = newPane([copy.id])
       return {
         tabs: [...s.tabs, copy],
@@ -579,7 +623,9 @@ export const useTabs = create<TabsState>()((set, get) => ({
 
   selectRow: (id, selectedRow) =>
     set((s) => ({
-      tabs: s.tabs.map((t) => (t.id === id && t.type !== 'diagram' ? { ...t, selectedRow } : t))
+      tabs: s.tabs.map((t) =>
+        t.id === id && (t.type === 'query' || t.type === 'table') ? { ...t, selectedRow } : t
+      )
     })),
 
   forgetRows: () =>

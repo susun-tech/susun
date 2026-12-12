@@ -1,6 +1,7 @@
 import type { DbType } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { DiagramTab } from '@renderer/features/diagram/DiagramTab'
+import { ServerTab } from '@renderer/features/server/ServerTab'
 import { QueryTab } from '@renderer/features/query/QueryTab'
 import { TableTab } from '@renderer/features/table/TableTab'
 import { useState } from 'react'
@@ -238,6 +239,9 @@ function PaneView({ pane, connectionId, dbType }: Props & { pane: Pane }): React
         )}
         {active?.type === 'diagram' && (
           <DiagramTab key={active.id} tab={active} connectionId={connectionId} />
+        )}
+        {active?.type === 'server' && (
+          <ServerTab key={active.id} tab={active} connectionId={connectionId} type={dbType} />
         )}
         {!active && (
           <div className="flex h-full flex-col items-center justify-center gap-3">

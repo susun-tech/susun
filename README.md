@@ -73,6 +73,18 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   and run the tab to save the change. **+** beside each kind opens a template for a new one, and a
   right-click drops one (after asking).
 
+### Server tools
+
+- **Server tools** in the connection menu opens a tab with the server's **Processes** (each other
+  connection, what it's running and for how long, with **Stop query** and **End connection**;
+  it can read again every 5 seconds), its **Variables** and **Status**, filtered by name, and its
+  **Users**: add one, change a password, grant or revoke SELECT, INSERT, UPDATE and DELETE on a
+  table or every table, or drop one, each shown as its SQL (with the password hidden) before it
+  runs. SQLite has no server, so it shows its settings and size.
+- A table's right-click menu has **Maintenance**: Analyze, Vacuum and Reindex on PostgreSQL;
+  Analyze, Check, Optimize and Repair on MySQL; Analyze, Check integrity and Reindex on SQLite.
+  Each runs in a query tab, which shows what it reports.
+
 ### Export and import
 
 - Export rows as **CSV**, **JSON** or **SQL inserts**: a whole table from its right-click menu,

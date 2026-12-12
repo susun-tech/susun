@@ -1,4 +1,11 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
+import {
+  Autocomplete,
+  AutocompleteContent,
+  AutocompleteInput,
+  AutocompleteItem,
+  AutocompleteTrigger
+} from '@renderer/components/ui-sdk/autocomplete'
 import {
   alterTablePlan,
   checkDefinition,
@@ -225,6 +232,58 @@ function Section({
   )
 }
 
+// A column's type: any text, with the database's common types to pick from. The chevron shows
+// them all; typing shows those that contain what was typed, and none once nothing does.
+function TypeField({
+  label,
+  listLabel,
+  value,
+  types,
+  onChange
+}: {
+  label: string
+  // The chevron's name, which mustn't contain the field's: a search by label would find both.
+  listLabel: string
+  value: string
+  types: readonly string[]
+  onChange: (value: string) => void
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [all, setAll] = useState(false)
+  const typed = value.trim().toLowerCase()
+  const shown = all ? types : types.filter((t) => t.toLowerCase().includes(typed))
+  return (
+    <Autocomplete
+      value={value}
+      onValueChange={(next, details) => {
+        if (details.reason === 'input-change') setAll(false)
+        // A suggestion that is the type already, in other capitals, changes nothing: as a change
+        // it would make SQLite rebuild the table.
+        if (details.reason !== 'input-change' && next.toLowerCase() === value.toLowerCase()) return
+        onChange(next)
+      }}
+      open={open && shown.length > 0}
+      onOpenChange={(next, details) => {
+        if (next) setAll(details.reason === 'trigger-press')
+        setOpen(next)
+      }}
+      filter={all ? false : 'contains'}
+    >
+      <div className="relative min-w-32">
+        <AutocompleteInput aria-label={label} className={`${INPUT} pr-6 font-mono text-[12px]`} />
+        <AutocompleteTrigger aria-label={listLabel} />
+      </div>
+      <AutocompleteContent>
+        {types.map((t) => (
+          <AutocompleteItem key={t} value={t} className="font-mono text-[12px]">
+            {t}
+          </AutocompleteItem>
+        ))}
+      </AutocompleteContent>
+    </Autocomplete>
+  )
+}
+
 function Columns({
   type,
   def,
@@ -236,7 +295,6 @@ function Columns({
   readOnly: boolean
   onChange: (def: EditedTable) => void
 }): React.JSX.Element {
-  const typesId = useId()
   const comments = type !== 'sqlite' && type !== 'mssql'
   const set = (i: number, change: Partial<EditedColumn>): void =>
     onChange({ ...def, columns: def.columns.map((c, n) => (n === i ? { ...c, ...change } : c)) })
@@ -262,11 +320,6 @@ function Columns({
 
   return (
     <Section title="Columns" onAdd={readOnly ? undefined : add} addLabel="Add a column">
-      <datalist id={typesId}>
-        {TYPE_SUGGESTIONS[type].map((t) => (
-          <option key={t} value={t} />
-        ))}
-      </datalist>
       <table aria-label="Columns" className="w-full border-collapse text-[13px]">
         <thead>
           <tr>
@@ -296,14 +349,22 @@ function Columns({
                   />
                 </td>
                 <td className={CELL}>
-                  <TextInput
-                    aria-label={`Column ${n} type`}
-                    className={`${INPUT} min-w-32 font-mono text-[12px]`}
-                    list={typesId}
-                    value={c.generated !== undefined ? `${c.type} (generated)` : c.type}
-                    disabled={fixed}
-                    onChange={(e) => set(i, { type: e.target.value })}
-                  />
+                  {fixed ? (
+                    <TextInput
+                      aria-label={`Column ${n} type`}
+                      className={`${INPUT} min-w-32 font-mono text-[12px]`}
+                      value={c.generated !== undefined ? `${c.type} (generated)` : c.type}
+                      disabled
+                    />
+                  ) : (
+                    <TypeField
+                      label={`Column ${n} type`}
+                      listLabel={`Types for column ${n}`}
+                      value={c.type}
+                      types={TYPE_SUGGESTIONS[type]}
+                      onChange={(value) => set(i, { type: value })}
+                    />
+                  )}
                 </td>
                 <td className={`${CELL} text-center`}>
                   <input

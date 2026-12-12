@@ -109,6 +109,32 @@ test('a problem shows before any SQL, and Discard drops the changes', async () =
   await expect(page.getByLabel('Column 3 name')).toHaveValue('author_id')
 })
 
+test('a column’s type lists every type from its chevron, and those that match while typing', async () => {
+  // While open, the list is named after the field too.
+  const field = page.getByRole('combobox', { name: 'Column 2 type', exact: true })
+  const options = page.getByRole('option')
+  // The rebuild above wrote the types as SQLite's own, in capitals.
+  await expect(field).toHaveValue('TEXT')
+  // With a type already in the field, the chevron still shows them all.
+  await page.getByRole('button', { name: 'Types for column 2' }).click()
+  await expect(options).toHaveText(['INTEGER', 'REAL', 'TEXT', 'BLOB', 'NUMERIC'])
+  await field.fill('int')
+  await expect(options).toHaveText(['INTEGER'])
+  await options.first().click()
+  await expect(field).toHaveValue('INTEGER')
+  // A type of its own is kept, with no list.
+  await field.fill('varchar(40)')
+  await expect(options).toHaveCount(0)
+  await expect(field).toHaveValue('varchar(40)')
+  // Choosing the type it has in other capitals keeps it as typed, so nothing changes.
+  await field.fill('text')
+  await expect(options).toHaveText(['TEXT'])
+  await options.first().click()
+  await expect(field).toHaveValue('text')
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(field).toHaveValue('TEXT')
+})
+
 test('a new table is made, then listed and opened as itself', async () => {
   await page.getByRole('button', { name: 'New table' }).click()
   await expect(page.getByRole('heading', { name: 'New table' })).toBeVisible()
@@ -127,8 +153,8 @@ test('a new table is made, then listed and opened as itself', async () => {
   await expect(review().getByLabel('SQL to run')).toHaveText(
     'begin;\n\n' +
       'create table "tags" (\n' +
-      '  "id" integer primary key autoincrement not null,\n' +
-      '  "label" text not null,\n' +
+      '  "id" INTEGER primary key autoincrement not null,\n' +
+      '  "label" TEXT not null,\n' +
       '  foreign key ("id") references "books" ("id") on delete cascade\n' +
       ');\n\n' +
       'commit;\n'

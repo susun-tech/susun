@@ -2,68 +2,68 @@ import { FK_ACTIONS, type EditedColumn, type EditedTable, type FkAction } from '
 import type { DbType } from '@shared/types'
 
 // What the Structure view offers while editing a table: a new table's start, and the types each
-// database's column types suggest.
+// database's column types suggest, in capitals as SQL is usually written.
 
 export const TYPE_SUGGESTIONS: Record<DbType, string[]> = {
   postgres: [
-    'integer',
-    'bigint',
-    'smallint',
-    'numeric(10,2)',
-    'real',
-    'double precision',
-    'boolean',
-    'text',
-    'varchar(255)',
-    'char(1)',
-    'date',
-    'time',
-    'timestamp',
-    'timestamptz',
-    'interval',
-    'uuid',
-    'json',
-    'jsonb',
-    'bytea'
+    'INTEGER',
+    'BIGINT',
+    'SMALLINT',
+    'NUMERIC(10,2)',
+    'REAL',
+    'DOUBLE PRECISION',
+    'BOOLEAN',
+    'TEXT',
+    'VARCHAR(255)',
+    'CHAR(1)',
+    'DATE',
+    'TIME',
+    'TIMESTAMP',
+    'TIMESTAMPTZ',
+    'INTERVAL',
+    'UUID',
+    'JSON',
+    'JSONB',
+    'BYTEA'
   ],
   mysql: [
-    'int',
-    'bigint',
-    'smallint',
-    'tinyint(1)',
-    'decimal(10,2)',
-    'float',
-    'double',
-    'varchar(255)',
-    'char(1)',
-    'text',
-    'mediumtext',
-    'longtext',
-    'date',
-    'time',
-    'datetime',
-    'timestamp',
-    'json',
-    'blob'
+    'INT',
+    'BIGINT',
+    'SMALLINT',
+    'TINYINT(1)',
+    'DECIMAL(10,2)',
+    'FLOAT',
+    'DOUBLE',
+    'VARCHAR(255)',
+    'CHAR(1)',
+    'TEXT',
+    'MEDIUMTEXT',
+    'LONGTEXT',
+    'DATE',
+    'TIME',
+    'DATETIME',
+    'TIMESTAMP',
+    'JSON',
+    'BLOB'
   ],
   mssql: [
-    'int',
-    'bigint',
-    'smallint',
-    'bit',
-    'decimal(10,2)',
-    'float',
-    'nvarchar(255)',
-    'nvarchar(max)',
-    'varchar(255)',
-    'date',
-    'time',
-    'datetime2',
-    'datetimeoffset',
-    'uniqueidentifier',
-    'varbinary(max)'
+    'INT',
+    'BIGINT',
+    'SMALLINT',
+    'BIT',
+    'DECIMAL(10,2)',
+    'FLOAT',
+    'NVARCHAR(255)',
+    'NVARCHAR(MAX)',
+    'VARCHAR(255)',
+    'DATE',
+    'TIME',
+    'DATETIME2',
+    'DATETIMEOFFSET',
+    'UNIQUEIDENTIFIER',
+    'VARBINARY(MAX)'
   ],
-  sqlite: ['integer', 'real', 'text', 'blob', 'numeric']
+  sqlite: ['INTEGER', 'REAL', 'TEXT', 'BLOB', 'NUMERIC']
 }
 
 export const ACTION_LABELS: Record<FkAction, string> = {
@@ -79,7 +79,7 @@ export const ACTION_ITEMS = FK_ACTIONS.map((a) => ({ value: a, label: ACTION_LAB
 export function newColumn(type: DbType, name: string): EditedColumn {
   return {
     name,
-    type: type === 'mysql' ? 'varchar(255)' : type === 'mssql' ? 'nvarchar(255)' : 'text',
+    type: type === 'mysql' ? 'VARCHAR(255)' : type === 'mssql' ? 'NVARCHAR(255)' : 'TEXT',
     nullable: true,
     default: null,
     autoIncrement: false,
@@ -94,7 +94,7 @@ export function newTable(type: DbType, schema?: string): EditedTable {
     columns: [
       {
         name: 'id',
-        type: type === 'mysql' || type === 'mssql' ? 'int' : 'integer',
+        type: type === 'mysql' || type === 'mssql' ? 'INT' : 'INTEGER',
         nullable: false,
         default: null,
         autoIncrement: true,

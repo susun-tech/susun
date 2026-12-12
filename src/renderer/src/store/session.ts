@@ -43,6 +43,10 @@ interface SessionState {
   // their page again.
   dataChanges: number
   dataChanged: () => void
+  // Goes up when Susun itself changes the schema (a table made or changed), so the Tables view
+  // and table tabs read it again.
+  schemaChanges: number
+  schemaChanged: () => void
   open: (session: Session) => void
   close: (returnTo?: ReturnTo) => Promise<void>
   // The connection now logs in as `account` (`api.db.switchAccount`).
@@ -59,6 +63,8 @@ export const useSession = create<SessionState>()((set, get) => ({
   dataChanges: 0,
 
   dataChanged: () => set((s) => ({ dataChanges: s.dataChanges + 1 })),
+  schemaChanges: 0,
+  schemaChanged: () => set((s) => ({ schemaChanges: s.schemaChanges + 1 })),
 
   open: (session) => {
     useTabs.getState().reset()

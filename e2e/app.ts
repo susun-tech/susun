@@ -68,10 +68,27 @@ export async function launch(env: Record<string, string> = {}, again?: string): 
     page,
     dir,
     close: async () => {
+      // A test that ends with unsaved work (or fails part way) would otherwise leave the save
+      // question on screen while closing.
+      await dontSave(app).catch(() => {})
       await app.close()
       rmSync(dir, { recursive: true, force: true })
     }
   }
+}
+
+// From now on, the app's question about saving unsaved tabs is answered Don't Save; any other
+// message box goes on as it was.
+async function dontSave(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ dialog }) => {
+    const ask = dialog.showMessageBox.bind(dialog)
+    dialog.showMessageBox = (async (...args: Parameters<typeof dialog.showMessageBox>) => {
+      const options = args.at(-1) as { buttons?: string[] }
+      const discard = options.buttons?.indexOf('Don’t Save') ?? -1
+      if (discard >= 0) return { response: discard, checkboxChecked: false }
+      return ask(...args)
+    }) as typeof dialog.showMessageBox
+  })
 }
 
 // A small SQLite database: authors, their books (with a foreign key) and a view. `more` is SQL to

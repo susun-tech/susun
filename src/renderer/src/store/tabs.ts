@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { SqlFile } from '@shared/api'
+import type { EditedTable } from '@shared/ddl'
 import type { Statement } from '@shared/split'
 import type { Filter, Order } from '@shared/sql'
 import type { QueryResult, TableRef } from '@shared/types'
@@ -94,6 +95,10 @@ export interface TableTabState {
   // Changed cells not saved yet, by row (the row's key values as JSON). They outlast paging,
   // sorting and filtering, since a row is found by its primary key, not its place.
   edits?: Record<string, RowEdit>
+  // The Structure view's changes not run yet: the table as edited (features/table/structure).
+  design?: EditedTable
+  // A table not made yet (New table): only its Structure view shows, and `design` is all of it.
+  creating?: true
 }
 
 // A row's unsaved changes: its primary key as read, which the UPDATE finds it by, and the new values
@@ -107,7 +112,7 @@ export type TableView = 'data' | 'structure'
 
 // What the table tab can change about itself.
 export type TableTabChanges = Partial<
-  Pick<TableTabState, 'view' | 'page' | 'order' | 'filter' | 'edits'>
+  Pick<TableTabState, 'view' | 'page' | 'order' | 'filter' | 'edits' | 'design'>
 >
 
 // An ER diagram: the tables around `table`, with their columns and the foreign keys between them.
@@ -164,6 +169,10 @@ export interface TabsState {
   // `view` if given.
   openTable: (table: TableRef, view?: TableView) => void
   updateTable: (id: string, changes: TableTabChanges) => void
+  // Opens a tab for a new table, on its Structure view, starting from `design`.
+  openNewTable: (design: EditedTable) => void
+  // The tab's table was made, or renamed, as `table`: the tab is now on it, with no changes left.
+  tableChanged: (id: string, table: TableRef) => void
   // Activates a diagram tab on the table if one is open (the focused pane's, or else another
   // pane's), or opens one in the focused pane.
   openDiagram: (table: TableRef) => void
@@ -382,6 +391,32 @@ export const useTabs = create<TabsState>()((set, get) => ({
       }
       return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
     }),
+
+  openNewTable: (design) =>
+    set((s) => {
+      const tab: Tab = {
+        id: crypto.randomUUID(),
+        type: 'table',
+        title: 'New table',
+        table: design.table,
+        view: 'structure',
+        page: 0,
+        design,
+        creating: true
+      }
+      return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
+    }),
+
+  tableChanged: (id, table) =>
+    set((s) =>
+      updateTableTab(s, id, (t) => ({
+        ...t,
+        table: { schema: table.schema, name: table.name },
+        title: table.name,
+        design: undefined,
+        creating: undefined
+      }))
+    ),
 
   openDiagram: (table) =>
     set((s) => {

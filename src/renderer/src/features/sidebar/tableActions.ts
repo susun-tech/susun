@@ -1,3 +1,4 @@
+import { createTableSql } from '@shared/ddl'
 import { dropSql, selectTopSql, truncateSql } from '@shared/sql'
 import type { DbType, TableInfo } from '@shared/types'
 import { useSession } from '@renderer/store/session'
@@ -28,6 +29,20 @@ export function erDiagram(table: TableInfo): void {
 // Opens a query tab with a SELECT of the table's first rows, not run.
 export function selectTop(type: DbType, table: TableInfo): void {
   useTabs.getState().openQuery(undefined, selectTopSql(type, table))
+}
+
+// Opens a query tab with the statements that make the table as it is now, not run.
+export async function createSql(
+  connectionId: string,
+  type: DbType,
+  table: TableInfo
+): Promise<void> {
+  try {
+    const def = await window.api.db.describeTable(connectionId, table)
+    useTabs.getState().openQuery(undefined, `${createTableSql(type, def).join(';\n\n')};\n`)
+  } catch (err) {
+    await window.api.dialog.showError(`Couldn’t read “${shownName(table)}”`, (err as Error).message)
+  }
 }
 
 export function copyName(table: TableInfo): void {

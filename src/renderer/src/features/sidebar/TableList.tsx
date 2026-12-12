@@ -6,6 +6,7 @@ import {
   ChevronRightIcon,
   CollapseAllIcon,
   ExpandAllIcon,
+  PlusIcon,
   RefreshIcon,
   SchemaIcon,
   SchemaOpenIcon,
@@ -27,10 +28,12 @@ import { Button, IconButton, TextInput } from '@renderer/components/ui'
 import { ExportItems } from '@renderer/features/export/ExportMenu'
 import { exportTable } from '@renderer/features/export/exports'
 import { importCsv } from '@renderer/features/import/imports'
+import { newTable } from '@renderer/features/table/structure/designs'
 import { useSession } from '@renderer/store/session'
 import { focusedTab, sameTable, useTabs } from '@renderer/store/tabs'
 import {
   copyName,
+  createSql,
   drop,
   erDiagram,
   selectTop,
@@ -63,6 +66,7 @@ export function TableList({ connectionId }: { connectionId: string }): React.JSX
   const openTable = useTabs((s) => s.openTable)
   const type = useSession((s) => s.session?.type ?? 'postgres')
   const reconnects = useSession((s) => s.reconnects)
+  const schemaChanges = useSession((s) => s.schemaChanges)
   // The focused pane's table, if it shows one.
   const activeTable = useTabs((s) => {
     const tab = focusedTab(s)
@@ -96,7 +100,7 @@ export function TableList({ connectionId }: { connectionId: string }): React.JSX
     return () => {
       current = false
     }
-  }, [connectionId, reloads, reconnects])
+  }, [connectionId, reloads, reconnects, schemaChanges])
 
   const reload = (): void => {
     setReloading(true)
@@ -205,6 +209,14 @@ export function TableList({ connectionId }: { connectionId: string }): React.JSX
               {allClosed ? <ExpandAllIcon /> : <CollapseAllIcon />}
             </IconButton>
           )}
+          <IconButton
+            label="New table"
+            onClick={() =>
+              useTabs.getState().openNewTable(newTable(type, activeTable?.schema ?? undefined))
+            }
+          >
+            <PlusIcon />
+          </IconButton>
           <IconButton label="Reload tables" onClick={reload} disabled={reloading}>
             <RefreshIcon />
           </IconButton>
@@ -354,6 +366,11 @@ function TableMenu({
       <MenuSeparator />
       <MenuItem onSelect={() => copyName(table)}>Copy name</MenuItem>
       <MenuItem onSelect={() => selectTop(type, table)}>SQL: Select top {SELECT_TOP_ROWS}</MenuItem>
+      {!view && (
+        <MenuItem onSelect={() => void createSql(connectionId, type, table)}>
+          SQL: Create table
+        </MenuItem>
+      )}
       <MenuSub>
         <MenuSubTrigger>Export</MenuSubTrigger>
         <MenuSubContent aria-label="Export as">

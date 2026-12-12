@@ -10,8 +10,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 ## Later (noted, to look at after step 11)
 
-- The rest of a table's right-click menu: Rename, Duplicate, Hide, SQL: Create (Postgres has no built-in
-  DDL dump, so Susun would rebuild it). (Export and CSV import are done: step 17.)
+- The rest of a table's right-click menu: Rename (the Structure view can), Duplicate, Hide. (Export,
+  CSV import and SQL: Create table are done: step 17.)
 - A query still running on a tab whose SQL is saved closes with no prompt (the save prompt only asks about
   unsaved SQL; Disconnect's old confirmation asked about running queries too).
 - Unsaved SQL is lost on quit when the user chooses Don't Save (keeping query tabs between launches would
@@ -787,9 +787,33 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - Not done: a jump through more than one SSH server, keyboard-interactive login (one-time
       codes), reading `~/.ssh/config` or `known_hosts`, PuTTY keys, a TLS key with a passphrase,
       choosing ciphers.
-  - [ ] Structure editing: create and alter tables, columns, indexes and foreign keys in the
-    Structure view, shown as the SQL it will run before it runs. Needs each database's DDL written
-    out (and gives export its CREATE TABLE).
+  - [x] Structure editing (12 Dec 2026): create and alter tables, columns, indexes and foreign
+    keys in the Structure view, shown as the SQL it will run before it runs. HeidiSQL 12.23's help
+    says only that its table editor is "feature-rich"; this covers columns (name, type, not null,
+    default, numbered, comment), the primary key, indexes, foreign keys and the table's name.
+    - `src/shared/ddl.ts` (pure, unit-tested): a table's definition, the CREATE statements, and
+      the plan that changes one definition into another, per database. Postgres: ALTER TABLE a
+      change at a time, in one transaction. MySQL: one ALTER with every clause (a changed column
+      written whole with CHANGE, keeping its collation, comment and EXTRA), foreign keys dropped
+      before and added after; MySQL commits DDL as it goes, and the dialog says so. SQLite: in
+      place where its ALTER TABLE can (rename, add a plain column, drop one no key or index
+      uses, indexes), else the rebuild its documentation describes (new table, rows copied, old
+      dropped, new renamed, indexes and triggers made again, foreign keys off and then checked
+      before commit). A table with what a rebuild can't carry (CHECK, COLLATE, a generated
+      column, ON CONFLICT, DEFERRABLE) is refused, with a word to use a query tab.
+    - `src/main/db/describe.ts` reads the definition from each catalog with ordinary queries. An
+      index on expressions, partial, or of another kind is kept whole and can only be dropped.
+    - Found while trying it: Postgres reports a literal default with its type (`'none'::text`),
+      shown as such; SQLite's rename during a rebuild failed on a view reading the table, fixed
+      with `legacy_alter_table` around it, as SQLite's documentation suggests.
+    - Tried for real: describe, create, change and rename on PostgreSQL 18, MariaDB 13 and SQLite
+      (Node's, in `describe.conformance.test.ts`), including a change Postgres refuses rolling
+      back whole; the editor in the built app on SQLite (`e2e/structure.spec.ts`). Not tried:
+      MySQL itself, the editor's UI on a server.
+    - Not done: CHECK constraints, column order (a new column goes last), partitions, table
+      options (engine, charset), editing an index on expressions, a multi-column picker (columns
+      are typed with commas), renaming the table in other tabs that show it, a CREATE TABLE in
+      an export's SQL.
   - [ ] Views, procedures, functions, triggers and events: listed in the sidebar, their SQL opened,
     edited and saved.
   - [ ] Server tools: the process list with Kill, server variables and status, table maintenance

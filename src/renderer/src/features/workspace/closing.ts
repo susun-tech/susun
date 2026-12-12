@@ -5,15 +5,22 @@ import { hasEdits, saveEdits } from '@renderer/features/table/edits'
 import { useTabs, type Tab } from '@renderer/store/tabs'
 
 // Whether closing the tab would lose something: a query tab's unsaved SQL, or a table tab's
-// changed rows. A diagram has nothing to lose.
+// changed rows or structure. A diagram has nothing to lose.
 export function isUnsaved(tab: Tab): boolean {
   if (tab.type === 'diagram') return false
-  return tab.type === 'query' ? isDirty(tab) : hasEdits(tab)
+  return tab.type === 'query' ? isDirty(tab) : hasEdits(tab) || tab.design !== undefined
 }
 
-// Saves it: the SQL to its file, or the rows to the table. Resolves to whether it did.
+// Saves it: the SQL to its file, or the rows to the table. Resolves to whether it did. A change
+// to a table's structure isn't run without the user seeing its SQL, so Save shows the tab's
+// Structure view instead, and the tab stays open.
 function saveChanges(tab: Tab): Promise<boolean> {
   if (tab.type === 'diagram') return Promise.resolve(true)
+  if (tab.type === 'table' && tab.design) {
+    useTabs.getState().activate(tab.id)
+    useTabs.getState().updateTable(tab.id, { view: 'structure' })
+    return Promise.resolve(false)
+  }
   return tab.type === 'query' ? saveTab(tab.id) : saveEdits(tab.id)
 }
 

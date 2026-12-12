@@ -53,7 +53,14 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   so they cover the whole table, not just the page on screen.
 - Tables with a primary key can be edited in place. Changed cells stay highlighted until you
   **Save**, which applies every change in one transaction, or **Discard**.
-- The **Structure** view lists the columns with their types, nullability and defaults.
+- The **Structure** view lists a table's columns, indexes and foreign keys, and changes them:
+  rename, retype or add a column, change what it may hold or its default, change the primary key,
+  add or drop an index or a foreign key, or rename the table. **Review SQL…** shows exactly what
+  will run before it runs, and offers to open it in a query tab instead. PostgreSQL and SQLite run
+  it in one transaction, so a failure changes nothing; on SQLite, a change its `ALTER TABLE` can't
+  make rebuilds the table, keeping its rows, indexes and triggers. **New table** (in the Tables
+  header) makes a table the same way, and **SQL: Create table** in a table's menu opens the SQL
+  that makes it.
 - Right-click a table to view its data or structure, open its ER diagram, copy its name, start a
   `SELECT`, export it, import a CSV file into it, or truncate or drop it (after asking).
 

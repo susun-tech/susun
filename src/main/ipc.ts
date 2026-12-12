@@ -53,6 +53,7 @@ import {
   saveConnection
 } from './connections'
 import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient } from './db'
+import { describeTable } from './db/describe'
 import { errorMessage } from './db/errors'
 import { rowsSource, writeExport } from './export'
 import { sendFeedback } from './feedback'
@@ -329,6 +330,57 @@ const db: Handlers<DbApi> = {
   listColumns: (_event, connectionId, table) => client(connectionId).listColumns(table),
   listColumnsOf: (_event, connectionId, tables) => client(connectionId).listColumnsOf(tables),
   listForeignKeys: (_event, connectionId) => client(connectionId).listForeignKeys(),
+  async describeTable(_event, connectionId, table) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    return describeTable(open.client, open.config.type, table)
+  },
+  async applyDdl(_event, connectionId, plan) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    // An in-memory SQLite database exists only in the connection's own session.
+    const shared = isInMemory(open.config)
+    const client = shared ? open.client : createClient(open.config)
+    if (!shared) await client.connect()
+    let begun = false
+    // SQLite's foreign key checks, put back as they were afterwards.
+    let keysWere: unknown
+    try {
+      if (plan.foreignKeysOff) {
+        keysWere = (await client.query('pragma foreign_keys')).rows[0]?.[0]
+        await client.query('pragma foreign_keys = off')
+      }
+      if (plan.transaction) {
+        await client.query('begin')
+        begun = true
+      }
+      for (const [i, sql] of plan.statements.entries()) {
+        await client.query(sql).catch((err: Error) => {
+          throw new Error(`Statement ${i + 1} failed: ${errorMessage(err)}`)
+        })
+      }
+      if (plan.checkForeignKeys) {
+        const { rows } = await client.query('select * from pragma_foreign_key_check(?, ?)', [
+          plan.checkForeignKeys.name,
+          plan.checkForeignKeys.schema ?? 'main'
+        ])
+        if (rows.length) {
+          throw new Error(
+            `${rows.length.toLocaleString()} ${rows.length === 1 ? 'row refers' : 'rows refer'} to a row that isn’t there, which the table’s foreign keys don’t allow.`
+          )
+        }
+      }
+      if (begun) await client.query('commit')
+    } catch (err) {
+      if (begun) await client.query('rollback').catch(() => {})
+      throw err
+    } finally {
+      if (plan.foreignKeysOff && Number(keysWere) === 1) {
+        await client.query('pragma foreign_keys = on').catch(() => {})
+      }
+      if (!shared) await client.disconnect().catch(() => {})
+    }
+  },
   query: (_event, sessionId, sql, params) => client(sessionId).query(sql, params),
   cancel: async (_event, sessionId) => {
     await findClient(sessionId)?.cancel()

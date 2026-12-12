@@ -25,6 +25,7 @@ import type {
   TableRef,
   UpdateState
 } from './types'
+import type { DdlPlan, TableDef } from './ddl'
 import type { CsvDelimiter, CsvFile, CsvImport, ImportProgress, ImportResult } from './csv'
 import type { ExportFormat, ExportProgress, ExportResult } from './export'
 import type { Filter, Order, Parameterized } from './sql'
@@ -94,6 +95,12 @@ export interface DbApi {
   listColumnsOf(connectionId: string, tables: TableRef[]): Promise<ColumnInfo[][]>
   // Every foreign key in the database (on Postgres, in every schema but the system's).
   listForeignKeys(connectionId: string): Promise<ForeignKeyInfo[]>
+  // The table's whole definition: columns, primary key, indexes and foreign keys.
+  describeTable(connectionId: string, table: TableRef): Promise<TableDef>
+  // Runs a plan from src/shared/ddl.ts (a table created or changed) on a session of its own: in
+  // one transaction if it says so, rolled back whole if a statement fails; otherwise statement by
+  // statement, stopping at the first that fails. Rejects saying which statement (from 1) failed.
+  applyDdl(connectionId: string, plan: DdlPlan): Promise<void>
   // `sessionId` is from `openSession`, or a connection id for the connection's own session. A
   // session that has lost its connection reconnects first, unless it may have held state (an open
   // transaction, a setting, a temporary table): then the first call rejects, saying what was lost,

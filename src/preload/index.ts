@@ -36,6 +36,8 @@ const api: Api = {
     listColumns: (connectionId, table) => invoke('db:listColumns', connectionId, table),
     listColumnsOf: (connectionId, tables) => invoke('db:listColumnsOf', connectionId, tables),
     listForeignKeys: (connectionId) => invoke('db:listForeignKeys', connectionId),
+    describeTable: (connectionId, table) => invoke('db:describeTable', connectionId, table),
+    applyDdl: (connectionId, plan) => invoke('db:applyDdl', connectionId, plan),
     query: (sessionId, sql, params) => invoke('db:query', sessionId, sql, params),
     cancel: (sessionId) => invoke('db:cancel', sessionId)
   },

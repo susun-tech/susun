@@ -43,7 +43,8 @@
     "electron-updater": "^6.8.11",
     "mysql2": "^3.24.6",
     "pg": "^8.23.1",
-    "pg-cursor": "^2.22.1"
+    "pg-cursor": "^2.22.1",
+    "posthog-node": "6.9.0"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",

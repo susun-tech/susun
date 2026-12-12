@@ -41,6 +41,7 @@ export interface Api {
   settings: SettingsApi
   updates: UpdatesApi
   feedback: FeedbackApi
+  usage: UsageApi
   agent: AgentApi
   chat: ChatApi
   app: AppApi
@@ -224,6 +225,12 @@ export interface FeedbackApi {
   details(): Promise<FeedbackDetails>
   // Sends it. Rejects, saying why, if it is invalid, the site can't be reached or it was refused.
   send(input: FeedbackInput): Promise<void>
+}
+
+// Anonymous usage reports (src/main/usage.ts). Whether they are sent is the `usageReports` setting.
+export interface UsageApi {
+  // Whether this copy can report at all: an installed one can, one run from the source code can't.
+  available(): Promise<boolean>
 }
 
 // The chat panel's side in the main process (src/main/chat): the API keys and the requests to

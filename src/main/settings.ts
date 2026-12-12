@@ -18,6 +18,7 @@ const isShortText = (value: unknown): boolean => typeof value === 'string' && va
 const VALID: Record<Key, (value: unknown) => boolean> = {
   askToSaveQueries: isBoolean,
   checkForUpdates: (value) => value === null || isBoolean(value),
+  usageReports: (value) => value === null || isBoolean(value),
   aiAccess: isBoolean,
   chatProvider: (value) => value === 'anthropic' || value === 'openai' || value === 'custom',
   chatModelAnthropic: isShortText,

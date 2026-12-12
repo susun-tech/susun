@@ -24,6 +24,7 @@ import type {
   DialogApi,
   ExportApi,
   FeedbackApi,
+  UsageApi,
   FilesApi,
   HistoryApi,
   IpcResult,
@@ -64,6 +65,7 @@ import {
   rememberFile
 } from './library'
 import { getSettings, setSettings } from './settings'
+import { usageAvailable } from './usageReports'
 import {
   cancelInstall,
   checkForUpdates,
@@ -511,6 +513,10 @@ const feedback: Handlers<FeedbackApi> = {
     sendFeedback((url, init) => net.fetch(url, init), input, feedbackDetails())
 }
 
+const usage: Handlers<UsageApi> = {
+  available: async () => usageAvailable()
+}
+
 const agent: Handlers<AgentApi> = {
   status: async () => agentStatus(),
   newToken: () => resetAgentToken(),
@@ -728,6 +734,7 @@ export function registerIpc(): void {
   handle<SettingsApi>('settings', settings)
   handle<UpdatesApi>('updates', updates)
   handle<FeedbackApi>('feedback', feedback)
+  handle<UsageApi>('usage', usage)
   handle<AgentApi>('agent', agent)
   handle<ChatApi>('chat', chat)
   handle<AppHandlersApi>('app', appHandlers)

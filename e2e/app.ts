@@ -40,9 +40,10 @@ function packagedApp(): string {
 // Starts the app on a scratch user-data folder and the mock keychain, so saved connections and
 // settings never touch the real ones. It is the built app (out/, run by the Electron in
 // node_modules), or the packaged one when playwright.packaged.config.ts sets SUSUN_E2E_PACKAGED.
-// `env` adds to the app's environment.
-export async function launch(env: Record<string, string> = {}): Promise<TestApp> {
-  const dir = mkdtempSync(join(tmpdir(), 'susun-e2e-'))
+// `env` adds to the app's environment. `again` is an earlier launch's `dir`, to start a copy that
+// was closed (not with `close`, which deletes it) on the same data.
+export async function launch(env: Record<string, string> = {}, again?: string): Promise<TestApp> {
+  const dir = again ?? mkdtempSync(join(tmpdir(), 'susun-e2e-'))
   const packaged = Boolean(process.env.SUSUN_E2E_PACKAGED)
   const app = await electron.launch({
     ...(packaged ? { executablePath: packagedApp() } : {}),

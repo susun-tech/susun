@@ -85,6 +85,9 @@ const api: Api = {
     details: () => invoke('feedback:details'),
     send: (input) => invoke('feedback:send', input)
   },
+  usage: {
+    available: () => invoke('usage:available')
+  },
   chat: {
     keys: () => invoke('chat:keys'),
     setKey: (provider, key) => invoke('chat:setKey', provider, key),

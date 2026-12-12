@@ -6,6 +6,7 @@ import { Button, DbMark } from '@renderer/components/ui'
 import { UpdateBadge } from '@renderer/features/updates/UpdateBadge'
 import { UpdateOffer } from '@renderer/features/updates/UpdateOffer'
 import { UpdateQuestion } from '@renderer/features/updates/UpdateQuestion'
+import { UsageQuestion } from '@renderer/features/usage/UsageQuestion'
 import { FRAMELESS } from '@renderer/platform'
 import { useSession } from '@renderer/store/session'
 import { ConnectionFields } from './ConnectionFields'
@@ -259,6 +260,7 @@ export function ConnectScreen(): React.JSX.Element {
           <UpdateBadge />
         </div>
         <UpdateQuestion />
+        <UsageQuestion />
         <UpdateOffer />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <form

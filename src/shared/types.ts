@@ -155,6 +155,10 @@ export interface Settings {
   // downloads only when the user chooses to). Null until the user has answered the first launch's
   // question: Susun doesn't check before then.
   checkForUpdates: boolean | null
+  // Send an anonymous report each time the app opens (src/main/usage.ts): a random id for this
+  // copy, the version and the kind of system. Null until the user has answered the question about
+  // it: nothing is sent before then, or after a no.
+  usageReports: boolean | null
   // Let AI apps on this computer use Susun over MCP (src/main/agent): read the connected
   // database and open tabs. Off until the user turns it on.
   aiAccess: boolean
@@ -171,6 +175,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   askToSaveQueries: true,
   checkForUpdates: null,
+  usageReports: null,
   aiAccess: false,
   chatProvider: 'anthropic',
   chatModelAnthropic: 'claude-opus-5-5',

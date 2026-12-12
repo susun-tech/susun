@@ -5,6 +5,7 @@ import { Button, SwapLabel } from '@renderer/components/ui'
 import { Switch } from '@renderer/components/ui-sdk/switch'
 import { FRAMELESS } from '@renderer/platform'
 import { ChatSettings } from './ChatSettings'
+import { USAGE_DETAIL } from '@renderer/features/usage/detail'
 import { useUpdates } from '@renderer/store/updates'
 
 // The Settings window's page (the window's URL ends in #settings). A change applies at once; there
@@ -15,6 +16,7 @@ export function SettingsWindow(): React.JSX.Element {
   const updates = useUpdates((s) => s.state)
   const [agent, setAgent] = useState<AgentStatus | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  const [usageAvailable, setUsageAvailable] = useState<boolean | null>(null)
 
   useEffect(() => {
     let current = true
@@ -23,6 +25,7 @@ export function SettingsWindow(): React.JSX.Element {
       (err: Error) => current && setError(err.message)
     )
     const stop = window.api.app.onSettingsChanged(setSettings)
+    void window.api.usage.available().then((can) => current && setUsageAvailable(can))
     const stopAgent = window.api.app.onAgentChanged(setAgent)
     void window.api.agent.status().then((status) => current && setAgent((now) => now ?? status))
     // Cmd+W closes this window; it has no tabs.
@@ -124,6 +127,24 @@ export function SettingsWindow(): React.JSX.Element {
             </Button>
           )}
         </div>
+
+        <h2 className="mt-3 text-[12px] text-muted">Usage reports</h2>
+        <label className="flex items-start justify-between gap-6">
+          <span>
+            Share anonymous usage reports
+            <span className="mt-0.5 block text-[12px] text-muted">
+              {usageAvailable === false
+                ? 'This copy of Susun sends none: only an installed copy can.'
+                : `${USAGE_DETAIL} Turning this off forgets the id.`}
+            </span>
+          </span>
+          <Switch
+            checked={settings?.usageReports === true}
+            disabled={!settings || !usageAvailable}
+            onCheckedChange={(checked) => change({ usageReports: checked })}
+            className="mt-0.5"
+          />
+        </label>
 
         <h2 className="mt-3 text-[12px] text-muted">AI access</h2>
         <label className="flex items-start justify-between gap-6">

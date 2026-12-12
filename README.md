@@ -208,6 +208,15 @@ and your system (macOS, Windows or Linux, and its processor type), and an email 
 one for a reply. Nothing is sent until you press **Send**, and nothing about your connections or
 queries is ever sent.
 
+## Usage reports
+
+Susun asks once whether it may send anonymous usage reports, and sends none unless you say yes.
+With them on, each time Susun opens it sends one report to [PostHog](https://posthog.com), which
+stores it in the EU: a random id for this copy of Susun, Susun's version and your system (macOS,
+Windows or Linux, and its processor type). PostHog works out your country from the address the
+report came from. Nothing about your connections, queries or data is ever sent. Turn the reports
+off in Settings and Susun forgets the id. A copy run from the source code sends none.
+
 ## Status
 
 Susun is in active development, and installers aren't published yet: for now, build it from

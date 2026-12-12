@@ -761,3 +761,18 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   - Besides HeidiSQL's features, running in a virtual desktop (Citrix) needs: a Windows build that
     has been run at all, signed and installable per machine; a setting to turn hardware acceleration
     off; the MCP server's port not fixed per machine.
+- [ ] **18. Usage reports** — the user's choice (12 Dec 2026): PostHog, on its EU cloud, to see how
+  many people download and use Susun and from which countries. The user was advised to make the
+  app's part opt-in and agreed.
+  - [x] App: one `app opened` event a start, only after a yes to the connect screen's question or
+    the switch in Settings: a random id for the copy, the version and the platform, no person
+    profile, the country from the request's address. `posthog-node` 6.9.0 in the main process
+    (`src/main/usage.ts`, `usageReports.ts`). Turning it off forgets the id. Tested against a
+    stand-in server (`e2e/usage.spec.ts`), never PostHog itself.
+  - [ ] The PostHog project's token in `USAGE_TOKEN` (`src/main/usage.ts`). The user makes the
+    project (EU). Until then no copy can report and none asks. Then: a release, and one real
+    report seen arriving in PostHog.
+  - [ ] In the PostHog project: turn on “Discard client IP data”, so the address is used for the
+    country and not kept. The README doesn't promise this until it is on.
+  - Website (its own repo): visits (cookieless) and downloads by country, and a privacy note.
+  - Not done: anything beyond “opened” (which features are used), on purpose.

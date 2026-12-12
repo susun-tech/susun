@@ -5,6 +5,7 @@ import { registerIpc } from './ipc'
 import { setAppMenu } from './menu'
 import icon from '../../resources/icon.png?asset'
 import { startUpdates } from './updates'
+import { startUsage } from './usageReports'
 import { createMainWindow, hasMainWindow, windowBackground } from './windows'
 
 // This method will be called when Electron has finished
@@ -36,6 +37,7 @@ void app.whenReady().then(() => {
 
   createMainWindow()
   startUpdates()
+  startUsage()
   startAgent()
 
   app.on('activate', function () {

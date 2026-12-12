@@ -769,9 +769,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     profile, the country from the request's address. `posthog-node` 6.9.0 in the main process
     (`src/main/usage.ts`, `usageReports.ts`). Turning it off forgets the id. Tested against a
     stand-in server (`e2e/usage.spec.ts`), never PostHog itself.
-  - [ ] The PostHog project's token in `USAGE_TOKEN` (`src/main/usage.ts`). The user makes the
-    project (EU). Until then no copy can report and none asks. Then: a release, and one real
-    report seen arriving in PostHog.
+  - [x] The PostHog project's token is in `USAGE_TOKEN` (`src/main/usage.ts`); the project is on
+    EU Cloud. Not done: a release with it, and one real report seen arriving in PostHog.
   - [ ] In the PostHog project: turn on “Discard client IP data”, so the address is used for the
     country and not kept. The README doesn't promise this until it is on.
   - Website (its own repo): visits (cookieless) and downloads by country, and a privacy note.

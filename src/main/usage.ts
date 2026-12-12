@@ -7,8 +7,8 @@
 // PostHog's EU cloud (Frankfurt), the user's choice.
 export const USAGE_HOST = 'https://eu.i.posthog.com'
 // The PostHog project's token. It only lets events be written, and PostHog means it to be public.
-// Empty until the project exists: reports are then unavailable and nothing asks about them.
-export const USAGE_TOKEN = ''
+// Were it empty, reports would be unavailable and nothing would ask about them.
+export const USAGE_TOKEN = 'phc_C6oif7HTNLMDHZB6M5ofCrvB46zBWgyPehEGkNdUuhna'
 
 export const OPENED = 'app opened'
 

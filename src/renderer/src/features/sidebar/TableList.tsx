@@ -26,6 +26,7 @@ import {
 import { Button, IconButton, TextInput } from '@renderer/components/ui'
 import { ExportItems } from '@renderer/features/export/ExportMenu'
 import { exportTable } from '@renderer/features/export/exports'
+import { importCsv } from '@renderer/features/import/imports'
 import { useSession } from '@renderer/store/session'
 import { focusedTab, sameTable, useTabs } from '@renderer/store/tabs'
 import {
@@ -359,6 +360,7 @@ function TableMenu({
           <ExportItems onExport={(format) => exportTable(connectionId, format, { table })} />
         </MenuSubContent>
       </MenuSub>
+      {!view && <MenuItem onSelect={() => void importCsv(table)}>Import from CSV…</MenuItem>}
       <MenuSeparator />
       {!view && (
         <MenuItem destructive onSelect={() => void truncate(connectionId, type, table)}>

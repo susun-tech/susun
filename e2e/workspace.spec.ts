@@ -48,6 +48,7 @@ test("a table's menu opens its data", async () => {
     'Copy name',
     /^SQL: Select top/,
     'Export',
+    'Import from CSV…',
     'Truncate…',
     'Drop table…'
   ])

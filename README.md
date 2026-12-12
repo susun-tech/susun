@@ -55,9 +55,9 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   **Save**, which applies every change in one transaction, or **Discard**.
 - The **Structure** view lists the columns with their types, nullability and defaults.
 - Right-click a table to view its data or structure, open its ER diagram, copy its name, start a
-  `SELECT`, export it, or truncate or drop it (after asking).
+  `SELECT`, export it, import a CSV file into it, or truncate or drop it (after asking).
 
-### Export
+### Export and import
 
 - Export rows as **CSV**, **JSON** or **SQL inserts**: a whole table from its right-click menu,
   the rows that pass a table tab's filter (in its order) from the tab's **Export** button, or a
@@ -69,6 +69,16 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   SQL inserts are written for the database you're connected to, 100 rows to a statement. They
   hold the rows only, not the table's definition.
 - A query's result exports the rows Susun kept of it, at most 10,000.
+- **Import from CSV…** in a table's right-click menu reads a CSV file into the table. Susun guesses
+  the separator (comma, semicolon, tab or pipe) and whether the first row names the columns, and
+  matches the file's fields to the table's columns by name; you can change any of it, and a
+  preview shows the first rows as they will be inserted. A column left out gets its default.
+- An empty field is NULL and `""` is an empty string, as in an export, so a file Susun exported
+  comes back as it was. The database turns each field into its column's type; `true` and `false`
+  go into MySQL's and SQLite's boolean columns as 1 and 0. The file must be UTF-8.
+- The rows go in batches on a connection of their own, all in one transaction: if the database
+  refuses one row, none of the file is kept, and Susun says which lines it was. The top bar shows
+  how far it is, and **Cancel** rolls it back.
 
 ### Row panel
 

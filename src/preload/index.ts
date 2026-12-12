@@ -65,6 +65,12 @@ const api: Api = {
     cancel: (id) => invoke('export:cancel', id),
     reveal: (path) => invoke('export:reveal', path)
   },
+  import: {
+    pickCsv: () => invoke('import:pickCsv'),
+    previewCsv: (path, delimiter) => invoke('import:previewCsv', path, delimiter),
+    table: (id, connectionId, path, what) => invoke('import:table', id, connectionId, path, what),
+    cancel: (id) => invoke('import:cancel', id)
+  },
   history: {
     list: (connectionId) => invoke('history:list', connectionId),
     add: (connectionId, entry) => invoke('history:add', connectionId, entry),
@@ -113,6 +119,7 @@ const api: Api = {
     onChatDelta: (listener) => listen('app:chatDelta', listener),
     onChatKeysChanged: (listener) => listen('app:chatKeysChanged', listener),
     onExportProgress: (listener) => listen('app:exportProgress', listener),
+    onImportProgress: (listener) => listen('app:importProgress', listener),
     openSettings: () => invoke('app:openSettings')
   }
 }

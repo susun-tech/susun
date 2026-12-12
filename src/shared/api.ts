@@ -25,6 +25,7 @@ import type {
   TableRef,
   UpdateState
 } from './types'
+import type { CsvDelimiter, CsvFile, CsvImport, ImportProgress, ImportResult } from './csv'
 import type { ExportFormat, ExportProgress, ExportResult } from './export'
 import type { Filter, Order, Parameterized } from './sql'
 
@@ -37,6 +38,7 @@ export interface Api {
   dialog: DialogApi
   files: FilesApi
   export: ExportApi
+  import: ImportApi
   history: HistoryApi
   settings: SettingsApi
   updates: UpdatesApi
@@ -191,6 +193,25 @@ export interface ExportApi {
   reveal(path: string): Promise<void>
 }
 
+// A CSV file into a table (src/main/import.ts).
+export interface ImportApi {
+  // Asks the user for a CSV file and reads its start. Resolves to null if they cancel.
+  pickCsv(): Promise<CsvFile | null>
+  // Reads the start of a file this window picked again, split by another delimiter.
+  previewCsv(path: string, delimiter: CsvDelimiter): Promise<CsvFile>
+  // Inserts the file's records into the table, a batch at a time, all in one transaction on a
+  // connection of its own, as the account connected as: if one row is refused, none are kept.
+  // `path` must be a file this window picked. How far it is arrives as `AppApi.onImportProgress`
+  // with this `id`, and `cancel(id)` stops it, which rolls it back and resolves this to null.
+  table(
+    id: string,
+    connectionId: string,
+    path: string,
+    what: CsvImport
+  ): Promise<ImportResult | null>
+  cancel(id: string): Promise<void>
+}
+
 // Each connection's runs, kept between launches (the last 1,000).
 export interface HistoryApi {
   // Newest first.
@@ -295,6 +316,7 @@ export interface AppEvents {
   'app:chatDelta': ChatDelta
   'app:chatKeysChanged': ChatKeys
   'app:exportProgress': ExportProgress
+  'app:importProgress': ImportProgress
 }
 
 export interface AppApi {
@@ -316,6 +338,7 @@ export interface AppApi {
   onChatDelta(listener: (delta: ChatDelta) => void): () => void
   onChatKeysChanged(listener: (keys: ChatKeys) => void): () => void
   onExportProgress(listener: (progress: ExportProgress) => void): () => void
+  onImportProgress(listener: (progress: ImportProgress) => void): () => void
   // Opens the Settings window, as the app menu's Settings… does.
   openSettings(): Promise<void>
 }

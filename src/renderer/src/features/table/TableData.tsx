@@ -145,6 +145,7 @@ export function TableData({
   const retry = page !== null && 'error' in page ? reconnects : 0
   // After a switch of account every page is read again, as the new one.
   const account = useSession((s) => s.accountSwitches)
+  const dataChanges = useSession((s) => s.dataChanges)
 
   useEffect(() => {
     if (!request) return
@@ -166,7 +167,7 @@ export function TableData({
     return () => {
       current = false
     }
-  }, [connectionId, request, reloads, retry, account])
+  }, [connectionId, request, reloads, retry, account, dataChanges])
 
   const countRows = (): void => {
     const { sql, params } = JSON.parse(countRequest) as { sql: string; params: unknown[] }

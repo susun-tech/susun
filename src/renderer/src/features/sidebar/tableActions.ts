@@ -1,5 +1,6 @@
 import { dropSql, selectTopSql, truncateSql } from '@shared/sql'
 import type { DbType, TableInfo } from '@shared/types'
+import { useSession } from '@renderer/store/session'
 import { sameTable, useTabs } from '@renderer/store/tabs'
 
 // What a table's right-click menu in the Tables view does. Changes run on the connection's own
@@ -57,7 +58,10 @@ export async function truncate(
     'The table stays, empty. This can’t be undone.',
     type === 'sqlite' ? 'Delete rows' : 'Truncate'
   )
-  if (confirmed) await run(connectionId, truncateSql(type, table), `Couldn’t empty “${name}”`)
+  if (!confirmed) return
+  if (await run(connectionId, truncateSql(type, table), `Couldn’t empty “${name}”`)) {
+    useSession.getState().dataChanged()
+  }
 }
 
 // Drops the table or view, once the user confirms; then closes its tabs (its data and its diagrams)

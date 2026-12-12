@@ -24,6 +24,7 @@ import type {
   DialogApi,
   ExportApi,
   FeedbackApi,
+  ImportApi,
   UsageApi,
   FilesApi,
   HistoryApi,
@@ -39,6 +40,7 @@ import {
   type ExportProgress,
   type ExportResult
 } from '@shared/export'
+import type { CsvFile, ImportProgress } from '@shared/csv'
 import { selectAllSql } from '@shared/sql'
 import type { AiAccessState, ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
@@ -54,6 +56,7 @@ import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient }
 import { errorMessage } from './db/errors'
 import { rowsSource, writeExport } from './export'
 import { sendFeedback } from './feedback'
+import { ImportCancelled, importCsv, previewCsv, readCsvFile } from './import'
 import {
   addHistory,
   clearHistory,
@@ -545,6 +548,7 @@ type AppHandlersApi = Omit<
   | 'onChatDelta'
   | 'onChatKeysChanged'
   | 'onExportProgress'
+  | 'onImportProgress'
 >
 
 const appHandlers: Handlers<AppHandlersApi> = {
@@ -711,6 +715,110 @@ const exportHandlers: Handlers<ExportApi> = {
   }
 }
 
+// The CSV files each window's user picked to import: the only ones `import` reads.
+const pickedCsv = new WeakMap<WebContents, Set<string>>()
+// The imports under way, by the id the page gave each.
+const importJobs = new Map<string, { cancelled: boolean; cancel: () => Promise<void> }>()
+
+function checkPickedCsv(contents: WebContents, path: string): void {
+  if (!pickedCsv.get(contents)?.has(path)) throw new Error('That file wasn’t picked in this window')
+}
+
+async function csvFile(path: string, delimiter?: CsvFile['delimiter']): Promise<CsvFile> {
+  return { path, name: basename(path), ...(await previewCsv(path, delimiter)) }
+}
+
+const importHandlers: Handlers<ImportApi> = {
+  async pickCsv(event) {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = {
+      title: 'Import CSV file',
+      properties: ['openFile'],
+      filters: [
+        { name: 'CSV and text files', extensions: ['csv', 'tsv', 'txt'] },
+        { name: 'All files', extensions: ['*'] }
+      ]
+    }
+    const { canceled, filePaths } = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options)
+    const path = filePaths[0]
+    if (canceled || !path) return null
+    const picked = pickedCsv.get(event.sender) ?? new Set()
+    picked.add(path)
+    pickedCsv.set(event.sender, picked)
+    return csvFile(path)
+  },
+
+  async previewCsv(event, path, delimiter) {
+    checkPickedCsv(event.sender, path)
+    return csvFile(path, delimiter)
+  },
+
+  async table(event, id, connectionId, path, what) {
+    checkPickedCsv(event.sender, path)
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    // An in-memory SQLite database exists only in the connection's own session. Cancelling a
+    // query there would reopen it, empty, so a cancel only stops the import between batches.
+    const shared = isInMemory(open.config)
+    const client = shared ? open.client : createClient(open.config)
+    const job = { cancelled: false, cancel: () => (shared ? Promise.resolve() : client.cancel()) }
+    importJobs.set(id, job)
+    const { size } = await stat(path)
+    let bytes = 0
+    let told = 0
+    const progress = (rows: number): void => {
+      if (event.sender.isDestroyed()) job.cancelled = true
+      else if (Date.now() - told >= EXPORT_PROGRESS_MS) {
+        told = Date.now()
+        const message: ImportProgress = { id, rows, fraction: size ? bytes / size : 1 }
+        event.sender.send('app:importProgress' satisfies keyof AppEvents, message)
+      }
+    }
+    let begun = false
+    try {
+      if (!shared) await client.connect()
+      const types = new Map((await client.listColumns(what.table)).map((c) => [c.name, c.dataType]))
+      await client.query('begin')
+      begun = true
+      const rows = await importCsv(
+        readCsvFile(path, (n) => (bytes = n)),
+        {
+          type: open.config.type,
+          table: what.table,
+          delimiter: what.delimiter,
+          header: what.header,
+          mapping: what.mapping,
+          dataTypes: what.mapping.columns.map((c) => types.get(c) ?? ''),
+          insert: async ({ sql, params }) => {
+            await client.query(sql, params)
+          },
+          cancelled: () => job.cancelled,
+          onRows: progress
+        }
+      )
+      if (job.cancelled) throw new ImportCancelled()
+      await client.query('commit')
+      return { rows }
+    } catch (err) {
+      if (begun) await client.query('rollback').catch(() => {})
+      if (job.cancelled) return null
+      throw err
+    } finally {
+      importJobs.delete(id)
+      if (!shared) await client.disconnect().catch(() => {})
+    }
+  },
+
+  async cancel(_event, id) {
+    const job = importJobs.get(id)
+    if (!job) return
+    job.cancelled = true
+    await job.cancel().catch((err: Error) => console.error('import cancel failed:', err.message))
+  }
+}
+
 function handle<T>(group: string, handlers: Handlers<T>): void {
   for (const [method, fn] of Object.entries(handlers)) {
     const handler = fn as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
@@ -730,6 +838,7 @@ export function registerIpc(): void {
   handle<DialogApi>('dialog', dialogs)
   handle<FilesApi>('files', files)
   handle<ExportApi>('export', exportHandlers)
+  handle<ImportApi>('import', importHandlers)
   handle<HistoryApi>('history', history)
   handle<SettingsApi>('settings', settings)
   handle<UpdatesApi>('updates', updates)

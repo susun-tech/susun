@@ -11,7 +11,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 ## Later (noted, to look at after step 11)
 
 - The rest of a table's right-click menu: Rename, Duplicate, Hide, SQL: Create (Postgres has no built-in
-  DDL dump, so Susun would rebuild it), Import from file. (Export is done: step 17.)
+  DDL dump, so Susun would rebuild it). (Export and CSV import are done: step 17.)
 - A query still running on a tab whose SQL is saved closes with no prompt (the save prompt only asks about
   unsaved SQL; Disconnect's old confirmation asked about running queries too).
 - Unsaved SQL is lost on quit when the user chooses Don't Save (keeping query tabs between launches would
@@ -741,7 +741,28 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       again), an in-memory SQLite database beyond 10,000 rows.
     - CSV cells that start with `=`, `+`, `-` or `@` are written as they are: Excel may read them as
       formulas. An option to guard them is worth adding with the others.
-  - [ ] Import a CSV file into a table (column mapping, a preview, one transaction, batches).
+  - [x] Import a CSV file into a table (12 Dec 2026): Import from CSV… in a table's right-click
+    menu, after the Open dialog: the separator (guessed from the file's first lines), whether the
+    first row is column names, each column's field (matched by name, or by position without a
+    header; a column left out gets its default), and a preview of the first rows as they will go
+    in. Checked against HeidiSQL 12.23's help, which says little of its dialog beyond a file
+    format to describe; LOAD DATA was not used, so it works the same on every database.
+    - The file is parsed as it is read (`src/shared/csv.ts`, RFC 4180, the reverse of export: an
+      empty field is NULL, `""` an empty string) and inserted 100 rows to a statement (fewer for a
+      very wide table), all in one transaction on a connection of its own (`src/main/import.ts`).
+      A refused row rolls back the whole file and names its lines; Cancel rolls it back too. The
+      top band's pill (shared with exports) shows rows and percent of the file read.
+    - Values go as text for the database to convert. Found trying it on MariaDB: `true` and
+      `false` are refused by a `tinyint(1)`, so in MySQL's and SQLite's boolean columns they
+      become 1 and 0.
+    - Tried for real: PostgreSQL 18 and MariaDB 13 (types, NULLs, rollback), the UI on SQLite and
+      on PostgreSQL 18 (20,000 rows, and Cancel part way with nothing kept and nothing left
+      running). Not tried: MySQL itself, Windows or Linux, a file of millions of rows.
+    - Not done: encodings other than UTF-8 (a Windows-1252 file is refused, naming the line), a
+      header row that isn't the first, skipping lines, other quote or escape characters, what to
+      do with a duplicate key (skip or replace, as `INSERT IGNORE` and `REPLACE` would), creating
+      a new table from a file, Excel files, an import button in the table tab, and LOAD DATA or
+      COPY (faster, but each database's own, and LOAD DATA LOCAL is often turned off).
   - [ ] SSH tunnels (and client certificates for TLS): how a bank's databases are usually reached.
   - [ ] Structure editing: create and alter tables, columns, indexes and foreign keys in the
     Structure view, shown as the SQL it will run before it runs. Needs each database's DDL written

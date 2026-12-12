@@ -56,7 +56,9 @@ export async function writeExport(
     await rename(part, path)
     return total
   } catch (err) {
+    // Closed first: a stream still opening its file would otherwise make it after the rm.
     out.destroy()
+    await finished(out).catch(() => {})
     await rm(part, { force: true })
     throw err
   }

@@ -814,8 +814,21 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       options (engine, charset), editing an index on expressions, a multi-column picker (columns
       are typed with commas), renaming the table in other tabs that show it, a CREATE TABLE in
       an export's SQL.
-  - [ ] Views, procedures, functions, triggers and events: listed in the sidebar, their SQL opened,
-    edited and saved.
+  - [x] Views, procedures, functions, triggers and events: listed in the sidebar, their SQL opened,
+    edited and saved (12 Dec 2026). HeidiSQL 12.23 lists them in its database tree and edits each
+    in an editor of its own whose Save runs the DDL; Susun opens the SQL in a query tab instead,
+    as a script that replaces the object, so running the tab is the save.
+    - A sidebar view, Views and routines, lists them by kind (`src/main/db/objects.ts` reads each
+      catalog; `src/shared/objects.ts` makes the scripts, drops and templates). The script is
+      CREATE OR REPLACE where the database has it (Postgres views and routines, MySQL views),
+      else a DROP IF EXISTS and the database's own CREATE. A run that may have changed the
+      schema (CREATE, ALTER, DROP, RENAME) makes the Tables view and this one read again.
+    - Tried for real: every kind on PostgreSQL 18, MariaDB 13 and SQLite, listed, its script run
+      through the app's splitter, then dropped (`objects.conformance.test.ts`); the view in the
+      built app on SQLite (`e2e/objects.spec.ts`). Not tried: MySQL itself.
+    - Not done: editors with fields (a routine's parameters, a trigger's timing) as HeidiSQL has,
+      Postgres sequences, types and extensions, MySQL's DEFINER changed on the way, a routine's
+      body hidden from an account without SHOW CREATE ROUTINE (refused, saying why).
   - [ ] Server tools: the process list with Kill, server variables and status, table maintenance
     (analyze, optimize, check, repair) and a user and privilege manager.
   - [ ] More databases: SQL Server first (the `mssql` or `tedious` driver, MIT), then Firebird.

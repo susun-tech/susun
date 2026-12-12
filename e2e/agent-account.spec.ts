@@ -155,7 +155,8 @@ test('until the user chooses, an AI app reads nothing of the database', async ()
   ] as const) {
     expect(await tool(name, args), name).toMatch(/AI access is not allowed on this connection/)
   }
-  await expect(page.getByRole('tab')).toHaveCount(4)
+  // No tab was opened for it.
+  await expect(page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab')).toHaveCount(0)
 
   await page.getByRole('tab', { name: /^AI activity/ }).click()
   const note = page.getByRole('note', { name: 'The AI’s account' })

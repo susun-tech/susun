@@ -1,7 +1,11 @@
 import type { Statement } from '@shared/split'
 import type { NewHistoryEntry } from '@shared/types'
 import { useLibrary } from '@renderer/store/library'
+import { useSession } from '@renderer/store/session'
 import { useTabs, type QueryRun, type QueryTabState, type StatementRun } from '@renderer/store/tabs'
+
+// The first word of a statement that can change the schema.
+const SCHEMA_CHANGE = /^\s*(create|alter|drop|rename)\b/i
 
 // While a script runs, its progress is written to the store at most this often, so a script of
 // thousands of quick statements doesn't re-render for each one.
@@ -150,6 +154,11 @@ export async function runQuery(
     // a run with a cancel asked for is cancelled even if its last statement succeeded.
     record(cancelled.has(id) ? 'cancelled' : 'done')
   } finally {
+    // A statement that may have changed the schema ran: the Tables view and Views and routines
+    // read it again.
+    if (ran.some((r) => 'result' in r && SCHEMA_CHANGE.test(r.sql))) {
+      useSession.getState().schemaChanged()
+    }
     cancelled.delete(id)
     dropped.delete(id)
     // A run that got going and finished (not one whose tab closed, or that couldn't connect).

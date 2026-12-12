@@ -64,6 +64,15 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
 - Right-click a table to view its data or structure, open its ER diagram, copy its name, start a
   `SELECT`, export it, import a CSV file into it, or truncate or drop it (after asking).
 
+### Views and routines
+
+- The sidebar's **Views and routines** lists the database's views, functions, procedures,
+  triggers and events (those it has: SQLite has views and triggers; PostgreSQL also materialized
+  views).
+- Click one to open the SQL that makes it in a query tab, as a script that replaces it: edit it
+  and run the tab to save the change. **+** beside each kind opens a template for a new one, and a
+  right-click drops one (after asking).
+
 ### Export and import
 
 - Export rows as **CSV**, **JSON** or **SQL inserts**: a whole table from its right-click menu,

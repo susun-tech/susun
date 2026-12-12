@@ -31,6 +31,7 @@ import {
   Sparkles,
   Spline,
   Square,
+  SquareFunction,
   Table2,
   Trash2,
   type LucideIcon,
@@ -103,6 +104,7 @@ export const CollapseAllIcon = sized(ChevronsDownUp, NORMAL)
 export const ExpandAllIcon = sized(ChevronsUpDown, NORMAL)
 
 export const TablesIcon = sized(Database, LARGE)
+export const ObjectsIcon = sized(SquareFunction, LARGE)
 export const SavedQueriesIcon = sized(FileCode, LARGE)
 export const HistoryIcon = sized(History, LARGE)
 export const AiIcon = sized(Sparkles, LARGE)

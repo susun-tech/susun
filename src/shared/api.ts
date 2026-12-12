@@ -26,6 +26,7 @@ import type {
   UpdateState
 } from './types'
 import type { DdlPlan, TableDef } from './ddl'
+import type { DbObject } from './objects'
 import type { CsvDelimiter, CsvFile, CsvImport, ImportProgress, ImportResult } from './csv'
 import type { ExportFormat, ExportProgress, ExportResult } from './export'
 import type { Filter, Order, Parameterized } from './sql'
@@ -101,6 +102,10 @@ export interface DbApi {
   // one transaction if it says so, rolled back whole if a statement fails; otherwise statement by
   // statement, stopping at the first that fails. Rejects saying which statement (from 1) failed.
   applyDdl(connectionId: string, plan: DdlPlan): Promise<void>
+  // The database's views, routines, triggers and events (src/shared/objects.ts).
+  listObjects(connectionId: string): Promise<DbObject[]>
+  // The script that edits one: run, it replaces the object with what the script says.
+  objectSql(connectionId: string, object: DbObject): Promise<string>
   // `sessionId` is from `openSession`, or a connection id for the connection's own session. A
   // session that has lost its connection reconnects first, unless it may have held state (an open
   // transaction, a setting, a temporary table): then the first call rejects, saying what was lost,

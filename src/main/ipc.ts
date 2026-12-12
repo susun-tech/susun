@@ -41,6 +41,7 @@ import {
   type ExportResult
 } from '@shared/export'
 import type { CsvFile, ImportProgress } from '@shared/csv'
+import { editScript } from '@shared/objects'
 import { selectAllSql } from '@shared/sql'
 import type { AiAccessState, ConnectionConfig, FeedbackDetails } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
@@ -54,6 +55,7 @@ import {
 } from './connections'
 import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient } from './db'
 import { describeTable } from './db/describe'
+import { listObjects, objectCreateSql } from './db/objects'
 import { errorMessage } from './db/errors'
 import { rowsSource, writeExport } from './export'
 import { sendFeedback } from './feedback'
@@ -334,6 +336,17 @@ const db: Handlers<DbApi> = {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
     return describeTable(open.client, open.config.type, table)
+  },
+  async listObjects(_event, connectionId) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    return listObjects(open.client, open.config.type)
+  },
+  async objectSql(_event, connectionId, object) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    const { type } = open.config
+    return editScript(type, object, await objectCreateSql(open.client, type, object))
   },
   async applyDdl(_event, connectionId, plan) {
     const open = openConnections.get(connectionId)

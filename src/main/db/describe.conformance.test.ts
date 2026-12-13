@@ -448,8 +448,11 @@ for (const target of TARGETS) {
       await apply(db, plan, type)
       const now = await read('library')
       expect(now.columns.find((c) => c.name === 'pages')?.type.toLowerCase()).toMatch(/^bigint/)
-      // MySQL reads NO ACTION as RESTRICT, which it treats it as.
-      expect(now.foreignKeys[0].onDelete).toBe(type === 'mysql' ? 'restrict' : 'no action')
+      // A key without ON DELETE: MariaDB reads it as RESTRICT, which it treats NO ACTION as, and
+      // MySQL 8 as NO ACTION.
+      expect(type === 'mysql' ? ['restrict', 'no action'] : ['no action']).toContain(
+        now.foreignKeys[0].onDelete
+      )
       const { rows } = await db.query(`select count(*) from ${t('library')}`)
       expect(Number(rows[0][0])).toBe(2)
     })

@@ -150,10 +150,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # What only a real server can show. The read-only session AI apps' queries run in: every
-  # statement in src/main/db/readonly.attacks.ts must be refused and change nothing. And the row
-  # stream an export reads a table through. (SQLite is tried in the end-to-end tests.) The
-  # passwords are these throwaway containers' only.
+  # What only a real server can show: the vitest project `servers`. The read-only session AI apps'
+  # queries run in (every statement in src/main/db/readonly.attacks.ts must be refused and change
+  # nothing), the row stream an export reads a table through, CSV import, structure editing, views
+  # and routines, server tools, SQL Server's client and SSH tunnels. (SQLite is tried in the
+  # end-to-end tests.) The passwords are these throwaway containers' only.
   databases:
     name: Real databases
     runs-on: ubuntu-latest
@@ -215,17 +216,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Try to write through a read-only session, and stream a table
+      - name: Run the tests that need real servers
         env:
           SUSUN_TEST_POSTGRES: postgres://postgres:susun@127.0.0.1:5432/postgres
           SUSUN_TEST_MYSQL: mysql://root:susun@127.0.0.1:3306/susun
           SUSUN_TEST_MARIADB: mysql://root:susun@127.0.0.1:3307/susun
           SUSUN_TEST_MSSQL: mssql://sa:Susun-Ci-2026!@127.0.0.1:1433/master
-        run: >-
-          pnpm exec vitest run
-          src/main/db/readonly.conformance.test.ts
-          src/main/db/stream.conformance.test.ts
-          src/main/db/mssql.conformance.test.ts
+        run: pnpm exec vitest run --project servers
 
   release:
     name: Draft the release

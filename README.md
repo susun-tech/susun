@@ -64,7 +64,17 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
 - Right-click a table to view its data or structure, open its ER diagram, copy its name, start a
   `SELECT`, export it, import a CSV file into it, or truncate or drop it (after asking).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/structure-dark.png">
+  <img src="docs/images/structure-light.png" alt="The products table's Structure view with a new weight column, a comment on stock and a new index, and over it the Review SQL dialog listing the four statements that will run in one transaction">
+</picture>
+
 ### Views and routines
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/objects-dark.png">
+  <img src="docs/images/objects-light.png" alt="The Views and routines list in the sidebar, with views, a materialized view, functions, a procedure and a trigger; the low_stock view is open as the script that replaces it, and its SELECT has been run, listing seven products running low">
+</picture>
 
 - The sidebar's **Views and routines** lists the database's views, functions, procedures,
   triggers and events (those it has: SQLite has views and triggers; PostgreSQL also materialized
@@ -74,6 +84,11 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   right-click drops one (after asking).
 
 ### Server tools
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/server-dark.png">
+  <img src="docs/images/server-light.png" alt="The Server tab's Processes: four other connections to the shop database, one a checkout left idle in a transaction and one a restock waiting for it, each with Stop query and End connection buttons">
+</picture>
 
 - **Server tools** in the connection menu opens a tab with the server's **Processes** (each other
   connection, what it's running and for how long, with **Stop query** and **End connection**;

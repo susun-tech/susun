@@ -119,7 +119,7 @@ jobs:
           fi
           pnpm run "$BUILD_SCRIPT"
 
-      # A signed Mac build must also be notarized and stapled, or downloads of it won't open.
+      # A signed Mac build, the apps and their disk images, must also be notarized and stapled.
       - name: Check the Mac apps
         if: runner.os == 'macOS'
         env:
@@ -131,6 +131,12 @@ jobs:
               xcrun stapler validate "$app"
             else
               echo "::warning::$app is unsigned: the signing secrets are not set"
+            fi
+          done
+          for dmg in dist/*.dmg; do
+            if [ "$SIGNED" = true ]; then
+              spctl --assess --type open --context context:primary-signature -v "$dmg"
+              xcrun stapler validate "$dmg"
             fi
           done
 

@@ -40,6 +40,12 @@ mac:
   # For the dmg and the zip alike: susun-0.1.0-arm64.dmg, susun-0.1.0-x64.zip.
   artifactName: ${name}-${version}-${arch}.${ext}
 dmg:
+  # Signed with the app's certificate, then notarized and stapled by scripts/notarize-dmg.mts (the
+  # hook below), so the image itself passes Gatekeeper too. Stapling changes the file after
+  # electron-builder hashes it, so the image is left out of latest-mac.yml and gets no blockmap: the
+  # updater installs from the zip and never reads them.
+  sign: true
+  writeUpdateInfo: false
   # The window is the size of its picture, build/background.png (660 by 400, made by `pnpm icons`,
   # which draws the arrow between these two places).
   iconSize: 112
@@ -59,6 +65,7 @@ linux:
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
+artifactBuildCompleted: ./scripts/notarize-dmg.mts
 # Where the app's updater (src/main/updates.ts) looks for a new version: this repo's GitHub
 # releases. It makes electron-builder write the update files beside the installers (latest*.yml
 # and the blockmaps), which the release workflow uploads with them, and app-update.yml inside the

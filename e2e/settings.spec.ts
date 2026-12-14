@@ -43,6 +43,50 @@ test('the Settings window turns a setting off and on', async () => {
   })
 })
 
+test('the Settings window has a section per tab, and a search that narrows them', async () => {
+  // Left open by the test before.
+  const settings = t.app.windows().find((w) => w.url().includes('#settings'))
+  if (!settings) throw new Error('No Settings window')
+  const tabs = settings.getByRole('tablist', { name: 'Sections' }).getByRole('tab')
+  await expect(tabs).toHaveText(['Query tabs', 'Updates', 'Usage reports', 'AI access', 'AI chat'])
+
+  await settings.getByRole('tab', { name: 'AI access' }).click()
+  await expect(settings.getByRole('switch', { name: /Let AI apps/ })).toBeVisible()
+  await settings.keyboard.press('ArrowDown')
+  await expect(settings.getByRole('tab', { name: 'AI chat' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  await expect(settings.getByRole('combobox', { name: 'Provider' })).toBeVisible()
+
+  const search = settings.getByRole('searchbox', { name: 'Search settings' })
+  await search.fill('telemetry')
+  await expect(tabs).toHaveText(['Usage reports'])
+  await expect(
+    settings.getByRole('switch', { name: /Share anonymous usage reports/ })
+  ).toBeVisible()
+
+  // Only the matching settings of a section show.
+  await search.fill('capitals')
+  await expect(tabs).toHaveText(['Query tabs'])
+  await expect(
+    settings.getByRole('switch', { name: /Complete keywords in capitals/ })
+  ).toBeVisible()
+  await expect(settings.getByRole('switch', { name: /Ask to save/ })).toHaveCount(0)
+
+  await search.fill('claude')
+  await expect(tabs).toHaveText(['AI access', 'AI chat'])
+
+  await search.fill('nothing like this')
+  await expect(tabs).toHaveCount(0)
+  await expect(settings.getByText('No settings match “nothing like this”.')).toBeVisible()
+
+  // Escape clears the search.
+  await search.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(tabs).toHaveCount(5)
+})
+
 test('Help > Support Susun… opens the support page in the browser', async () => {
   const url = await t.app.evaluate(({ Menu, shell }) => {
     // Stands in for the system browser.

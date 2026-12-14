@@ -164,7 +164,9 @@ export function ChatPanel(): React.JSX.Element {
               {CHAT_PROVIDERS.find((p) => p.id === provider)?.name}. You use your own account with
               the provider, and pay it for what you use.
             </p>
-            <Button onClick={() => void window.api.app.openSettings()}>Open Settings</Button>
+            <Button onClick={() => void window.api.app.openSettings('aiChat')}>
+              Open Settings
+            </Button>
           </div>
         )}
         {ready && turns.length === 0 && (

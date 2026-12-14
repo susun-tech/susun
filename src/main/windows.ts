@@ -12,6 +12,7 @@ import {
   type WebContents
 } from 'electron'
 import type { AppCommand, AppEvents } from '@shared/api'
+import type { SettingsSection } from '@shared/types'
 import icon from '../../resources/icon.png?asset'
 
 // A window's own background, which shows wherever the page hasn't painted: in the strip a quick
@@ -157,15 +158,20 @@ export function cancelClose(contents: WebContents): void {
 
 let settingsWindow: BrowserWindow | null = null
 
-// Opens the Settings window, or brings it to the front if it is open.
-export function openSettingsWindow(): void {
+// Opens the Settings window, or brings it to the front if it is open, on `section` if given. A new
+// window learns it from its URL (#settings/aiChat).
+export function openSettingsWindow(section?: SettingsSection): void {
   if (settingsWindow) {
+    if (section) {
+      const channel: keyof AppEvents = 'app:settingsSection'
+      settingsWindow.webContents.send(channel, section)
+    }
     settingsWindow.focus()
     return
   }
   const window = new BrowserWindow({
-    width: 520,
-    height: 620,
+    width: 720,
+    height: 580,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -178,7 +184,7 @@ export function openSettingsWindow(): void {
   window.on('closed', () => {
     settingsWindow = null
   })
-  load(window, 'settings')
+  load(window, section ? `settings/${section}` : 'settings')
 }
 
 let feedbackWindow: BrowserWindow | null = null

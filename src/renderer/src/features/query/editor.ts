@@ -3,7 +3,8 @@ import { MSSQL, MySQL, PostgreSQL, SQLite, sql, type SQLDialect } from '@codemir
 import { tags as t } from '@lezer/highlight'
 import { EditorView, type EditorState, type Extension } from '@uiw/react-codemirror'
 import { splitStatements, type Statement } from '@shared/split'
-import type { DbType } from '@shared/types'
+import type { DbType, TableInfo } from '@shared/types'
+import { tableCompletions } from './completion'
 
 const DIALECTS: Record<DbType, SQLDialect> = {
   postgres: PostgreSQL,
@@ -12,8 +13,14 @@ const DIALECTS: Record<DbType, SQLDialect> = {
   sqlite: SQLite
 }
 
-export function sqlLanguage(type: DbType): Extension {
-  return sql({ dialect: DIALECTS[type] })
+// `tables` are the connection's, to complete their names; `capitals` completes keywords in capitals
+// (SELECT, not select), the `capitalizeKeywords` setting.
+export function sqlLanguage(type: DbType, tables: TableInfo[] = [], capitals = true): Extension {
+  return sql({
+    dialect: DIALECTS[type],
+    upperCaseKeywords: capitals,
+    ...tableCompletions(type, tables)
+  })
 }
 
 // Colours are the app's CSS variables, so the editor follows the OS theme and the workspace's

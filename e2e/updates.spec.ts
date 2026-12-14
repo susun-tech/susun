@@ -211,6 +211,7 @@ test.describe('saying no', () => {
     const opened = app.waitForEvent('window')
     await chooseMenuItem(t, 'Settings…')
     const settings = await opened
+    await settings.getByRole('tab', { name: 'Updates' }).click()
     const auto = settings.getByRole('switch', { name: /Check for updates automatically/ })
     await expect(auto).not.toBeChecked()
     await expect(settings.getByText('Not checked yet.')).toBeVisible()

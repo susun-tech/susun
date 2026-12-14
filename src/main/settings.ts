@@ -17,6 +17,7 @@ const isShortText = (value: unknown): boolean => typeof value === 'string' && va
 // Whether a value is one the setting can have.
 const VALID: Record<Key, (value: unknown) => boolean> = {
   askToSaveQueries: isBoolean,
+  capitalizeKeywords: isBoolean,
   checkForUpdates: (value) => value === null || isBoolean(value),
   usageReports: (value) => value === null || isBoolean(value),
   aiAccess: isBoolean,

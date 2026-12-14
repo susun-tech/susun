@@ -117,6 +117,7 @@ const api: Api = {
     cancelClose: () => invoke('app:cancelClose'),
     onCommand: (listener) => listen('app:command', listener),
     onSettingsChanged: (listener) => listen('app:settingsChanged', listener),
+    onSettingsSection: (listener) => listen('app:settingsSection', listener),
     onConnectionChanged: (listener) => listen('app:connectionChanged', listener),
     onUpdateChanged: (listener) => listen('app:updateChanged', listener),
     onAgentChanged: (listener) => listen('app:agentChanged', listener),
@@ -125,7 +126,7 @@ const api: Api = {
     onChatKeysChanged: (listener) => listen('app:chatKeysChanged', listener),
     onExportProgress: (listener) => listen('app:exportProgress', listener),
     onImportProgress: (listener) => listen('app:importProgress', listener),
-    openSettings: () => invoke('app:openSettings')
+    openSettings: (section) => invoke('app:openSettings', section)
   }
 }
 

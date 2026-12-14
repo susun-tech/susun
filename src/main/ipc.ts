@@ -43,7 +43,12 @@ import {
 import type { CsvFile, ImportProgress } from '@shared/csv'
 import { editScript } from '@shared/objects'
 import { beginSql, selectAllSql } from '@shared/sql'
-import type { AiAccessState, ConnectionConfig, FeedbackDetails } from '@shared/types'
+import {
+  isSettingsSection,
+  type AiAccessState,
+  type ConnectionConfig,
+  type FeedbackDetails
+} from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
 import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
 import {
@@ -626,6 +631,7 @@ type AppHandlersApi = Omit<
   AppApi,
   | 'onCommand'
   | 'onSettingsChanged'
+  | 'onSettingsSection'
   | 'onConnectionChanged'
   | 'onUpdateChanged'
   | 'onAgentChanged'
@@ -672,7 +678,8 @@ const appHandlers: Handlers<AppHandlersApi> = {
     if (checkboxChecked && choice !== 'cancel') setSettings({ askToSaveQueries: false })
     return choice
   },
-  openSettings: async () => openSettingsWindow(),
+  openSettings: async (_event, section) =>
+    openSettingsWindow(isSettingsSection(section) ? section : undefined),
   closeWindow: async (event) => allowClose(event.sender),
   cancelClose: async (event) => {
     cancelClose(event.sender)

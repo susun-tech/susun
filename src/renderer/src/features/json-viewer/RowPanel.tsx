@@ -8,7 +8,6 @@ import { focusedTab, shownRow, useTabs } from '@renderer/store/tabs'
 import { rowJson } from './row'
 
 const BASIC_SETUP = {
-  lineNumbers: false,
   highlightActiveLine: false,
   highlightActiveLineGutter: false,
   autocompletion: false,
@@ -21,7 +20,11 @@ const EXTENSIONS = [
   json(),
   // The panel is narrow, and a long text value is one line.
   EditorView.lineWrapping,
-  EditorView.theme({ '&': { fontSize: '12px' } }),
+  // Before the query editor's look, so it wins: the panel is narrow, so the numbers sit closer.
+  EditorView.theme({
+    '&': { fontSize: '12px' },
+    '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 10px' }
+  }),
   editorLook
 ]
 

@@ -17,9 +17,10 @@ import { followUpdates } from './store/updates'
 ModuleRegistry.registerModules([AllCommunityModule])
 if (FRAMELESS) document.documentElement.dataset.frameless = ''
 
-// The Settings and Send Feedback windows load this page too, with #settings and #feedback.
+// The Settings and Send Feedback windows load this page too, with #settings (or #settings/<section>)
+// and #feedback.
 const page =
-  location.hash === '#settings' ? (
+  location.hash === '#settings' || location.hash.startsWith('#settings/') ? (
     <SettingsWindow />
   ) : location.hash === '#feedback' ? (
     <FeedbackWindow />

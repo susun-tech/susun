@@ -21,6 +21,7 @@ import type {
   SavedConnection,
   SavedConnectionInput,
   Settings,
+  SettingsSection,
   TableInfo,
   TableRef,
   UpdateState
@@ -323,6 +324,8 @@ export interface ConnectionChange {
 export interface AppEvents {
   'app:command': AppCommand
   'app:settingsChanged': Settings
+  // The Settings window is to show this section.
+  'app:settingsSection': SettingsSection
   'app:connectionChanged': ConnectionChange
   'app:updateChanged': UpdateState
   'app:agentChanged': AgentStatus
@@ -346,6 +349,7 @@ export interface AppApi {
   // Listen for messages from the main process; each returns a function that stops listening.
   onCommand(listener: (command: AppCommand) => void): () => void
   onSettingsChanged(listener: (settings: Settings) => void): () => void
+  onSettingsSection(listener: (section: SettingsSection) => void): () => void
   onConnectionChanged(listener: (change: ConnectionChange) => void): () => void
   onUpdateChanged(listener: (state: UpdateState) => void): () => void
   onAgentChanged(listener: (status: AgentStatus) => void): () => void
@@ -354,8 +358,8 @@ export interface AppApi {
   onChatKeysChanged(listener: (keys: ChatKeys) => void): () => void
   onExportProgress(listener: (progress: ExportProgress) => void): () => void
   onImportProgress(listener: (progress: ImportProgress) => void): () => void
-  // Opens the Settings window, as the app menu's Settings… does.
-  openSettings(): Promise<void>
+  // Opens the Settings window, as the app menu's Settings… does, on `section` if given.
+  openSettings(section?: SettingsSection): Promise<void>
 }
 
 // How a handler's outcome crosses IPC. An error thrown in a handler would reach the renderer

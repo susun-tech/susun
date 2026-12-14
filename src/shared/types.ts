@@ -177,11 +177,22 @@ export interface QueryResult {
   durationMs: number
 }
 
+// The Settings window's sections, in the order its sidebar lists them.
+export const SETTINGS_SECTIONS = ['queries', 'updates', 'usage', 'aiAccess', 'aiChat'] as const
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
+
+export function isSettingsSection(value: unknown): value is SettingsSection {
+  return (SETTINGS_SECTIONS as readonly unknown[]).includes(value)
+}
+
 // The app's settings, kept in susun.db and changed in the Settings window.
 export interface Settings {
   // Before a query tab with unsaved SQL closes (on its own, or when disconnecting, closing the
   // window or quitting), ask whether to save it. The prompt's "Don't ask again" turns this off.
   askToSaveQueries: boolean
+  // Keywords the query editor completes come in capitals (SELECT rather than select). What the user
+  // types is never changed.
+  capitalizeKeywords: boolean
   // Check GitHub for a new version at launch and every few hours, and say when there is one (it
   // downloads only when the user chooses to). Null until the user has answered the first launch's
   // question: Susun doesn't check before then.
@@ -205,6 +216,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   askToSaveQueries: true,
+  capitalizeKeywords: true,
   checkForUpdates: null,
   usageReports: null,
   aiAccess: false,

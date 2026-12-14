@@ -188,6 +188,8 @@ export class PostgresClient implements DbClient, RowStream {
   // The server process serving this connection, which a cancel targets.
   private pid?: number
   private running = 0
+  // The end of the last query asked for, which the next waits for (exclusive).
+  private turn: Promise<unknown> = Promise.resolve()
   private lostListener?: (reason: string) => void
 
   // `route`: an SSH tunnel's, which every connection it makes goes through (ssh.ts).
@@ -221,145 +223,159 @@ export class PostgresClient implements DbClient, RowStream {
     this.lostListener = listener
   }
 
-  async listTables(): Promise<TableInfo[]> {
-    const { rows } = await this.connection().query<{ schema: string; name: string; kind: string }>(
-      LIST_TABLES
-    )
-    return rows.map((r) => ({
-      schema: r.schema,
-      name: r.name,
-      type: r.kind === 'v' || r.kind === 'm' ? 'view' : 'table'
-    }))
+  listTables(): Promise<TableInfo[]> {
+    return this.exclusive(async () => {
+      const { rows } = await this.connection().query<{
+        schema: string
+        name: string
+        kind: string
+      }>(LIST_TABLES)
+      return rows.map((r) => ({
+        schema: r.schema,
+        name: r.name,
+        type: r.kind === 'v' || r.kind === 'm' ? 'view' : 'table'
+      }))
+    })
   }
 
-  async listColumns(table: TableRef): Promise<ColumnInfo[]> {
-    const { rows } = await this.connection().query<{
-      name: string
-      data_type: string
-      nullable: boolean
-      default_value: string | null
-      primary_key: boolean
-    }>(LIST_COLUMNS, [table.schema ?? null, table.name])
-    return rows.map((r) => ({
-      name: r.name,
-      dataType: r.data_type,
-      nullable: r.nullable,
-      defaultValue: r.default_value,
-      primaryKey: r.primary_key
-    }))
-  }
-
-  async listColumnsOf(tables: TableRef[]): Promise<ColumnInfo[][]> {
-    const columns: ColumnInfo[][] = tables.map(() => [])
-    if (tables.length === 0) return columns
-    const { rows } = await this.connection().query<{
-      place: string
-      name: string
-      data_type: string
-      nullable: boolean
-      default_value: string | null
-      primary_key: boolean
-    }>(LIST_COLUMNS_OF, [tables.map((t) => t.schema ?? null), tables.map((t) => t.name)])
-    for (const r of rows) {
-      // `place` is a bigint, so it arrives as a string.
-      columns[Number(r.place) - 1]?.push({
+  listColumns(table: TableRef): Promise<ColumnInfo[]> {
+    return this.exclusive(async () => {
+      const { rows } = await this.connection().query<{
+        name: string
+        data_type: string
+        nullable: boolean
+        default_value: string | null
+        primary_key: boolean
+      }>(LIST_COLUMNS, [table.schema ?? null, table.name])
+      return rows.map((r) => ({
         name: r.name,
         dataType: r.data_type,
         nullable: r.nullable,
         defaultValue: r.default_value,
         primaryKey: r.primary_key
-      })
-    }
-    return columns
+      }))
+    })
   }
 
-  async listForeignKeys(): Promise<ForeignKeyInfo[]> {
-    const { rows } = await this.connection().query<{
-      name: string
-      schema: string
-      table: string
-      ref_schema: string
-      ref_table: string
-      columns: string[]
-      ref_columns: string[]
-      on_update: string
-      on_delete: string
-    }>(LIST_FOREIGN_KEYS)
-    return rows.map((r) => ({
-      name: r.name,
-      table: { schema: r.schema, name: r.table },
-      columns: r.columns,
-      references: { schema: r.ref_schema, name: r.ref_table },
-      referencedColumns: r.ref_columns,
-      onUpdate: FK_ACTIONS[r.on_update] ?? r.on_update,
-      onDelete: FK_ACTIONS[r.on_delete] ?? r.on_delete
-    }))
-  }
-
-  async query(sql: string, params: unknown[] = []): Promise<QueryResult> {
-    const client = this.connection()
-    const start = performance.now()
-    // A cursor asks for one row more than the limit, then closes, so the server stops producing
-    // rows there instead of sending them all (see stopsAtLimit). Cursors take one statement.
-    const cursor = client.query(
-      new Cursor<unknown[]>(sql, params, { rowMode: 'array', types: TYPES })
-    )
-    this.running++
-    try {
-      const { rows, result } = await read(cursor, ROW_LIMIT + 1)
-      const truncated = rows.length > ROW_LIMIT
-      // Ends the statement if it has more rows; otherwise the cursor has already closed.
-      await cursor.close()
-      const durationMs = performance.now() - start
-      return {
-        columns: result.fields.map((f) => f.name),
-        rows: truncated ? rows.slice(0, ROW_LIMIT) : rows,
-        rowCount: truncated ? null : (result.rowCount ?? rows.length),
-        truncated,
-        stopped: truncated && stopsAtLimit(sql),
-        durationMs
+  listColumnsOf(tables: TableRef[]): Promise<ColumnInfo[][]> {
+    return this.exclusive(async () => {
+      const columns: ColumnInfo[][] = tables.map(() => [])
+      if (tables.length === 0) return columns
+      const { rows } = await this.connection().query<{
+        place: string
+        name: string
+        data_type: string
+        nullable: boolean
+        default_value: string | null
+        primary_key: boolean
+      }>(LIST_COLUMNS_OF, [tables.map((t) => t.schema ?? null), tables.map((t) => t.name)])
+      for (const r of rows) {
+        // `place` is a bigint, so it arrives as a string.
+        columns[Number(r.place) - 1]?.push({
+          name: r.name,
+          dataType: r.data_type,
+          nullable: r.nullable,
+          defaultValue: r.default_value,
+          primaryKey: r.primary_key
+        })
       }
-    } catch (err) {
-      // The server's last word: it closes the connection next, but this rejects first.
-      const { severity } = err as { severity?: string }
-      if (severity === 'FATAL' || severity === 'PANIC') this.lost(client, (err as Error).message)
-      throw err
-    } finally {
-      this.running--
-    }
+      return columns
+    })
+  }
+
+  listForeignKeys(): Promise<ForeignKeyInfo[]> {
+    return this.exclusive(async () => {
+      const { rows } = await this.connection().query<{
+        name: string
+        schema: string
+        table: string
+        ref_schema: string
+        ref_table: string
+        columns: string[]
+        ref_columns: string[]
+        on_update: string
+        on_delete: string
+      }>(LIST_FOREIGN_KEYS)
+      return rows.map((r) => ({
+        name: r.name,
+        table: { schema: r.schema, name: r.table },
+        columns: r.columns,
+        references: { schema: r.ref_schema, name: r.ref_table },
+        referencedColumns: r.ref_columns,
+        onUpdate: FK_ACTIONS[r.on_update] ?? r.on_update,
+        onDelete: FK_ACTIONS[r.on_delete] ?? r.on_delete
+      }))
+    })
+  }
+
+  query(sql: string, params: unknown[] = []): Promise<QueryResult> {
+    return this.exclusive(async () => {
+      const client = this.connection()
+      const start = performance.now()
+      // A cursor asks for one row more than the limit, then closes, so the server stops producing
+      // rows there instead of sending them all (see stopsAtLimit). Cursors take one statement.
+      const cursor = client.query(
+        new Cursor<unknown[]>(sql, params, { rowMode: 'array', types: TYPES })
+      )
+      this.running++
+      try {
+        const { rows, result } = await read(cursor, ROW_LIMIT + 1)
+        const truncated = rows.length > ROW_LIMIT
+        // Ends the statement if it has more rows; otherwise the cursor has already closed.
+        await cursor.close()
+        const durationMs = performance.now() - start
+        return {
+          columns: result.fields.map((f) => f.name),
+          rows: truncated ? rows.slice(0, ROW_LIMIT) : rows,
+          rowCount: truncated ? null : (result.rowCount ?? rows.length),
+          truncated,
+          stopped: truncated && stopsAtLimit(sql),
+          durationMs
+        }
+      } catch (err) {
+        // The server's last word: it closes the connection next, but this rejects first.
+        const { severity } = err as { severity?: string }
+        if (severity === 'FATAL' || severity === 'PANIC') this.lost(client, (err as Error).message)
+        throw err
+      } finally {
+        this.running--
+      }
+    })
   }
 
   // A cursor again, read a batch at a time to its end. Stopped early (by `onBatch` throwing, or a
   // cancel), it closes the cursor, which ends the statement.
-  async stream(
+  stream(
     sql: string,
     params: unknown[],
     onBatch: (columns: string[], rows: unknown[][]) => Promise<void>
   ): Promise<number> {
-    const client = this.connection()
-    const cursor = client.query(
-      new Cursor<unknown[]>(sql, params, { rowMode: 'array', types: TYPES })
-    )
-    this.running++
-    let columns: string[] | undefined
-    let total = 0
-    try {
-      for (;;) {
-        const { rows, result } = await read(cursor, STREAM_BATCH)
-        columns ??= result.fields.map((f) => f.name)
-        if (total === 0 || rows.length > 0) await onBatch(columns, rows)
-        total += rows.length
-        if (rows.length < STREAM_BATCH) return total
+    return this.exclusive(async () => {
+      const client = this.connection()
+      const cursor = client.query(
+        new Cursor<unknown[]>(sql, params, { rowMode: 'array', types: TYPES })
+      )
+      this.running++
+      let columns: string[] | undefined
+      let total = 0
+      try {
+        for (;;) {
+          const { rows, result } = await read(cursor, STREAM_BATCH)
+          columns ??= result.fields.map((f) => f.name)
+          if (total === 0 || rows.length > 0) await onBatch(columns, rows)
+          total += rows.length
+          if (rows.length < STREAM_BATCH) return total
+        }
+      } catch (err) {
+        const { severity } = err as { severity?: string }
+        if (severity === 'FATAL' || severity === 'PANIC') this.lost(client, (err as Error).message)
+        throw err
+      } finally {
+        this.running--
+        // Fails on a connection that has gone, which the error above already says.
+        await cursor.close().catch(() => undefined)
       }
-    } catch (err) {
-      const { severity } = err as { severity?: string }
-      if (severity === 'FATAL' || severity === 'PANIC') this.lost(client, (err as Error).message)
-      throw err
-    } finally {
-      this.running--
-      // Fails on a connection that has gone, which the error above already says.
-      await cursor.close().catch(() => undefined)
-    }
+    })
   }
 
   // Asks the server, over a second short-lived connection, to cancel what this connection's
@@ -373,6 +389,15 @@ export class PostgresClient implements DbClient, RowStream {
     } finally {
       await other.end()
     }
+  }
+
+  // One query at a time, in the order they come: the connection's own session is shared (the
+  // sidebar, table tabs, each query tab's table names), and pg's own queue for a query sent while
+  // another runs is deprecated (pg 9 drops it). A stream holds the turn until it ends.
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.turn.then(work, work)
+    this.turn = result.catch(() => undefined)
+    return result
   }
 
   private connection(): Client {

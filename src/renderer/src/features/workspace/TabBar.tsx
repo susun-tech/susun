@@ -46,6 +46,7 @@ function tabTitle(tab: Tab): string {
   if (tab.type === 'query') return tab.file?.path ?? tab.title
   if (tab.type === 'server') return 'The server’s processes, variables, status and accounts'
   const name = tab.table.schema ? `${tab.table.schema}.${tab.table.name}` : tab.table.name
+  if (tab.type === 'diagram' && tab.preview) return `What ${tab.preview.of} would change`
   return tab.type === 'diagram' ? `ER diagram of ${name}` : name
 }
 

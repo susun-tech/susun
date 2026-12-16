@@ -1,9 +1,12 @@
 import { memo } from 'react'
+import type { Status } from '@shared/schemaDiff'
 import type { ColumnInfo, TableRef } from '@shared/types'
 import { ForeignKeyIcon, PrimaryKeyIcon, TableIcon } from '@renderer/components/icons'
 import { cn } from '@renderer/lib/utils'
+import type { PreviewMode } from '@renderer/store/tabs'
 import { titleLines } from './model'
 import { Table } from './parts'
+import type { PreviewRow } from './preview'
 
 // A table in the diagram, with what its box needs. Its size is `nodeSize`'s.
 export interface DiagramTable {
@@ -16,6 +19,14 @@ export interface DiagramTable {
   own: boolean
   // What each foreign key column refers to, e.g. `accounts.id`.
   references: Map<string, string[]>
+  // In a preview (PreviewBox draws it): what the change does to the table, every row of either
+  // side, and how tall the box is on each side. `height` is then its tallest.
+  preview?: {
+    status: Status
+    was?: TableRef
+    rows: PreviewRow[]
+    heights: Record<PreviewMode, number>
+  }
 }
 
 function describe(column: ColumnInfo, references: string[] | undefined): string {

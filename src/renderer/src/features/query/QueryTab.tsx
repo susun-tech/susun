@@ -6,6 +6,7 @@ import CodeMirror, {
   type EditorView,
   type ReactCodeMirrorRef
 } from '@uiw/react-codemirror'
+import { MYSQL_REFUSAL } from '@shared/previewScript'
 import { DEFAULT_SETTINGS, type DbType, type TableInfo } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { IS_MAC } from '@renderer/platform'
@@ -15,6 +16,7 @@ import { useSession } from '@renderer/store/session'
 import { useTabs, type QueryTabState } from '@renderer/store/tabs'
 import { editorLook, sqlLanguage, statementsToRun } from './editor'
 import { forgetEditor, rememberEditor } from './editors'
+import { cancelPreview, previewStatements, usePreviews, type PreviewNote } from './preview'
 import { Results, RunStatus } from './Results'
 import { cancelRun, runQuery } from './run'
 import { shownResult } from './shown'
@@ -134,6 +136,9 @@ export function QueryTab({
   const capitals = useCapitals()
   // What the last Reformat couldn't do, shown in place of the run's status until the next edit.
   const [formatNote, setFormatNote] = useState<string | null>(null)
+  // How the last preview ended without a preview tab, shown there likewise.
+  const [previewNote, setPreviewNote] = useState<PreviewNote | null>(null)
+  const previewing = usePreviews((s) => tab.id in s.running)
 
   const extensions = useMemo(
     () => [
@@ -187,6 +192,18 @@ export function QueryTab({
     view.focus()
   }
 
+  const preview = (): void => {
+    const view = editor.current?.view
+    if (!view) return
+    setFormatNote(null)
+    setPreviewNote(null)
+    const statements = statementsToRun(view.state, dbType)
+    void previewStatements(connectionId, dbType, tab.id, tab.title, statements).then((note) => {
+      setPreviewNote(note)
+      if (note?.statement) showStatement(note.statement.from, note.statement.to)
+    })
+  }
+
   const resizeTo = (clientY: number): void => {
     const rect = container.current?.getBoundingClientRect()
     if (rect) setEditorFraction((clientY - rect.top) / rect.height)
@@ -207,6 +224,7 @@ export function QueryTab({
             onChange={(sql) => {
               setSql(tab.id, sql)
               setFormatNote(null)
+              setPreviewNote(null)
             }}
             onCreateEditor={(view) => rememberEditor(tab.id, view)}
             extensions={extensions}
@@ -223,6 +241,15 @@ export function QueryTab({
           <span role="status" className="min-w-0 flex-1 truncate text-[12px]">
             {formatNote ? (
               <span className="text-danger">{formatNote}</span>
+            ) : previewing ? (
+              <span className="text-muted">Previewing…</span>
+            ) : previewNote ? (
+              <span
+                className={previewNote.failed ? 'text-danger' : 'text-muted'}
+                title={previewNote.text}
+              >
+                {previewNote.text}
+              </span>
             ) : (
               <RunStatus run={tab.run} />
             )}
@@ -251,6 +278,25 @@ export function QueryTab({
           >
             Reformat
           </Button>
+          {tab.ai ? null : previewing ? (
+            <Button
+              onClick={() => cancelPreview(tab.id)}
+              tooltip="Stop the preview and roll back what it ran"
+            >
+              Cancel preview
+            </Button>
+          ) : dbType === 'mysql' ? (
+            <Button aria-disabled tooltip={MYSQL_REFUSAL} className="opacity-50">
+              Preview
+            </Button>
+          ) : (
+            <Button
+              onClick={preview}
+              tooltip="Draw what the selection, or the whole editor, would do to the tables. It runs in a transaction that is rolled back, so nothing is kept"
+            >
+              Preview
+            </Button>
+          )}
           {tab.run?.state === 'running' ? (
             <Button
               onClick={() => cancelRun(tab.id)}

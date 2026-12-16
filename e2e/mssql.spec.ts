@@ -162,3 +162,45 @@ test('the Server tab lists connections, with End connection only', async () => {
   await page.getByLabel('Filter variables').fill('max server')
   await expect(page.getByRole('gridcell', { name: 'max server memory (MB)' })).toBeVisible()
 })
+
+test('previews a script, and keeps none of it, whatever it tries to commit', async () => {
+  await t.app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({
+      response: 0,
+      checkboxChecked: false
+    })) as typeof dialog.showMessageBox
+  })
+  const nickname = async (): Promise<unknown[][]> =>
+    asAdmin(
+      "select count(*) from sys.columns where object_id = object_id('susun_e2e_people') and name = 'nickname'"
+    )
+  await page.getByRole('button', { name: 'New query' }).first().click()
+  const editor = page.locator('.cm-content:visible').last()
+  const write = async (text: string): Promise<void> => {
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.insertText(text)
+  }
+  const preview = (): Promise<void> =>
+    page.getByRole('button', { name: 'Preview', exact: true }).click()
+
+  // The script's own transaction, as Susun's and EF Core's scripts have it.
+  await write(
+    'begin transaction;\ngo\nalter table susun_e2e_people add nickname nvarchar(20);\ngo\ncommit;'
+  )
+  await preview()
+  await expect(page.getByRole('tab', { name: /^Preview: Query/ })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'What would change' })).toHaveText('1 column added')
+  expect(await nickname()).toEqual([[0]])
+  await page.getByRole('button', { name: /^Close Preview: Query/ }).click()
+
+  // A loop that would commit every transaction open, the preview's included.
+  await write(
+    'begin transaction;\ngo\nalter table susun_e2e_people add nickname nvarchar(20);\ngo\nwhile @@trancount > 0 commit'
+  )
+  await preview()
+  await expect(page.getByText(/Statement 3 failed.*Nothing was kept/)).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Preview: Query/ })).toHaveCount(0)
+  expect(await nickname()).toEqual([[0]])
+})

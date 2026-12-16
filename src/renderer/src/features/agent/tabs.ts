@@ -101,7 +101,13 @@ export function tabContents(tab: Tab, listed: ListedTab, selection?: string): un
       note: 'The rows the user sees are not shared. Use run_query to read the table yourself.'
     }
   }
-  if (tab.type === 'diagram') return { ...listed, scope: tab.scope }
+  if (tab.type === 'diagram') {
+    return {
+      ...listed,
+      scope: tab.scope,
+      ...(tab.preview && { note: `A preview of what ${tab.preview.of} would change.` })
+    }
+  }
   if (tab.type === 'server') {
     return { ...listed, view: tab.view, note: 'The server’s tools; what they show is not shared.' }
   }

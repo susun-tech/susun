@@ -10,11 +10,13 @@ import {
 import type { MoveDraft, Viewport } from '@ui-sdk/core'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar'
+import type { Status } from '@shared/schemaDiff'
 import type { TableRef } from '@shared/types'
 import { FitIcon, ZoomInIcon, ZoomOutIcon } from '@renderer/components/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui-sdk/tooltip'
 import { useLayout } from '@renderer/store/layout'
-import { useTabs, type DiagramTabState } from '@renderer/store/tabs'
+import { cn } from '@renderer/lib/utils'
+import { useTabs, type DiagramTabState, type PreviewMode } from '@renderer/store/tabs'
 import { canvas, type Positions } from './primitive'
 import {
   anchorY,
@@ -26,11 +28,19 @@ import {
   type Point
 } from './model'
 import { Overview, OverviewView, World, Zoom } from './parts'
+import { rowsIn, shownIn } from './preview'
+import { PreviewBox, SWITCH_MS } from './PreviewBox'
 import { TableBox, type DiagramTable } from './TableBox'
 
 // A link with the columns its line attaches to, or null for a table's header (when the column
-// isn't among those read). A `faint` one is drawn lighter: one of the many to a hub.
-export type DiagramLine = Link & { from: string | null; to: string | null; faint: boolean }
+// isn't among those read). A `faint` one is drawn lighter: one of the many to a hub. In a preview
+// it has what the change does to the key (`status`), and attaches to rows by their ids.
+export type DiagramLine = Pick<Link, 'id' | 'source' | 'target'> & {
+  from: string | null
+  to: string | null
+  faint: boolean
+  status?: Status
+}
 
 // What the lines are drawn from besides the tables' places: a drag in progress, and the tables
 // under the pointer and focused. Kept outside React state so that only the lines render when
@@ -65,14 +75,22 @@ function createLively(): LivelyStore {
 
 type Box = Point & { id: string; width: number; height: number; columns: { name: string }[] }
 
-const boxOf = (table: DiagramTable, at: Point | undefined): Box => ({
+// A table's box as a side of a preview has it (`mode`): as tall as that side's rows, which are
+// what lines attach to. A plain diagram's is always the same.
+const boxOf = (table: DiagramTable, at: Point | undefined, mode: PreviewMode): Box => ({
   id: table.id,
   x: at?.x ?? 0,
   y: at?.y ?? 0,
   width: table.width,
-  height: table.height,
-  columns: table.columns
+  height: table.preview?.heights[mode] ?? table.height,
+  columns: table.preview
+    ? rowsIn(table.preview.rows, mode).map((row) => ({ name: row.id }))
+    : table.columns
 })
+
+// The tables a side of a preview has: all of a plain diagram's.
+const tablesIn = (tables: DiagramTable[], mode: PreviewMode): DiagramTable[] =>
+  tables.filter((t) => shownIn(t.preview?.status ?? 'same', mode))
 
 function pathOf(
   line: DiagramLine,
@@ -97,43 +115,70 @@ function pathOf(
 // The foreign keys' lines, under the tables: from a crow's foot at the table that has the key to
 // a bar at the table it refers to. They keep their width on screen at any zoom. The lines of the
 // table under the pointer and of the focused one are drawn in the accent, over the others.
+// In a preview, a key the change adds or removes is coloured among the changes, and is there only
+// on the side that has it: its line draws itself in from the table with the key, and fades out.
+// While the preview goes from one side to another (`switching`), the other lines follow their
+// rows to where they now are.
 const Lines = memo(function Lines({
   tables,
   lines,
   positions,
   lively,
-  style
+  style,
+  mode,
+  switching
 }: {
   tables: DiagramTable[]
   lines: DiagramLine[]
   positions: Positions
   lively: LivelyStore
   style: LineStyle
+  mode: PreviewMode
+  switching: boolean
 }): React.JSX.Element {
   const { draft, hovered, focused } = useSyncExternalStore(lively.subscribe, lively.get)
   // Every line's path with the tables where they rest. Routing a line around tables takes more
   // work than a curve, so during a drag only the dragged tables' lines are worked out again, a
   // frame at a time; the rest wait for the drop.
+  const there = useMemo(() => tablesIn(tables, mode), [tables, mode])
   const settled = useMemo(() => {
-    const boxes = tables.map((t) => boxOf(t, positions[t.id]))
+    const boxes = there.map((t) => boxOf(t, positions[t.id], mode))
     const byId = new Map(boxes.map((b) => [b.id, b]))
     return new Map(lines.map((line) => [line.id, pathOf(line, byId, boxes, style)]))
-  }, [tables, lines, positions, style])
+  }, [there, lines, positions, style, mode])
   const moving = useMemo(() => {
     if (!draft) return null
-    const boxes = tables.map((t) => {
+    const boxes = there.map((t) => {
       const p = positions[t.id] ?? { x: 0, y: 0 }
-      return boxOf(t, draft.keys.includes(t.id) ? { x: p.x + draft.dx, y: p.y + draft.dy } : p)
+      const at = draft.keys.includes(t.id) ? { x: p.x + draft.dx, y: p.y + draft.dy } : p
+      return boxOf(t, at, mode)
     })
     return { boxes, byId: new Map(boxes.map((b) => [b.id, b])) }
-  }, [tables, positions, draft])
+  }, [there, positions, draft, mode])
+  // A line this side doesn't have fades out where it runs among the changes, which have it.
+  const gone = useMemo(() => {
+    const hidden = lines.filter((line) => !shownIn(line.status ?? 'same', mode))
+    if (!hidden.length) return null
+    const boxes = tables.map((t) => boxOf(t, positions[t.id], 'changes'))
+    const byId = new Map(boxes.map((b) => [b.id, b]))
+    return new Map(hidden.map((line) => [line.id, pathOf(line, byId, boxes, style)]))
+  }, [tables, lines, positions, style, mode])
   const drawn = lines.flatMap((line) => {
+    const status = line.status ?? 'same'
+    const shown = shownIn(status, mode)
     const dragged = draft?.keys.includes(line.source) || draft?.keys.includes(line.target)
-    const d =
-      moving && dragged ? pathOf(line, moving.byId, moving.boxes, style) : settled.get(line.id)
+    const d = !shown
+      ? gone?.get(line.id)
+      : moving && dragged
+        ? pathOf(line, moving.byId, moving.boxes, style)
+        : settled.get(line.id)
     if (!d) return []
     const lit = [hovered, focused].some((id) => id === line.source || id === line.target)
-    return [{ id: line.id, d, look: lit ? 'lit' : line.faint ? 'faint' : 'plain' }]
+    const marked = mode === 'changes' && (status === 'added' || status === 'removed')
+    const look = marked ? status : lit ? 'lit' : line.faint ? 'faint' : 'plain'
+    return [
+      { id: line.id, d, look, shown, comes: status !== 'same', moves: line.status !== undefined }
+    ]
   })
   return (
     <svg
@@ -142,12 +187,31 @@ const Lines = memo(function Lines({
       height={1}
       className="pointer-events-none absolute top-0 left-0 overflow-visible fill-none"
     >
-      {(['faint', 'plain', 'lit'] as const).map((look) => (
-        <g key={look} className={LOOKS[look]} strokeWidth={look === 'lit' ? 1.75 : 1.25}>
+      {(['faint', 'plain', 'removed', 'added', 'lit'] as const).map((look) => (
+        <g
+          key={look}
+          className={LOOKS[look]}
+          strokeWidth={look === 'plain' || look === 'faint' ? 1.25 : 1.75}
+        >
           {drawn
             .filter((line) => line.look === look)
             .map((line) => (
-              <path key={line.id} d={line.d} vectorEffect="non-scaling-stroke" />
+              <path
+                key={line.id}
+                d={line.d}
+                // A preview's line also has its path as a style, which can move as the attribute
+                // can't.
+                style={line.moves ? ({ d: `path("${line.d}")` } as React.CSSProperties) : undefined}
+                vectorEffect="non-scaling-stroke"
+                // A line that comes and goes is one dash as long as itself, slid out of sight.
+                {...(line.comes && { pathLength: 1, strokeDasharray: 1 })}
+                className={cn(
+                  switching && 'transition-[d,opacity,stroke-dashoffset] duration-[260ms] ease-out',
+                  switching && 'motion-reduce:transition-opacity',
+                  line.shown ? 'opacity-100' : 'opacity-0',
+                  line.comes && (line.shown ? '[stroke-dashoffset:0]' : '[stroke-dashoffset:1]')
+                )}
+              />
             ))}
         </g>
       ))}
@@ -155,7 +219,13 @@ const Lines = memo(function Lines({
   )
 })
 
-const LOOKS = { faint: 'stroke-muted/30', plain: 'stroke-muted/75', lit: 'stroke-accent' }
+const LOOKS = {
+  faint: 'stroke-muted/30',
+  plain: 'stroke-muted/75',
+  lit: 'stroke-accent',
+  added: 'stroke-ok',
+  removed: 'stroke-danger'
+}
 
 const CONTROL =
   'flex h-6 min-w-6 items-center justify-center rounded-[4px] px-1 text-muted outline-none hover:bg-ink/10 hover:text-ink focus-visible:bg-ink/10 focus-visible:text-ink'
@@ -193,15 +263,31 @@ export function Canvas({
   tab,
   tables,
   lines,
-  layout
+  layout,
+  mode = 'changes'
 }: {
   tab: DiagramTabState
   tables: DiagramTable[]
   lines: DiagramLine[]
   // Where every table starts: as laid out, or where the user had dragged it.
   layout: Positions
+  // The side of a preview to show.
+  mode?: PreviewMode
 }): React.JSX.Element | null {
   const [positions, setPositions] = useState(layout)
+  // True for as long as a preview takes to go from one side to another, when lines follow their
+  // rows; at rest they must not trail behind a dragged table.
+  const [switching, setSwitching] = useState(false)
+  const [shownMode, setShownMode] = useState(mode)
+  if (shownMode !== mode) {
+    setShownMode(mode)
+    setSwitching(true)
+  }
+  useEffect(() => {
+    if (!switching) return
+    const timer = window.setTimeout(() => setSwitching(false), SWITCH_MS + 40)
+    return () => window.clearTimeout(timer)
+  }, [switching, mode])
   const [lively] = useState(createLively)
   const updateDiagram = useTabs((s) => s.updateDiagram)
   const openTable = useTabs((s) => s.openTable)
@@ -279,10 +365,16 @@ export function Canvas({
               positions={positions}
               lively={lively}
               style={lineStyle}
+              mode={mode}
+              switching={switching}
             />
-            {tables.map((t) => (
-              <TableBox key={t.id} item={t} onOpen={onOpen} onLit={onLit} />
-            ))}
+            {tables.map((t) =>
+              t.preview ? (
+                <PreviewBox key={t.id} item={t} mode={mode} onOpen={onOpen} onLit={onLit} />
+              ) : (
+                <TableBox key={t.id} item={t} onOpen={onOpen} onLit={onLit} />
+              )
+            )}
           </World>
           <Toolbar
             aria-label="Zoom"

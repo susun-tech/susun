@@ -17,6 +17,7 @@
   --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
   --color-ok: var(--ok);
+  --color-altered: var(--altered);
   --color-postgres: var(--postgres);
   --color-mysql: var(--mysql);
   --color-mssql: var(--mssql);
@@ -42,6 +43,8 @@
     --muted: #63666f;
     --danger: #b3261e;
     --ok: #2b7146;
+    /* What a previewed change alters, apart from what it adds (ok) and removes (danger). */
+    --altered: #8a5a00;
     --postgres: #2f6690;
     --mysql: #94560a;
     --mssql: #a8323a;
@@ -63,6 +66,7 @@
       --muted: #9a9da6;
       --danger: #f08b81;
       --ok: #79c495;
+      --altered: #e0b062;
       --postgres: #82b1dc;
       --mysql: #e2a54f;
       --mssql: #ec8d92;

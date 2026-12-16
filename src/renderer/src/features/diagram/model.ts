@@ -95,8 +95,13 @@ export function nodeSize(table: TableRef, columns: ColumnInfo[]): Size {
   }
   return {
     width: Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width))),
-    height: HEADER_HEIGHT + Math.max(1, columns.length) * ROW_HEIGHT + (BODY_PADDING + BORDER) * 2
+    height: boxHeight(columns.length)
   }
+}
+
+// How tall a box of so many rows is (an empty one has a line saying so).
+export function boxHeight(rows: number): number {
+  return HEADER_HEIGHT + Math.max(1, rows) * ROW_HEIGHT + (BODY_PADDING + BORDER) * 2
 }
 
 const NODE_GAP = 32

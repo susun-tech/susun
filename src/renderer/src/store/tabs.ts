@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { SqlFile } from '@shared/api'
 import type { EditedTable } from '@shared/ddl'
+import type { SchemaPreview } from '@shared/schemaDiff'
 import type { ServerView } from '@shared/server'
 import type { Statement } from '@shared/split'
 import type { Filter, Order } from '@shared/sql'
@@ -129,15 +130,39 @@ export interface DiagramTabState {
   positions?: Record<string, { x: number; y: number }>
   // The pan and zoom as the user left them. Until they move it, the diagram fits the tab.
   viewport?: { x: number; y: number; zoom: number }
+  // Set on a preview: the diagram of what a change would do to the tables (see DiagramPreview).
+  preview?: DiagramPreview
   // A diagram has no rows to select (declared so any tab's `selectedRow` can be read).
   selectedRow?: never
+}
+
+// Which side of a change a preview shows: the tables as they are, as the change would leave them,
+// or both at once with what differs marked.
+export type PreviewMode = 'before' | 'changes' | 'after'
+
+// A preview of a change to the tables, drawn as a diagram: of a table's unsaved edits in the
+// Structure view, or of a script tried in a transaction and rolled back. It is a picture of the
+// moment it was asked for: neither the edits nor the database are followed afterwards.
+export interface DiagramPreview {
+  // The tab the change is from, whose next preview replaces this one.
+  sourceId: string
+  // What the change is, for the header: a table's name, or a query tab's title.
+  of: string
+  // How the change was worked out, in a sentence, for the header.
+  how: string
+  mode: PreviewMode
+  data: SchemaPreview
+  // When it was made, which tells one preview from the next from the same tab.
+  made: number
 }
 
 // The tables a diagram shows: its table and those a foreign key links it to, or every table in its
 // schema (on MySQL and SQLite, its database).
 export type DiagramScope = 'related' | 'all'
 
-export type DiagramTabChanges = Partial<Pick<DiagramTabState, 'scope' | 'positions' | 'viewport'>>
+export type DiagramTabChanges = Partial<
+  Pick<DiagramTabState, 'scope' | 'positions' | 'viewport' | 'preview'>
+>
 
 // The Server tab (features/server): the server's processes, variables, status and accounts. A
 // window has at most one.
@@ -191,6 +216,8 @@ export interface TabsState {
   // Activates a diagram tab on the table if one is open (the focused pane's, or else another
   // pane's), or opens one in the focused pane.
   openDiagram: (table: TableRef) => void
+  // Opens a preview drawn around `table`, in place of the one already open from the same tab.
+  openPreview: (table: TableRef, preview: DiagramPreview) => void
   updateDiagram: (id: string, changes: DiagramTabChanges) => void
   // Activates the tab in its pane, and focuses the pane.
   activate: (tabId: string) => void
@@ -462,7 +489,9 @@ export const useTabs = create<TabsState>()((set, get) => ({
 
   openDiagram: (table) =>
     set((s) => {
-      const open = s.tabs.filter((t) => t.type === 'diagram' && sameTable(t.table, table))
+      const open = s.tabs.filter(
+        (t) => t.type === 'diagram' && !t.preview && sameTable(t.table, table)
+      )
       const focused = findPane(s.root, s.focusedPaneId)
       const existing = open.find((t) => focused?.tabIds.includes(t.id)) ?? open[0]
       const pane = existing && paneOfTab(s.root, existing.id)
@@ -478,6 +507,43 @@ export const useTabs = create<TabsState>()((set, get) => ({
         title: `ER: ${table.name}`,
         table: { schema: table.schema, name: table.name },
         scope: 'related'
+      }
+      return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
+    }),
+
+  openPreview: (table, preview) =>
+    set((s) => {
+      const own = { schema: table.schema, name: table.name }
+      const existing = s.tabs.find(
+        (t) => t.type === 'diagram' && t.preview?.sourceId === preview.sourceId
+      )
+      const pane = existing && paneOfTab(s.root, existing.id)
+      if (existing && pane) {
+        return {
+          // Other tables, so laid out afresh; the side being looked at stays.
+          tabs: s.tabs.map((t) =>
+            t.id === existing.id && t.type === 'diagram'
+              ? {
+                  ...t,
+                  table: own,
+                  title: `Preview: ${preview.of}`,
+                  positions: undefined,
+                  viewport: undefined,
+                  preview: { ...preview, mode: t.preview?.mode ?? preview.mode }
+                }
+              : t
+          ),
+          root: updatePane(s.root, pane.id, (p) => ({ ...p, activeId: existing.id })),
+          focusedPaneId: pane.id
+        }
+      }
+      const tab: Tab = {
+        id: crypto.randomUUID(),
+        type: 'diagram',
+        title: `Preview: ${preview.of}`,
+        table: own,
+        scope: 'related',
+        preview
       }
       return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
     }),
@@ -536,7 +602,13 @@ export const useTabs = create<TabsState>()((set, get) => ({
                 }
             : tab.type === 'diagram'
               ? // The copy fits its own pane.
-                { ...tab, id: crypto.randomUUID(), viewport: undefined }
+                // A preview's copy is its own, so the next preview doesn't replace both.
+                {
+                  ...tab,
+                  id: crypto.randomUUID(),
+                  viewport: undefined,
+                  ...(tab.preview && { preview: { ...tab.preview, sourceId: crypto.randomUUID() } })
+                }
               : { ...tab, id: crypto.randomUUID() }
       const target = newPane([copy.id])
       return {

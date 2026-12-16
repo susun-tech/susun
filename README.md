@@ -36,6 +36,8 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
 - **Reformat** (**⇧⌥F**) lays out the selection, or the whole script, in the database's own
   dialect, one statement at a time, so comments and `DELIMITER` lines between statements stay as
   they are. One undo takes it back.
+- **Preview** draws what a script would do to your tables before you run it for real: see
+  [Change previews](#change-previews).
 - Each query tab has its own database session, so tabs run side by side, and a transaction, temp
   tables and settings stay in the tab that made them. **Cancel** stops only that tab's query.
 - Values arrive exactly as stored: 64-bit integers aren't rounded, and dates and times appear as the
@@ -145,6 +147,41 @@ key. Scroll to pan, and pinch or scroll with Cmd or Ctrl to zoom; a large schema
 its table names, grouped by how the tables are linked. The **Lines** button chooses between
 right-angled lines that go around tables and curves straight across. Tables can be dragged around, and the layout,
 pan and zoom stay with the tab.
+
+### Change previews
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/preview-dark.png">
+  <img src="docs/images/preview-light.png" alt="A preview of a migration script: the books table gains two columns and an index in green, a new reviews table is marked New, a drafts table is struck through and marked Dropped, and new foreign key lines are green">
+</picture>
+
+See what a change to your tables would do before it happens, as a diagram.
+
+- **Changes** shows both sides at once: what's added is green with a plus, what's removed is red,
+  struck through, with a minus, and a column that changes shows both values (`integer → bigint`).
+  **Before** and **After** show one side each, and switching between them plays the change: columns
+  open and close, tables and foreign key lines come and go. Tables stay where they are throughout.
+- **Preview** in a table's Structure view draws the changes you've made there and not yet run.
+  Nothing touches the database, and it works on every database.
+- **Preview** in a query tab tries the script: Susun runs it in a transaction on a connection of its
+  own, reads the tables, and rolls all of it back. If a statement fails, it tells you which, and
+  the database's error. This works on PostgreSQL, SQL Server and SQLite. MySQL commits a change to
+  a table as it runs, so there is nothing to roll back, and the button says so.
+- A script's own `BEGIN` and `COMMIT` are left out, since the preview's transaction stands in for
+  them. A script with a `ROLLBACK`, or a `COMMIT` it has no `BEGIN` for, is refused before anything
+  runs.
+- On SQL Server a batch can commit or roll back from inside an `IF`, a loop, a procedure or dynamic
+  SQL, where no reading of the script would find it. So the database itself is made to refuse:
+  each batch runs inside an `INSERT ... EXEC`, where SQL Server allows no `ROLLBACK`, and no
+  `COMMIT` except of a transaction the batch began. That has a price: a batch that returns rows
+  can't be previewed, `SET` options and temporary tables don't carry from one batch to the next,
+  and a script with `USE` is refused.
+- Trying a script is real work for the database while it lasts: it takes the locks the script
+  takes, and gives up after 3 seconds of waiting for one. A rollback doesn't give back sequence
+  numbers the script used, or undo what it does outside the database. On a server, Susun asks
+  before the first preview.
+- Not shown yet: views, routines, triggers and types; and a rename made by a script shows as one
+  thing removed and another added (the Structure view knows a rename when it makes one).
 
 ### Panes and tabs
 

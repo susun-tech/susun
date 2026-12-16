@@ -32,6 +32,7 @@ import {
   SelectValue
 } from '@renderer/components/ui-sdk/select'
 import { useSession } from '@renderer/store/session'
+import { previewEdits } from '@renderer/features/diagram/previews'
 import { useTabs, type TableTabState } from '@renderer/store/tabs'
 import { ACTION_ITEMS, TYPE_SUGGESTIONS, freeName, newColumn, parseNames } from './designs'
 import { ReviewDialog } from './ReviewDialog'
@@ -178,6 +179,18 @@ export function StructureView({
           {!creating && (
             <Button onClick={() => updateTable(tab.id, { design: undefined })}>Discard</Button>
           )}
+          <Button
+            disabled={planned === null || 'problem' in planned}
+            tooltip="Draw what these changes would do to the tables, without running anything"
+            onClick={() => {
+              previewEdits(connectionId, tab.id, creating ? null : before, edited).catch(
+                (err: Error) =>
+                  void window.api.dialog.showError('Couldn’t make the preview', err.message)
+              )
+            }}
+          >
+            Preview
+          </Button>
           <Button
             variant="primary"
             disabled={planned === null || 'problem' in planned}

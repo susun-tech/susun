@@ -42,6 +42,7 @@ import {
 } from '@shared/export'
 import type { CsvFile, ImportProgress } from '@shared/csv'
 import { editScript } from '@shared/objects'
+import { planPreview } from '@shared/previewScript'
 import { beginSql, selectAllSql } from '@shared/sql'
 import {
   isSettingsSection,
@@ -63,6 +64,7 @@ import { describeTable } from './db/describe'
 import { listObjects, objectCreateSql } from './db/objects'
 import { errorMessage } from './db/errors'
 import { rowsSource, writeExport } from './export'
+import { previewScript, type PreviewJob } from './preview'
 import { sendFeedback } from './feedback'
 import { ImportCancelled, importCsv, previewCsv, readCsvFile } from './import'
 import {
@@ -207,6 +209,9 @@ function watchOwner(owner: WebContents): void {
   owner.on('did-navigate', closeAll)
 }
 
+// The script previews under way (`previewScript`), by the id the page gave each.
+const previewJobs = new Map<string, PreviewJob & { cancel: () => Promise<void> }>()
+
 const db: Handlers<DbApi> = {
   async connect(event, config, savedId, accountId) {
     const id = randomUUID()
@@ -341,6 +346,34 @@ const db: Handlers<DbApi> = {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
     return describeTable(open.client, open.config.type, table)
+  },
+  async previewScript(_event, id, connectionId, statements) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    if (isInMemory(open.config)) {
+      // Its one session is the user's, where a rollback could undo their own open transaction.
+      throw new Error(
+        'An in-memory database has only the one session, so a script can’t be tried apart from it.'
+      )
+    }
+    // Before connecting: a script that can't be previewed is refused here.
+    planPreview(open.config.type, statements)
+    const client = createClient(open.config)
+    const job = { cancelled: false, cancel: () => client.cancel() }
+    previewJobs.set(id, job)
+    try {
+      await client.connect()
+      return await previewScript(client, open.config.type, statements, job)
+    } finally {
+      previewJobs.delete(id)
+      await client.disconnect().catch(() => {})
+    }
+  },
+  async cancelPreview(_event, id) {
+    const job = previewJobs.get(id)
+    if (!job) return
+    job.cancelled = true
+    await job.cancel().catch(() => {})
   },
   async listObjects(_event, connectionId) {
     const open = openConnections.get(connectionId)

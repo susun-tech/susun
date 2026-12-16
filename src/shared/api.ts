@@ -27,6 +27,7 @@ import type {
   UpdateState
 } from './types'
 import type { DdlPlan, TableDef } from './ddl'
+import type { ScriptPreview } from './previewScript'
 import type { DbObject } from './objects'
 import type { CsvDelimiter, CsvFile, CsvImport, ImportProgress, ImportResult } from './csv'
 import type { ExportFormat, ExportProgress, ExportResult } from './export'
@@ -103,6 +104,13 @@ export interface DbApi {
   // one transaction if it says so, rolled back whole if a statement fails; otherwise statement by
   // statement, stopping at the first that fails. Rejects saying which statement (from 1) failed.
   applyDdl(connectionId: string, plan: DdlPlan): Promise<void>
+  // What a script's statements would do to the tables, found without keeping any of it: they run
+  // in a transaction on a session of its own, the tables are read, and it is rolled back
+  // (src/main/preview.ts). Rejects for a script that can't be tried that way (MySQL, which commits
+  // table changes as they run; a script with a ROLLBACK or a COMMIT of its own).
+  // `cancelPreview(id)` stops it, which rolls back too.
+  previewScript(id: string, connectionId: string, statements: string[]): Promise<ScriptPreview>
+  cancelPreview(id: string): Promise<void>
   // The database's views, routines, triggers and events (src/shared/objects.ts).
   listObjects(connectionId: string): Promise<DbObject[]>
   // The script that edits one: run, it replaces the object with what the script says.

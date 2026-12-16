@@ -933,3 +933,59 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     country and not kept. The README doesn't promise this until it is on.
   - Website (its own repo): visits (cookieless) and downloads by country, and a privacy note.
   - Not done: anything beyond “opened” (which features are used), on purpose.
+- [x] **19. Reformat SQL and change previews** — the user's request (16 Dec 2026), after seeing
+  GitHub Next's Projections (a prototype that draws a pull request's schema change): "previews db
+  migrations". Of the ways in offered, the user chose SQL scripts and the Structure view's edits,
+  not ORM files.
+  - [x] Reformat (`features/query/format.ts`): `sql-formatter` 15.10.1 (MIT), a statement at a
+    time through Susun's own splitter, since given a whole script it broke MySQL's `DELIMITER`
+    lines. A statement it can't read is left alone and its line named.
+  - [x] The comparison (`src/shared/schemaDiff.ts`, pure): two lists of `TableDef`s in, each
+    table's columns, indexes and foreign keys marked added, removed, changed or the same.
+  - [x] The preview tab (`features/diagram/PreviewTab.tsx`): a diagram tab with a `preview`, drawn
+    by the ER diagram's canvas. Changes, Before and After; the layout is worked out once, from
+    the boxes at their tallest, so nothing moves between sides. Going from one side to another
+    takes 260 ms: rows open and close, tables fade and grow slightly, a new key's line draws
+    itself in from the table with the key, and other lines follow their rows. Reduced motion gets
+    only the fades.
+  - [x] From the Structure view: both sides are already known, so nothing runs.
+  - [x] From a query tab (`src/main/preview.ts`): the script runs in a transaction on a client of
+    its own, the tables are read, and it is rolled back. PostgreSQL, SQL Server and SQLite; MySQL
+    is refused, since its DDL commits. The tables looked at closely are those whose columns or
+    keys differ afterwards and those the script names.
+  - Told the user "a script with COMMIT, ROLLBACK or BEGIN is refused"; built otherwise, since
+    Django's `sqlmigrate` and Susun's own Open in a query tab both wrap a script in BEGIN and
+    COMMIT: the script's own BEGIN and its matching COMMIT are left out, and a ROLLBACK, a COMMIT
+    without a BEGIN, or a two-phase transaction is refused. On SQL Server a COMMIT or ROLLBACK can
+    hide in a branch, a loop, a procedure or dynamic SQL, which no check of the text can see, so
+    the database is made to refuse it: each batch runs inside an INSERT ... EXEC, where SQL
+    Server allows no ROLLBACK and no COMMIT but of a transaction the batch began (see CLAUDE.md
+    for what that costs: no batch that returns rows, nothing carried between batches, no USE).
+  - A security review of the first version (automated, 16 Dec 2026) found three ways past the text
+    check, all fixed with tests: a comment containing "to" made a ROLLBACK read as ROLLBACK TO; a
+    nested comment hid a COMMIT on Postgres, or made a SQL Server batch look like CREATE
+    PROCEDURE (as did a table named `proc`); and counting BEGINs and COMMITs can't follow an IF.
+  - A second review (the user asked, 17 Dec 2026) found two more, both shown on real servers
+    before fixing. On Postgres `-- note`, a carriage return, then `commit` is a COMMIT (a line
+    comment ends at a carriage return there), and it committed the preview. On SQL Server the
+    first review's fix, a transaction 32 deep, fell to `while @@trancount > 0 commit` after the
+    script's own BEGIN. That was the third text check to fail there, so SQL Server's text checks
+    were replaced by the INSERT ... EXEC above, which also closed the one gap left open before:
+    a ROLLBACK from dynamic SQL or a procedure is now refused, with nothing kept. A second
+    reader of the code found two on SQLite, which it tried on the app's own SQLite build (not
+    tried again here): a NUL in a comment made a plain ROLLBACK read as ROLLBACK TO, and `pragma
+    journal_mode = memory` left a cancelled preview's changes in the file. A statement with a NUL
+    is now refused, SQLite runs only a short list of PRAGMAs, and after each statement the
+    preview checks its transaction is still open.
+  - Tried for real: PostgreSQL 18 and SQL Server 2022 (`preview.conformance.test.ts`: the changes
+    reported, nothing kept, a failing statement, a lock another session holds, Cancel, the
+    script's own transaction, a commit from dynamic SQL, in a loop or behind a branch not taken,
+    a rollback from dynamic SQL or a procedure, a batch that returns rows, a procedure whose body
+    rolls back); SQLite and both buttons in the built app
+    (`e2e/preview.spec.ts`). The animation was looked at in slowed-down screenshots, in light and
+    dark. Not tried: the server confirmation dialog and the Preview button against a server
+    through the app's UI, an in-memory SQLite database's refusal, Postgres schemas other than
+    `public`, a schema of hundreds of tables, reduced motion, Windows or Linux.
+  - Not done: views, routines, triggers and Postgres types; a script's renames (they show as a
+    drop and an add); MySQL scripts; ORM migration files; a side-by-side view or a step-by-step
+    player; a menu item or shortcut for either button.

@@ -129,7 +129,7 @@
   .er-canvas {
     background-image: radial-gradient(
       circle,
-      color-mix(in srgb, var(--muted) 40%, transparent) 1px,
+      color-mix(in srgb, var(--muted) 22%, transparent) 1px,
       transparent 1px
     );
     background-size: calc(20px * var(--zoom, 1)) calc(20px * var(--zoom, 1));

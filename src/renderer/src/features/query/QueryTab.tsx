@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { acceptCompletion, closeCompletion } from '@codemirror/autocomplete'
-import CodeMirror, { Prec, keymap, type ReactCodeMirrorRef } from '@uiw/react-codemirror'
+import CodeMirror, {
+  Prec,
+  keymap,
+  type EditorView,
+  type ReactCodeMirrorRef
+} from '@uiw/react-codemirror'
 import { DEFAULT_SETTINGS, type DbType, type TableInfo } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { IS_MAC } from '@renderer/platform'
@@ -15,6 +20,7 @@ import { cancelRun, runQuery } from './run'
 import { shownResult } from './shown'
 
 const RUN_SHORTCUT = IS_MAC ? '⌘↵' : 'Ctrl+Enter'
+const FORMAT_SHORTCUT = IS_MAC ? '⇧⌥F' : 'Shift+Alt+F'
 
 const BASIC_SETUP = { foldGutter: false }
 
@@ -64,6 +70,44 @@ function useCapitals(): boolean {
   return capitals
 }
 
+// Lays out again the statements selected, or all of them, as one change (so one undo). Answers
+// what to tell the user, if anything. The formatter is loaded when first used.
+async function reformatIn(
+  view: EditorView,
+  type: DbType,
+  capitals: boolean
+): Promise<string | null> {
+  const { reformat } = await import('./format')
+  const { from, to } = view.state.selection.main
+  const start = from === to ? 0 : from
+  const sql = from === to ? view.state.doc.toString() : view.state.sliceDoc(from, to)
+  const { changes, failed } = reformat(sql, type, capitals)
+  if (changes.length) {
+    view.dispatch({
+      changes: changes.map((c) => ({ ...c, from: c.from + start, to: c.to + start })),
+      userEvent: 'input.reformat'
+    })
+  }
+  if (!failed.length) return null
+  const lines = failed.map((line) => line + view.state.doc.lineAt(start).number - 1)
+  return lines.length === 1
+    ? `Couldn’t reformat the statement on line ${lines[0]}`
+    : `Couldn’t reformat the statements on lines ${lines.join(', ')}`
+}
+
+function format(
+  view: EditorView | undefined,
+  type: DbType,
+  capitals: boolean,
+  note: (text: string | null) => void
+): void {
+  if (!view) return
+  reformatIn(view, type, capitals).then(note, (err: Error) =>
+    note(`Couldn’t reformat: ${err.message}`)
+  )
+  view.focus()
+}
+
 export function QueryTab({
   tab,
   connectionId,
@@ -88,6 +132,8 @@ export function QueryTab({
 
   const tables = useTables(connectionId)
   const capitals = useCapitals()
+  // What the last Reformat couldn't do, shown in place of the run's status until the next edit.
+  const [formatNote, setFormatNote] = useState<string | null>(null)
 
   const extensions = useMemo(
     () => [
@@ -98,6 +144,14 @@ export function QueryTab({
         keymap.of([
           // With suggestions open, Tab takes the chosen one, as Enter does, and doesn't indent.
           { key: 'Tab', run: acceptCompletion },
+          {
+            key: 'Shift-Alt-f',
+            run: (view) => {
+              closeCompletion(view)
+              format(view, dbType, capitals, setFormatNote)
+              return true
+            }
+          },
           {
             key: 'Mod-Enter',
             run: (view) => {
@@ -150,7 +204,10 @@ export function QueryTab({
           <CodeMirror
             ref={editor}
             value={tab.sql}
-            onChange={(sql) => setSql(tab.id, sql)}
+            onChange={(sql) => {
+              setSql(tab.id, sql)
+              setFormatNote(null)
+            }}
             onCreateEditor={(view) => rememberEditor(tab.id, view)}
             extensions={extensions}
             basicSetup={BASIC_SETUP}
@@ -164,7 +221,11 @@ export function QueryTab({
         </div>
         <div className="flex h-10 shrink-0 items-center gap-3 pr-2 pb-1 pl-3">
           <span role="status" className="min-w-0 flex-1 truncate text-[12px]">
-            <RunStatus run={tab.run} />
+            {formatNote ? (
+              <span className="text-danger">{formatNote}</span>
+            ) : (
+              <RunStatus run={tab.run} />
+            )}
           </span>
           {tab.ai && (
             <span
@@ -184,6 +245,12 @@ export function QueryTab({
               onExport={(format) => exportRows(format, tab.title, result.columns, result.rows)}
             />
           )}
+          <Button
+            onClick={() => format(editor.current?.view, dbType, capitals, setFormatNote)}
+            tooltip={`Reformat the selection, or the whole editor (${FORMAT_SHORTCUT})`}
+          >
+            Reformat
+          </Button>
           {tab.run?.state === 'running' ? (
             <Button
               onClick={() => cancelRun(tab.id)}

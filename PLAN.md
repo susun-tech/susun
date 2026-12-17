@@ -995,3 +995,32 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   - Not done: views, routines, triggers and Postgres types; a script's renames (they show as a
     drop and an add); MySQL scripts; ORM migration files; a side-by-side view or a step-by-step
     player; a menu item or shortcut for either button.
+
+- [x] **20. Command palette** — the user asked whether one would be useful (18 Dec 2026) and
+  then for it to be built. Its main use is going somewhere by typing a few letters, in a database
+  with hundreds of tables; its second is being the one place every command can be found, with
+  its shortcut (Reformat had to be put in the Edit menu by hand for that).
+  - First version: one search field (`Cmd+P`, and View > Command Palette…) over the
+    connection's tables and views, its saved queries, the other open tabs, and the commands that
+    already exist as functions (new query, open, save, close tab, run, preview, reformat, split
+    and maximize, the focused table's structure and ER diagram, the sidebar's views, server
+    tools, edit connection, disconnect, settings). Choosing one does what its button or menu
+    item does, through the same function. A command that doesn't apply now is left out.
+  - Built on UI SDK's `command` part in the app's dialog, with no open or close animation.
+  - The menu's commands and the palette's take their names and shortcuts from one list
+    (`src/shared/commands.ts`), so they can't drift apart.
+  - Left out of the first version: switching account or connection, routines and other objects,
+    recent queries, a table's other actions (truncate, drop, export, import), the Row and AI
+    chat panels, pages of sub-commands, and the palette on the connect screen.
+  - Built otherwise than first planned: the search is Susun's own (`features/palette/match.ts`),
+    not the command list's fuzzy filter, which found "Split Tab to the Right" for "bo" and, with
+    the entries given to it as data, highlighted nothing and ignored the arrow keys until the
+    first letter was typed (tried five ways, in and out of a dialog; it looks like a bug in the
+    pinned UI SDK version, not reported). Writing the items out avoided it, and lets a search of
+    thousands of tables draw only the best 50.
+  - Tried in the built app on SQLite (`e2e/palette.spec.ts`): opening from the menu, the first
+    entry highlighted, arrow keys, Escape and the focus going back to the editor, a table and a
+    view found by name, a table tab's commands, another open tab, Reformat and New Query run
+    from it, a sidebar view. With 3,000 tables a keystroke stays within a frame or two. Not
+    tried: the real `Cmd+P` key press (a test can't press a menu's shortcut), a saved query
+    chosen in the app (unit-tested only), a server connection, dark mode, Windows or Linux.

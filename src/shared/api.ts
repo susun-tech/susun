@@ -319,6 +319,8 @@ export type AppCommand =
   | 'close-tab'
   // Edit > Reformat SQL: the focused query tab lays out its selection, or all of its SQL.
   | 'reformat'
+  // View > Command Palette…: the workspace opens it.
+  | 'palette'
   // The window is closing (its close button, Close Window, or quitting): the page settles its
   // unsaved tabs, then calls `closeWindow`, or `cancelClose` if the user cancels.
   | 'close-window'

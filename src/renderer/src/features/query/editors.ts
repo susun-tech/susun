@@ -8,20 +8,26 @@ export function rememberEditor(tabId: string, view: EditorView): void {
   views.set(tabId, view)
 }
 
-// How each showing tab reformats its SQL, for the app menu's Reformat SQL: the tab's own function,
-// since what it couldn't reformat is said in the tab.
-const formatters = new Map<string, () => void>()
+// What each showing tab's bar does, for the app menu and the command palette: the tab's own
+// functions, since they use its editor and say how they went in the tab.
+export interface TabActions {
+  run: () => void
+  preview: () => void
+  reformat: () => void
+}
 
-// Answers a function that forgets it again, unless another has taken its place.
-export function rememberFormatter(tabId: string, run: () => void): () => void {
-  formatters.set(tabId, run)
+const actions = new Map<string, TabActions>()
+
+// Answers a function that forgets them again, unless others have taken their place.
+export function rememberActions(tabId: string, own: TabActions): () => void {
+  actions.set(tabId, own)
   return () => {
-    if (formatters.get(tabId) === run) formatters.delete(tabId)
+    if (actions.get(tabId) === own) actions.delete(tabId)
   }
 }
 
-export function reformatTab(tabId: string): void {
-  formatters.get(tabId)?.()
+export function tabAction(tabId: string, name: keyof TabActions): void {
+  actions.get(tabId)?.[name]()
 }
 
 // Only if it is still that tab's editor: a tab moved to another pane has a new one by now.

@@ -1,5 +1,6 @@
 import type { AppCommand } from '@shared/api'
-import { reformatTab } from './features/query/editors'
+import { usePalette } from './features/palette/store'
+import { tabAction } from './features/query/editors'
 import { openQueryFile, saveTab } from './features/query/files'
 import { closeTab, settleUnsaved } from './features/workspace/closing'
 import { focusPaneContent } from './features/workspace/shortcuts'
@@ -7,8 +8,9 @@ import { useSession } from './store/session'
 import { focusedTab, useTabs } from './store/tabs'
 
 // Carries out the app menu's commands in a main window (see `AppCommand`). Listening starts before
-// React renders, so the window can always close, even if the page failed to render.
-async function run(command: AppCommand): Promise<void> {
+// React renders, so the window can always close, even if the page failed to render. The command
+// palette runs the same commands through it.
+export async function runCommand(command: AppCommand): Promise<void> {
   const session = useSession.getState().session
   const tabs = useTabs.getState()
   const tab = focusedTab(tabs)
@@ -38,13 +40,16 @@ async function run(command: AppCommand): Promise<void> {
       if (tab?.type === 'query') await saveTab(tab.id, command === 'save-as')
       return
     case 'reformat':
-      if (tab?.type === 'query') reformatTab(tab.id)
+      if (tab?.type === 'query') tabAction(tab.id, 'reformat')
+      return
+    case 'palette':
+      usePalette.getState().show()
       return
   }
 }
 
 export function listenForCommands(): void {
   window.api.app.onCommand((command) => {
-    run(command).catch((err) => console.error(`${command} failed:`, err))
+    runCommand(command).catch((err) => console.error(`${command} failed:`, err))
   })
 }

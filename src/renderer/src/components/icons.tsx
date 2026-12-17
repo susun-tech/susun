@@ -23,11 +23,13 @@ import {
   Minimize2,
   Minus,
   PanelRight,
+  PanelTop,
   Pencil,
   Plus,
   Power,
   RotateCw,
   Scan,
+  Search,
   Server,
   Sparkles,
   Spline,
@@ -104,6 +106,10 @@ export const ZoomOutIcon = sized(Minus, SMALL)
 export const FitIcon = sized(Scan, SMALL)
 export const LinesIcon = sized(Spline, NORMAL)
 export const ReformatIcon = sized(TextAlignStart, NORMAL)
+// The command palette's.
+export const SearchIcon = sized(Search, NORMAL)
+export const OpenTabIcon = sized(PanelTop, SMALL)
+export const QueryFileIcon = sized(FileCode, SMALL)
 export const CollapseAllIcon = sized(ChevronsDownUp, NORMAL)
 export const ExpandAllIcon = sized(ChevronsUpDown, NORMAL)
 

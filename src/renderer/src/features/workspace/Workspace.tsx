@@ -6,6 +6,7 @@ import { ChatPanel } from '@renderer/features/chat/ChatPanel'
 import { ExportStatus } from '@renderer/features/export/ExportStatus'
 import { ImportDialog } from '@renderer/features/import/ImportDialog'
 import { RowPanel } from '@renderer/features/json-viewer/RowPanel'
+import { Palette } from '@renderer/features/palette/Palette'
 import { FRAMELESS } from '@renderer/platform'
 import { Sidebar } from '@renderer/features/sidebar/Sidebar'
 import { UpdateBadge } from '@renderer/features/updates/UpdateBadge'
@@ -67,6 +68,7 @@ export function Workspace({ session }: { session: Session }): React.JSX.Element 
         {showChat && <ChatPanel />}
       </div>
       <ImportDialog connectionId={session.connectionId} />
+      <Palette session={session} />
     </div>
   )
 }

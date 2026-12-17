@@ -6,6 +6,7 @@ import CodeMirror, {
   type EditorView,
   type ReactCodeMirrorRef
 } from '@uiw/react-codemirror'
+import { MENU_COMMANDS, shortcutText } from '@shared/commands'
 import { MYSQL_REFUSAL } from '@shared/previewScript'
 import { DEFAULT_SETTINGS, type DbType, type TableInfo } from '@shared/types'
 import { ReformatIcon } from '@renderer/components/icons'
@@ -16,14 +17,14 @@ import { exportRows } from '@renderer/features/export/exports'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type QueryTabState } from '@renderer/store/tabs'
 import { editorLook, sqlLanguage, statementsToRun } from './editor'
-import { forgetEditor, rememberEditor, rememberFormatter } from './editors'
+import { forgetEditor, rememberActions, rememberEditor } from './editors'
 import { cancelPreview, previewStatements, usePreviews, type PreviewNote } from './preview'
 import { Results, RunStatus } from './Results'
 import { cancelRun, runQuery } from './run'
 import { shownResult } from './shown'
 
 const RUN_SHORTCUT = IS_MAC ? '⌘↵' : 'Ctrl+Enter'
-const FORMAT_SHORTCUT = IS_MAC ? '⇧⌥F' : 'Shift+Alt+F'
+const FORMAT_SHORTCUT = shortcutText(MENU_COMMANDS.reformat.accelerator, IS_MAC)
 
 const BASIC_SETUP = { foldGutter: false }
 
@@ -141,15 +142,6 @@ export function QueryTab({
   const [previewNote, setPreviewNote] = useState<PreviewNote | null>(null)
   const previewing = usePreviews((s) => tab.id in s.running)
 
-  // For Edit > Reformat SQL.
-  useEffect(
-    () =>
-      rememberFormatter(tab.id, () =>
-        format(editor.current?.view, dbType, capitals, setFormatNote)
-      ),
-    [tab.id, dbType, capitals]
-  )
-
   const extensions = useMemo(
     () => [
       sqlLanguage(dbType, tables, capitals),
@@ -213,6 +205,18 @@ export function QueryTab({
       if (note?.statement) showStatement(note.statement.from, note.statement.to)
     })
   }
+
+  // For the app menu and the command palette. Each render's own functions, so they act on the
+  // tab as it is now.
+  useEffect(() =>
+    rememberActions(tab.id, {
+      run,
+      preview: () => {
+        if (!tab.ai && dbType !== 'mysql' && !previewing) preview()
+      },
+      reformat: () => format(editor.current?.view, dbType, capitals, setFormatNote)
+    })
+  )
 
   const resizeTo = (clientY: number): void => {
     const rect = container.current?.getBoundingClientRect()

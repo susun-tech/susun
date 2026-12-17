@@ -125,3 +125,24 @@ export function tooltip(page: Page): Locator {
 export function settingsIn(page: Page): Promise<Settings> {
   return page.evaluate(() => (window as unknown as { api: Api }).api.settings.get())
 }
+
+// Chooses an item of the app menu by its label, as a click on it would: Electron calls an item's
+// click with the window it was chosen in. (A menu's shortcut can't be pressed from a test: the
+// keys a test sends go to the page, never to the system's menu.)
+export async function chooseMenu(app: ElectronApplication, label: string): Promise<void> {
+  await app.evaluate(({ BrowserWindow, Menu }, label) => {
+    type Item = Electron.MenuItem
+    const find = (items: Item[]): Item | undefined => {
+      for (const item of items) {
+        if (item.label === label) return item
+        const inside = item.submenu ? find(item.submenu.items) : undefined
+        if (inside) return inside
+      }
+      return undefined
+    }
+    const item = find(Menu.getApplicationMenu()?.items ?? [])
+    if (!item) throw new Error(`no menu item ${label}`)
+    const click = item.click as unknown as (event: object, window: unknown) => void
+    click({}, BrowserWindow.getAllWindows()[0])
+  }, label)
+}

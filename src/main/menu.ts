@@ -9,7 +9,7 @@ import {
   shell,
   type MenuItemConstructorOptions
 } from 'electron'
-import type { AppCommand } from '@shared/api'
+import { MENU_COMMANDS, SETTINGS, type MenuCommand } from '@shared/commands'
 import { checkForUpdatesFromMenu } from './updates'
 import { createMainWindow, openFeedbackWindow, openSettingsWindow, sendCommand } from './windows'
 
@@ -17,8 +17,10 @@ const IS_MAC = process.platform === 'darwin'
 // Where Help > Support Susun… goes: the only place the app asks, and only when chosen.
 const SUPPORT_URL = 'https://ko-fi.com/taufiqdev'
 
-// An item that sends its command to the focused window's page.
-function command(label: string, name: AppCommand, accelerator: string): MenuItemConstructorOptions {
+// An item that sends its command to the focused window's page, named and given its shortcut by
+// the list the command palette also reads.
+function command(name: MenuCommand): MenuItemConstructorOptions {
+  const { label, accelerator } = MENU_COMMANDS[name]
   return {
     label,
     accelerator,
@@ -39,14 +41,14 @@ function addReformat(menu: Menu): void {
   const after = edit.items.findIndex((item) => item.role?.toLowerCase() === 'selectall')
   const at = after === -1 ? edit.items.length : after + 1
   edit.insert(at, new MenuItem({ type: 'separator' }))
-  edit.insert(at + 1, new MenuItem(command('Reformat SQL', 'reformat', 'Shift+Alt+F')))
+  edit.insert(at + 1, new MenuItem(command('reformat')))
 }
 
 export function setAppMenu(): void {
   const separator: MenuItemConstructorOptions = { type: 'separator' }
   const settings: MenuItemConstructorOptions = {
-    label: 'Settings…',
-    accelerator: 'CmdOrCtrl+,',
+    label: SETTINGS.label,
+    accelerator: SETTINGS.accelerator,
     click: () => openSettingsWindow()
   }
   // Works whether or not automatic checks are on.
@@ -85,14 +87,14 @@ export function setAppMenu(): void {
           accelerator: 'CmdOrCtrl+N',
           click: () => createMainWindow(BrowserWindow.getFocusedWindow())
         },
-        command('New Query', 'new-query', 'CmdOrCtrl+T'),
-        command('Open…', 'open', 'CmdOrCtrl+O'),
+        command('new-query'),
+        command('open'),
         separator,
-        command('Save', 'save', 'CmdOrCtrl+S'),
-        command('Save As…', 'save-as', 'CmdOrCtrl+Shift+S'),
+        command('save'),
+        command('save-as'),
         separator,
         // In the Settings window, the page closes the window.
-        command('Close Tab', 'close-tab', 'CmdOrCtrl+W'),
+        command('close-tab'),
         {
           label: 'Close Window',
           accelerator: 'CmdOrCtrl+Shift+W',
@@ -105,6 +107,8 @@ export function setAppMenu(): void {
     {
       label: 'View',
       submenu: [
+        command('palette'),
+        separator,
         // Reloading loses the window's tabs, so only while developing.
         ...(is.dev
           ? [{ role: 'reload' } as const, { role: 'toggleDevTools' } as const, separator]

@@ -33,7 +33,7 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   psql, the mysql client and sqlite3 do (quotes, comments, Postgres dollar quotes, MySQL
   `DELIMITER`, trigger and routine bodies), runs them one at a time with a result for each, and
   stops at the first error.
-- **Reformat** (**⇧⌥F**, or **Edit > Reformat SQL**) lays out the selection, or the whole script,
+- **Reformat** (**⌥⇧F**, or **Edit > Reformat SQL**) lays out the selection, or the whole script,
   in the database's own dialect, one statement at a time, so comments and `DELIMITER` lines
   between statements stay as they are. One undo takes it back.
 - **Preview** draws what a script would do to your tables before you run it for real: see
@@ -198,6 +198,9 @@ See what a change to your tables would do before it happens, as a diagram.
   right-click menu.
 - Rearranging panes never reloads them: an editor keeps its undo history and a grid its scroll
   position.
+- **⌘P** opens the command palette: type a few letters to go to a table, a view, a saved query or
+  an open tab, or to run a command. It lists only the commands that apply to the tab in front,
+  each with its shortcut.
 
 ### Connections
 
@@ -235,6 +238,8 @@ Light and dark themes follow the system, and each database type has its own acce
 | Shortcut                  | Action                            |
 | ------------------------- | --------------------------------- |
 | **⌘Enter**                | Run the selection, or the script  |
+| **⌘P**                    | Command palette                   |
+| **⌥⇧F**                   | Reformat SQL                      |
 | **⌘T**                    | New query                         |
 | **⌘O** / **⌘S** / **⇧⌘S** | Open, save, save as a `.sql` file |
 | **⌘W**                    | Close tab                         |

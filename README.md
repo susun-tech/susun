@@ -170,12 +170,14 @@ See what a change to your tables would do before it happens, as a diagram.
 - A script's own `BEGIN` and `COMMIT` are left out, since the preview's transaction stands in for
   them. A script with a `ROLLBACK`, or a `COMMIT` it has no `BEGIN` for, is refused before anything
   runs.
-- On SQL Server a batch can commit or roll back from inside an `IF`, a loop, a procedure or dynamic
-  SQL, where no reading of the script would find it. So the database itself is made to refuse:
-  each batch runs inside an `INSERT ... EXEC`, where SQL Server allows no `ROLLBACK`, and no
-  `COMMIT` except of a transaction the batch began. That has a price: a batch that returns rows
-  can't be previewed, `SET` options and temporary tables don't carry from one batch to the next,
-  and a script with `USE` is refused.
+- On PostgreSQL and SQL Server the database itself is made to refuse a `COMMIT` or `ROLLBACK`,
+  wherever it hides: behind an `IF`, in a loop, in a procedure the script calls, in dynamic SQL.
+  On PostgreSQL each statement runs through `EXECUTE` in a `DO` block, and on SQL Server each
+  batch inside an `INSERT ... EXEC`; neither allows a transaction to be ended from there.
+- That has a price. On SQL Server a batch that returns rows can't be previewed, `SET` options and
+  temporary tables don't carry from one batch to the next, and a script with `USE` is refused. On
+  PostgreSQL `SELECT ... INTO` a new table and `SET TRANSACTION` can't be previewed, and a
+  savepoint needs a plain name.
 - Trying a script is real work for the database while it lasts: it takes the locks the script
   takes, and gives up after 3 seconds of waiting for one. A rollback doesn't give back sequence
   numbers the script used, or undo what it does outside the database. On a server, Susun asks

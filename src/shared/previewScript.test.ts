@@ -58,6 +58,32 @@ describe('planPreview', () => {
     expect(() => planPreview('sqlite', ['-- note\ncommit'])).toThrow(/commits/)
   })
 
+  it('marks a plain Postgres savepoint, to be sent in the preview’s own words', () => {
+    const own = (sql: string): string | undefined => planPreview('postgres', [sql]).run[0].own
+    expect(own('savepoint a')).toBe('savepoint a')
+    expect(own('  SAVEPOINT My_Point$1 ; -- here')).toBe('savepoint My_Point$1')
+    expect(own('-- undo\r\nRollback Work To Savepoint a')).toBe('rollback to savepoint a')
+    expect(own('rollback to a')).toBe('rollback to savepoint a')
+    expect(own('release a')).toBe('release savepoint a')
+    expect(own('RELEASE SAVEPOINT a;')).toBe('release savepoint a')
+    // Anything more is left for the database to run guarded, and refuse.
+    for (const sql of [
+      'savepoint "a"',
+      'savepoint a /* */',
+      'savepoint a; commit',
+      'savepoint a b',
+      'release savepoint',
+      'rollback to savepoint',
+      'rollback /* x */ to a',
+      'savepoint -- a\rb\ncommit',
+      'alter table t add c int'
+    ]) {
+      expect(own(sql)).toBeUndefined()
+    }
+    // Only Postgres: SQLite runs a savepoint as written.
+    expect(planPreview('sqlite', ['savepoint a']).run[0].own).toBeUndefined()
+  })
+
   it('refuses a NUL, where the database would stop reading', () => {
     // To SQLite and Postgres this is a plain ROLLBACK; read to its end, a ROLLBACK TO.
     for (const type of ['sqlite', 'postgres', 'mssql'] as const) {

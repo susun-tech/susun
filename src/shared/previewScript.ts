@@ -21,8 +21,10 @@ export type ScriptPreview =
 
 export interface PreviewPlan {
   // The statements to run, each with its place among those given. SQL Server: a batch that is
-  // only BEGIN TRANSACTION or only COMMIT is marked, and run as that (see `tsqlKind`).
-  run: { sql: string; statement: number; kind?: 'begin' | 'commit' }[]
+  // only BEGIN TRANSACTION or only COMMIT is marked, and run as that (see `tsqlKind`). Postgres:
+  // a plain SAVEPOINT, RELEASE or ROLLBACK TO has `own`, the preview's own wording of it, sent
+  // in the script's place (see `savepointSql`).
+  run: { sql: string; statement: number; kind?: 'begin' | 'commit'; own?: string }[]
   // How many were left out: the script's own BEGIN and COMMIT, which the preview's transaction
   // stands in for.
   left: number
@@ -116,6 +118,36 @@ function firstWords(sql: string, count: number, type: 'postgres' | 'sqlite'): st
     }
   }
   return words
+}
+
+// Postgres: src/main/preview.ts runs each statement through EXECUTE in a DO block, where
+// Postgres refuses every command that begins, ends or marks a transaction, so that no misreading
+// here can let a COMMIT through. That refuses savepoints too, which are harmless, so a statement
+// that is plainly one of those is sent as it is instead. Plainly: taking out `--` comments (to
+// the first line break of either kind, so none can hide more) leaves only the keywords and an
+// unquoted name. What is sent is then written here from that name, never the script's own text,
+// so nothing depends on Postgres reading that text the same way.
+const NAME = '([a-z_][a-z0-9_$]*)'
+const END = '\\s*;?\\s*$'
+const SAVEPOINTS: [RegExp, string][] = [
+  [new RegExp(`^\\s*savepoint\\s+${NAME}${END}`, 'i'), 'savepoint'],
+  [new RegExp(`^\\s*release(?:\\s+savepoint)?\\s+${NAME}${END}`, 'i'), 'release savepoint'],
+  [
+    new RegExp(
+      `^\\s*rollback(?:\\s+(?:work|transaction))?\\s+to(?:\\s+savepoint)?\\s+${NAME}${END}`,
+      'i'
+    ),
+    'rollback to savepoint'
+  ]
+]
+
+function savepointSql(sql: string): string | undefined {
+  const bare = sql.replace(/--[^\r\n]*/g, ' ')
+  for (const [pattern, command] of SAVEPOINTS) {
+    const name = pattern.exec(bare)?.[1]
+    if (name && name.toLowerCase() !== 'savepoint') return `${command} ${name}`
+  }
+  return undefined
 }
 
 // SQL Server takes a batch whole, with its IFs, loops, procedures and dynamic SQL, so no reading
@@ -250,7 +282,8 @@ export function planPreview(type: DbType, statements: string[]): PreviewPlan {
     ) {
       foreignKeysOff = true
     }
-    run.push({ sql, statement })
+    const own = type === 'postgres' ? savepointSql(sql) : undefined
+    run.push(own ? { sql, statement, own } : { sql, statement })
   }
   return { run, left, foreignKeysOff }
 }

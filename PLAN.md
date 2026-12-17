@@ -977,6 +977,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     journal_mode = memory` left a cancelled preview's changes in the file. A statement with a NUL
     is now refused, SQLite runs only a short list of PRAGMAs, and after each statement the
     preview checks its transaction is still open.
+  - Postgres then got the same kind of block as SQL Server (the user asked, 17 Dec 2026): each
+    statement runs as the EXECUTE of a DO block, where Postgres refuses a COMMIT or ROLLBACK
+    however it is reached. Tried on PostgreSQL 18: a COMMIT in a block, in dynamic SQL and in a
+    called procedure, savepoints, a body quoted with the preview's own tags, the lock wait and
+    Cancel. SQLite has no such block, and is the one database still resting on the reading of
+    the script alone.
   - Tried for real: PostgreSQL 18 and SQL Server 2022 (`preview.conformance.test.ts`: the changes
     reported, nothing kept, a failing statement, a lock another session holds, Cancel, the
     script's own transaction, a commit from dynamic SQL, in a loop or behind a branch not taken,

@@ -28,9 +28,38 @@ const ENDED =
   'permanent and can’t be undone here. Check the database.'
 
 // Postgres: a setting that lasts as long as the preview's transaction, asked for after each
-// statement. Postgres takes one statement at a time here and refuses to end a transaction from
-// inside one, so this only confirms what the check of the script's text decided.
+// statement. With `guarded` below it should never be found gone.
 const PG_MARK = 'susun.preview'
+
+// A tag for a dollar-quoted string that can hold `sql`: no `$tag` anywhere in it.
+function freeTag(sql: string, base: string): string {
+  let tag = base
+  for (let n = 1; sql.includes(`$${tag}`); n++) tag = `${base}${n}`
+  return tag
+}
+
+// Postgres: a statement of the script's, as the EXECUTE of a DO block. Run that way, inside the
+// preview's transaction, Postgres refuses a COMMIT or ROLLBACK however it is reached: written
+// out, in a procedure the statement calls, in a DO block of its own. So the check of the
+// script's text (planPreview) only has to be right for the sake of a clear refusal up front; if
+// it misreads a statement, the database still refuses. Dollar quotes have no escapes, so the
+// statement goes in untouched, between tags it doesn't contain.
+function guarded(sql: string): string {
+  const outer = freeTag(sql, 'susun_do')
+  const inner = freeTag(sql, 'susun_sql')
+  return `do $${outer}$ begin execute $${inner}$${sql}$${inner}$; end $${outer}$`
+}
+
+// What Postgres's refusals inside that DO block mean for the script, by SQLSTATE.
+const PG_WHY: Record<string, string> = {
+  '2D000': 'A preview can’t run a COMMIT or ROLLBACK, which would end its transaction.',
+  '0A000':
+    'A preview can’t run a COMMIT or ROLLBACK, and runs a SAVEPOINT, RELEASE or ROLLBACK TO ' +
+    'only as a statement of its own with a plain name.',
+  '25001':
+    'A preview’s transaction is already under way when the script starts, so the script can’t ' +
+    'set how it is isolated. Take that statement out to preview the rest.'
+}
 
 // SQLite has nothing to ask whether a transaction is open, but refuses to begin one inside
 // another. So after each statement the preview tries to: refused, its transaction is still open.
@@ -62,6 +91,12 @@ const MSSQL_WHY: Record<number, string> = {
 // A failure's message, with what it means for a preview when SQL Server's error is one of those.
 function failureMessage(err: unknown, type: DbType): string {
   const message = errorMessage(err)
+  if (type === 'postgres') {
+    const code = String((err as { code?: unknown } | null)?.code)
+    // 0A000 is any unsupported feature: only the one about transaction commands is meant.
+    const meant = code !== '0A000' || /transaction commands/.test(message)
+    return meant && PG_WHY[code] ? `${message}. ${PG_WHY[code]}` : message
+  }
   if (type !== 'mssql') return message
   const errors = err instanceof AggregateError ? (err.errors as unknown[]) : [err]
   for (const one of errors) {
@@ -186,6 +221,7 @@ export async function previewScript(
       let failure: string | null = null
       try {
         if (type === 'mssql') await runBatch(client, step)
+        else if (type === 'postgres') await client.query(step.own ?? guarded(sql))
         else await client.query(sql)
       } catch (err) {
         if (job.cancelled) return { cancelled: true }

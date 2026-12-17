@@ -227,6 +227,55 @@ for (const target of TARGETS) {
         ).rejects.toThrow(/commits/)
         expect(await state()).toBe(was)
       })
+
+      it('keeps nothing when a block or a procedure commits', async () => {
+        const was = await state()
+        const hidden = async (sql: string): Promise<void> => {
+          const result = await preview([
+            'alter table pv_books add column kept integer',
+            sql,
+            'create table pv_other (id int)'
+          ])
+          expect(result).toMatchObject({ failed: { statement: 1 } })
+          expect('failed' in result && result.failed.message).toMatch(/can’t run a COMMIT/)
+          expect(await state()).toBe(was)
+          expect((await admin.listTables()).map((t) => t.name)).not.toContain('pv_other')
+        }
+        // Each starts with a word the check of the text lets through.
+        await hidden('do $$ begin commit; end $$')
+        await hidden("do $$ begin execute 'rollback'; end $$")
+        await admin.query(
+          'create or replace procedure pv_commits() language plpgsql as $$ begin commit; end $$'
+        )
+        try {
+          await hidden('call pv_commits()')
+        } finally {
+          await admin.query('drop procedure pv_commits')
+        }
+      })
+
+      it('runs a script’s savepoints, and a body quoted with the preview’s own tags', async () => {
+        const was = await state()
+        const result = await preview([
+          'alter table pv_books add column pages integer',
+          'SAVEPOINT a -- before the risky part',
+          'alter table pv_books add column gone integer',
+          'rollback to a',
+          'release savepoint a',
+          "create function pv_note() returns text language sql as $susun_sql$ select 'it''s' $susun_sql$",
+          'alter table pv_books add column note text default pv_note()'
+        ])
+        if (!('preview' in result)) throw new Error(JSON.stringify(result))
+        expect(result.ran).toBe(7)
+        const books = diffSchema(result.preview.before, result.preview.after)[0]
+        expect(books.columns.filter((c) => c.status === 'added').map((c) => c.name)).toEqual([
+          'pages',
+          'note'
+        ])
+        expect(await state()).toBe(was)
+        const { rows } = await admin.query("select to_regproc('pv_note')")
+        expect(rows[0][0]).toBeNull()
+      })
     } else {
       const keepsNothing = async (
         batches: string[],

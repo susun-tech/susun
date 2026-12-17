@@ -49,6 +49,10 @@ function fake(answer: (sql: string) => QueryResult | Error | undefined = () => u
 
 const job = (): PreviewJob => ({ cancelled: false })
 
+// A statement as a preview sends it to Postgres: the EXECUTE of a DO block.
+const pg = (sql: string): string =>
+  `do $susun_do$ begin execute $susun_sql$${sql}$susun_sql$; end $susun_do$`
+
 const run = (
   type: DbType,
   statements: string[],
@@ -67,13 +71,60 @@ describe('previewScript', () => {
       'begin',
       'set local lock_timeout = 3000',
       "set local susun.preview = '1'",
-      'select 1',
+      pg('select 1'),
       mark,
-      'select 2',
+      pg('select 2'),
       mark,
       'rollback'
     ])
     expect(result).toMatchObject({ ran: 2, left: 2, preview: { before: [], after: [] } })
+  })
+
+  it('sends Postgres a statement untouched, between tags it doesn’t hold', async () => {
+    const body = "create function f() returns text as $susun_sql$ select 'it''s' $susun_sql$"
+    const { sent } = await run('postgres', [body, 'select $susun_do1$ x $susun_do1$'])
+    expect(sent).toContain(
+      `do $susun_do$ begin execute $susun_sql1$${body}$susun_sql1$; end $susun_do$`
+    )
+    expect(sent).toContain(
+      'do $susun_do2$ begin execute $susun_sql$select $susun_do1$ x $susun_do1$$susun_sql$; end $susun_do2$'
+    )
+  })
+
+  it('sends Postgres its own wording of a plain savepoint, not the script’s', async () => {
+    const { sent } = await run('postgres', [
+      'SAVEPOINT a -- before the risky part',
+      'alter table t add c int',
+      'Rollback Transaction To a;',
+      'release a'
+    ])
+    expect(sent.filter((sql) => !sql.startsWith('select current_setting')).slice(3)).toEqual([
+      'savepoint a',
+      pg('alter table t add c int'),
+      'rollback to savepoint a',
+      'release savepoint a',
+      'rollback'
+    ])
+  })
+
+  it('says what Postgres’s refusal means for a preview', async () => {
+    const refused = Object.assign(new Error('invalid transaction termination'), { code: '2D000' })
+    const { result } = await run('postgres', ['call p()'], (sql) =>
+      sql === pg('call p()') ? refused : undefined
+    )
+    expect(result).toEqual({
+      failed: {
+        statement: 0,
+        message:
+          'invalid transaction termination. A preview can’t run a COMMIT or ROLLBACK, which would end its transaction.'
+      }
+    })
+    // Another unsupported feature is left as the database put it.
+    const other = Object.assign(new Error('cannot do that'), { code: '0A000' })
+    const { result: plain } = await run('postgres', ['select 1'], (sql) =>
+      sql === pg('select 1') ? other : undefined
+    )
+    expect(plain).toEqual({ failed: { statement: 0, message: 'cannot do that' } })
   })
 
   it('stops if Postgres’s transaction is found to have ended', async () => {
@@ -88,12 +139,12 @@ describe('previewScript', () => {
     const { result, sent } = await run(
       'postgres',
       ['begin', 'select 1', 'boom', 'select 3'],
-      (sql) => (sql === 'boom' ? new Error('syntax error at or near "boom"') : undefined)
+      (sql) => (sql === pg('boom') ? new Error('syntax error at or near "boom"') : undefined)
     )
     expect(result).toEqual({
       failed: { statement: 2, message: 'syntax error at or near "boom"' }
     })
-    expect(sent.slice(-2)).toEqual(['boom', 'rollback'])
+    expect(sent.slice(-2)).toEqual([pg('boom'), 'rollback'])
   })
 
   it('stops when cancelled, and rolls back', async () => {
@@ -102,7 +153,7 @@ describe('previewScript', () => {
       'postgres',
       ['select 1', 'select 2'],
       (sql) => {
-        if (sql === 'select 1') {
+        if (sql === pg('select 1')) {
           state.cancelled = true
           return new Error('canceling statement due to user request')
         }
@@ -111,7 +162,7 @@ describe('previewScript', () => {
       state
     )
     expect(result).toEqual({ cancelled: true })
-    expect(sent).not.toContain('select 2')
+    expect(sent).not.toContain(pg('select 2'))
     expect(sent.at(-1)).toBe('rollback')
   })
 

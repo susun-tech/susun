@@ -1,7 +1,14 @@
 // The app menu. Most File items are commands for the focused window's page (`AppCommand`), which
 // knows its tabs; Close Window closes the window, which asks the page first (windows.ts).
 import { is } from '@electron-toolkit/utils'
-import { app, BrowserWindow, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  MenuItem,
+  shell,
+  type MenuItemConstructorOptions
+} from 'electron'
 import type { AppCommand } from '@shared/api'
 import { checkForUpdatesFromMenu } from './updates'
 import { createMainWindow, openFeedbackWindow, openSettingsWindow, sendCommand } from './windows'
@@ -15,11 +22,24 @@ function command(label: string, name: AppCommand, accelerator: string): MenuItem
   return {
     label,
     accelerator,
-    click: () => {
-      const window = BrowserWindow.getFocusedWindow()
+    click: (_item, clicked) => {
+      const window = clicked instanceof BrowserWindow ? clicked : BrowserWindow.getFocusedWindow()
       if (window) sendCommand(window.webContents, name)
     }
   }
+}
+
+// Reformat SQL goes in the Edit menu, after Select All. The menu stays Electron's own (`editMenu`,
+// whose items differ by platform), so the item is put into it once built rather than the whole
+// menu written out here. The shortcut is the editor's own (QueryTab.tsx), shown here so the
+// command can be found; with the editor focused the editor takes the key first.
+function addReformat(menu: Menu): void {
+  const edit = menu.items.find((item) => item.role?.toLowerCase() === 'editmenu')?.submenu
+  if (!edit) return
+  const after = edit.items.findIndex((item) => item.role?.toLowerCase() === 'selectall')
+  const at = after === -1 ? edit.items.length : after + 1
+  edit.insert(at, new MenuItem({ type: 'separator' }))
+  edit.insert(at + 1, new MenuItem(command('Reformat SQL', 'reformat', 'Shift+Alt+F')))
 }
 
 export function setAppMenu(): void {
@@ -120,5 +140,7 @@ export function setAppMenu(): void {
       ]
     }
   ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  const menu = Menu.buildFromTemplate(template)
+  addReformat(menu)
+  Menu.setApplicationMenu(menu)
 }

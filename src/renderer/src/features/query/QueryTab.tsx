@@ -8,14 +8,15 @@ import CodeMirror, {
 } from '@uiw/react-codemirror'
 import { MYSQL_REFUSAL } from '@shared/previewScript'
 import { DEFAULT_SETTINGS, type DbType, type TableInfo } from '@shared/types'
-import { Button } from '@renderer/components/ui'
+import { ReformatIcon } from '@renderer/components/icons'
+import { Button, IconButton } from '@renderer/components/ui'
 import { IS_MAC } from '@renderer/platform'
 import { ExportMenu } from '@renderer/features/export/ExportMenu'
 import { exportRows } from '@renderer/features/export/exports'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type QueryTabState } from '@renderer/store/tabs'
 import { editorLook, sqlLanguage, statementsToRun } from './editor'
-import { forgetEditor, rememberEditor } from './editors'
+import { forgetEditor, rememberEditor, rememberFormatter } from './editors'
 import { cancelPreview, previewStatements, usePreviews, type PreviewNote } from './preview'
 import { Results, RunStatus } from './Results'
 import { cancelRun, runQuery } from './run'
@@ -139,6 +140,15 @@ export function QueryTab({
   // How the last preview ended without a preview tab, shown there likewise.
   const [previewNote, setPreviewNote] = useState<PreviewNote | null>(null)
   const previewing = usePreviews((s) => tab.id in s.running)
+
+  // For Edit > Reformat SQL.
+  useEffect(
+    () =>
+      rememberFormatter(tab.id, () =>
+        format(editor.current?.view, dbType, capitals, setFormatNote)
+      ),
+    [tab.id, dbType, capitals]
+  )
 
   const extensions = useMemo(
     () => [
@@ -272,12 +282,13 @@ export function QueryTab({
               onExport={(format) => exportRows(format, tab.title, result.columns, result.rows)}
             />
           )}
-          <Button
+          <IconButton
+            label="Reformat"
             onClick={() => format(editor.current?.view, dbType, capitals, setFormatNote)}
             tooltip={`Reformat the selection, or the whole editor (${FORMAT_SHORTCUT})`}
           >
-            Reformat
-          </Button>
+            <ReformatIcon />
+          </IconButton>
           {tab.ai ? null : previewing ? (
             <Button
               onClick={() => cancelPreview(tab.id)}

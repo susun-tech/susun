@@ -1,4 +1,5 @@
 import type { AppCommand } from '@shared/api'
+import { reformatTab } from './features/query/editors'
 import { openQueryFile, saveTab } from './features/query/files'
 import { closeTab, settleUnsaved } from './features/workspace/closing'
 import { focusPaneContent } from './features/workspace/shortcuts'
@@ -35,6 +36,9 @@ async function run(command: AppCommand): Promise<void> {
     case 'save':
     case 'save-as':
       if (tab?.type === 'query') await saveTab(tab.id, command === 'save-as')
+      return
+    case 'reformat':
+      if (tab?.type === 'query') reformatTab(tab.id)
       return
   }
 }

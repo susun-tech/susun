@@ -34,6 +34,7 @@ import {
   Square,
   SquareFunction,
   Table2,
+  TextAlignStart,
   Trash2,
   type LucideIcon,
   Unplug,
@@ -102,6 +103,7 @@ export const ZoomInIcon = sized(Plus, SMALL)
 export const ZoomOutIcon = sized(Minus, SMALL)
 export const FitIcon = sized(Scan, SMALL)
 export const LinesIcon = sized(Spline, NORMAL)
+export const ReformatIcon = sized(TextAlignStart, NORMAL)
 export const CollapseAllIcon = sized(ChevronsDownUp, NORMAL)
 export const ExpandAllIcon = sized(ChevronsUpDown, NORMAL)
 

@@ -317,6 +317,8 @@ export type AppCommand =
   | 'save'
   | 'save-as'
   | 'close-tab'
+  // Edit > Reformat SQL: the focused query tab lays out its selection, or all of its SQL.
+  | 'reformat'
   // The window is closing (its close button, Close Window, or quitting): the page settles its
   // unsaved tabs, then calls `closeWindow`, or `cancelClose` if the user cancels.
   | 'close-window'

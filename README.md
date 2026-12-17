@@ -33,9 +33,9 @@ and it's what the logo draws: three rows stacked in order, the top one tipped wi
   psql, the mysql client and sqlite3 do (quotes, comments, Postgres dollar quotes, MySQL
   `DELIMITER`, trigger and routine bodies), runs them one at a time with a result for each, and
   stops at the first error.
-- **Reformat** (**⇧⌥F**) lays out the selection, or the whole script, in the database's own
-  dialect, one statement at a time, so comments and `DELIMITER` lines between statements stay as
-  they are. One undo takes it back.
+- **Reformat** (**⇧⌥F**, or **Edit > Reformat SQL**) lays out the selection, or the whole script,
+  in the database's own dialect, one statement at a time, so comments and `DELIMITER` lines
+  between statements stay as they are. One undo takes it back.
 - **Preview** draws what a script would do to your tables before you run it for real: see
   [Change previews](#change-previews).
 - Each query tab has its own database session, so tabs run side by side, and a transaction, temp

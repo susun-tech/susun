@@ -66,3 +66,31 @@ test('a statement it cannot read stays, and the tab says which', async () => {
   await page.keyboard.type(' ')
   await expect(page.getByRole('status').filter({ hasText: 'Couldn’t reformat' })).toHaveCount(0)
 })
+
+test('Edit > Reformat SQL reformats the focused query tab, and says what it couldn’t', async () => {
+  await type('select 1;\nselect ((2 from books;')
+  // Away from the editor, where the editor's own shortcut can't be what does it.
+  await page.getByRole('button', { name: /^Run/ }).focus()
+  const item = await t.app.evaluate(({ BrowserWindow, Menu }) => {
+    const edit = Menu.getApplicationMenu()?.items.find((i) => i.role?.toLowerCase() === 'editmenu')
+    const items = edit?.submenu?.items ?? []
+    const at = items.findIndex((i) => i.label === 'Reformat SQL')
+    const found = items[at]
+    if (!found) return null
+    // As choosing it does: Electron calls an item's click with the window it was chosen in.
+    const click = found.click as unknown as (event: object, window: unknown) => void
+    click({}, BrowserWindow.getAllWindows()[0])
+    return {
+      accelerator: found.accelerator,
+      before: [items[at - 2]?.role?.toLowerCase(), items[at - 1]?.type]
+    }
+  })
+  expect(item).toEqual({ accelerator: 'Shift+Alt+F', before: ['selectall', 'separator'] })
+  await expect(lines()).toHaveText(['SELECT', '  1;', 'select ((2 from books;'])
+  await expect(page.getByRole('status').filter({ hasText: 'Couldn’t reformat' })).toHaveText(
+    'Couldn’t reformat the statement on line 2'
+  )
+  // One change, so one undo.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(lines()).toHaveText(['select 1;', 'select ((2 from books;'])
+})

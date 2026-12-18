@@ -71,4 +71,30 @@ describe('hidePasswords', () => {
       expect(hidePasswords(sql), sql).toBe(sql)
     }
   })
+
+  it('reads dollar-quote tags as Postgres does, case and all', () => {
+    // $A$ doesn't end $a$.
+    expect(hidePasswords('alter role a password $a$one $A$ two$a$ valid until 1')).toBe(
+      "alter role a password '•••' valid until 1"
+    )
+    expect(hidePasswords('alter role a password $pässwört$x$pässwört$')).toBe(
+      "alter role a password '•••'"
+    )
+    expect(hidePasswords('ALTER ROLE a PASSWORD $$x$$')).toBe("ALTER ROLE a PASSWORD '•••'")
+  })
+
+  it('hides all the rest when a string after it is never closed', () => {
+    expect(hidePasswords("alter role a password 'never closed; select 1")).toBe(
+      "alter role a password '•••'"
+    )
+    expect(hidePasswords('alter role a password $$never closed')).toBe(
+      "alter role a password '•••'"
+    )
+  })
+
+  it('leaves the error out for any statement that says password, readable or not', () => {
+    expect(holdsPassword('alter role a passwrd "x" password')).toBe(true)
+    expect(holdsPassword('create user x identified externally')).toBe(true)
+    expect(holdsPassword('select password_hash from users')).toBe(false)
+  })
 })

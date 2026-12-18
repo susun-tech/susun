@@ -707,7 +707,17 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - The user's choice, following Neon's SQL editor: an AI app reads a tab's SQL, the selection
       and each statement's error or row count, never the rows the user's own run read. To see
       data it runs a query itself, as the AI's account.
-    - An error message can quote a value (a duplicate key's, say). It is sent as it is.
+    - An error message can quote a value (a duplicate key's, say): of the user's own runs, only
+      an error's first line is sent, and none for a statement that says PASSWORD or IDENTIFIED,
+      whose error may quote the password. A password in any SQL sent is hidden first
+      (`hidePasswords`, 19 Dec 2026, after three security reviews; best effort, since it reads
+      the SQL's text).
+  - [x] More to read, and previews (19 Dec 2026, the user's request for every feature MCP suits):
+    `list_objects` and `read_object` (views and routines), `list_saved_queries`,
+    `read_saved_query` and `list_history` (SQL and outcomes, never rows), and `preview_script`,
+    which asks the user every time and only then previews the script as their own account,
+    rolled back. Left out: server tools (the AI reads those catalogs with `run_query`, as its own
+    account), export, import and structure editing.
   - [ ] Part 2: writes with the user's approval in the app, statement by statement.
   - [x] Part 3 (9 Dec 2026): a chat panel in the app, with the user's own API key. The user chose a
     panel on the right, opened from the top bar, and three providers: Claude, OpenAI, and a custom

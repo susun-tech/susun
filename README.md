@@ -326,7 +326,8 @@ runs in a tab named **AI query**, and the sidebar's **AI activity** view lists e
 - **It reads your SQL, not your results.** Ask it about “this query” or “my second tab” and it
   reads that tab's SQL, what you've selected in it, and the error or row count of its last run.
   A password in any SQL it's given (a tab, a saved query, the history, a routine) is hidden
-  first, and of an error it gets only the first line, since what follows can quote a row.
+  first, and of an error it gets only the first line, since what follows can quote a row; the
+  error of a statement that holds a password is left out, since it may quote the statement.
   The rows your own run returned are never sent: to see data, the AI runs a query itself, as its
   own account, in a tab you can see.
 

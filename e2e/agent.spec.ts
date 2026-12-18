@@ -245,6 +245,22 @@ test('it reads views, saved queries and the history, never their rows', async ()
   const tab = JSON.stringify((await tool('read_tab')).value)
   expect(tab).toContain("set password = '•••'")
   expect(tab).not.toContain('hunter2')
+
+  // Run, it fails (there is no such table); its error may quote the statement, so it is left
+  // out, in the tab and in the history.
+  await page.getByRole('button', { name: /^Run/ }).last().click()
+  await expect
+    .poll(async () => JSON.stringify((await tool('read_tab')).value))
+    .toContain('"state":"failed"')
+  const ran = JSON.stringify((await tool('read_tab')).value)
+  expect(ran).toContain('The error is left out')
+  expect(ran).not.toContain('hunter2')
+  const latest = ((await tool('list_history', { limit: 1 })).value as { runs: unknown[] }).runs[0]
+  expect(latest).toMatchObject({
+    sql: "update accounts set password = '•••' where id = 1",
+    status: 'failed',
+    outcome: expect.stringContaining('The error is left out')
+  })
 })
 
 test('it previews a script only when the user says yes, and nothing is kept', async () => {

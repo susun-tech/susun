@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createUserSql, passwordSql } from './server'
-import { hidePasswords } from './secrets'
+import { hidePasswords, holdsPassword } from './secrets'
 
 describe('hidePasswords', () => {
   it('hides a role’s or login’s password, as each database writes it', () => {
@@ -27,6 +27,28 @@ describe('hidePasswords', () => {
     expect(hidePasswords(`ALTER USER app IDENTIFIED WITH caching_sha2_password BY "s3cret"`)).toBe(
       `ALTER USER app IDENTIFIED WITH caching_sha2_password BY '•••'`
     )
+  })
+
+  it('hides a password however the literal is written', () => {
+    for (const [sql, hidden] of [
+      ['alter role a password $$s3cr$et$$', "alter role a password '•••'"],
+      ['alter role a password $pw$it$s $$ here$pw$;', "alter role a password '•••';"],
+      ["alter role a password U&'d\\0061ta'", "alter role a password '•••'"],
+      [
+        'create login a with password = 0x0200AB HASHED',
+        "create login a with password = '•••' HASHED"
+      ],
+      ["set password = X'6869'", "set password = '•••'"],
+      // Postgres reads the backslash as itself here: hiding to the next quote hides more, not less.
+      ["alter role a password 'ab\\'; select 1; -- '", "alter role a password '•••'"]
+    ]) {
+      expect(hidePasswords(sql), sql).toBe(hidden)
+    }
+  })
+
+  it('says which SQL holds a password, so an error about it can be left out', () => {
+    expect(holdsPassword("alter role a password 'x'")).toBe(true)
+    expect(holdsPassword('select * from users where password_hash is null')).toBe(false)
   })
 
   it('hides every one in a script, and those Susun’s server tools write', () => {

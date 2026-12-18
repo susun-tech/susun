@@ -1,6 +1,6 @@
 import type { AgentCall, AgentResult } from '@shared/agent'
 import { OBJECT_KINDS, objectLabel, type DbObject } from '@shared/objects'
-import { hidePasswords } from '@shared/secrets'
+import { hidePasswords, holdsPassword, PASSWORD_ERROR } from '@shared/secrets'
 import {
   countChanges,
   describeCounts,
@@ -418,8 +418,14 @@ const TOOLS: Record<
               ranAt: new Date(e.ranAt).toISOString(),
               durationMs: e.durationMs,
               status: e.status,
-              // An error's first line only, as read_tab gives: what follows may quote a row.
-              outcome: e.status === 'failed' ? e.summary.split('\n')[0] : e.summary
+              // An error's first line only, as read_tab gives: what follows may quote a row. None
+              // of a statement that holds a password, which its error may quote.
+              outcome:
+                e.status !== 'failed'
+                  ? e.summary
+                  : holdsPassword(e.sql)
+                    ? PASSWORD_ERROR
+                    : hidePasswords(e.summary.split('\n')[0])
             }
           })
         },

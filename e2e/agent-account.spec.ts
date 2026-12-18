@@ -160,6 +160,42 @@ test('they log in as the user’s account when the user chooses that, and the ap
   await expect(note.getByRole('button', { name: 'Copy SQL to make one' })).toBeVisible()
 })
 
+test('changing “AI access uses” while connected takes effect at once', async () => {
+  await connect('own')
+  expect(await whoRuns()).toBe('susun_e2e_owner')
+  expect(await tool('list_tables')).toMatchObject({ tables: expect.any(Array) })
+  expect(await tool('list_history')).toMatchObject({ runs: expect.any(Array) })
+
+  // Saved again (as another window's connect screen would), now with an account for the AI.
+  await page.evaluate(
+    async ([roles, password]) => {
+      const api = (window as unknown as { api: Api }).api
+      const saved = (await api.connections.list()).find((c) => c.name === 'accounts')
+      if (!saved) throw new Error('not saved')
+      await api.connections.save({
+        id: saved.id,
+        name: saved.name,
+        config: saved.config,
+        accounts: roles.map((user) => ({ user, password })),
+        account: 0,
+        aiAccess: 2
+      })
+    },
+    [ROLES, PASSWORD] as const
+  )
+  // The sessions opened as the user's account are gone: the next ones log in as the AI's.
+  expect(await whoRuns()).toBe('susun_e2e_ai')
+  expect(await tool('list_history')).toMatch(/only when AI access uses the account the user/)
+  expect(await tool('list_tables')).toMatchObject({ tables: expect.any(Array) })
+  const aiOwned = (
+    (await tool('run_query', {
+      sql: "select count(*) from pg_stat_activity where usename = 'susun_e2e_owner' and backend_type = 'client backend' and application_name = ''"
+    })) as { rows: unknown[][] }
+  ).rows[0][0]
+  // Only the user's own session is left logged in as the user (the AI's were closed).
+  expect(Number(aiOwned)).toBeLessThanOrEqual(1)
+})
+
 test('until the user chooses, an AI app reads nothing of the database', async () => {
   await connect('off')
   expect(await tool('get_state')).toEqual({

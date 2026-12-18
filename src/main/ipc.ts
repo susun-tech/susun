@@ -191,6 +191,24 @@ function closeSession(sessionId: string): Promise<void> {
   return session.client.disconnect()
 }
 
+// After a saved connection is saved: closes the AI's sessions (read-only) of its open connections
+// that log in otherwise than its “AI access uses” now says, or that it no longer allows, so no AI
+// tool keeps reading as an account the user has since taken away, and `aiAccess` reports only
+// what the setting says. The AI's next read opens a session as the setting says.
+async function closeOutdatedAiSessions(savedId: string): Promise<void> {
+  for (const open of openConnections.values()) {
+    if (open.savedId !== savedId) continue
+    const { mode, login } = await savedAiAccess(open)
+    // Deleting from a Set while going through it is safe: the rest are still visited.
+    for (const sessionId of open.sessions) {
+      const session = openSessions.get(sessionId)
+      if (!session?.readOnly) continue
+      const allowed = mode !== 'off' && mode !== 'unsaved'
+      if (!allowed || session.pinnedUser !== login?.user) await closeSession(sessionId)
+    }
+  }
+}
+
 // Closes the connection's sessions along with it, all at once.
 async function close(connectionId: string): Promise<void> {
   const open = openConnections.get(connectionId)
@@ -318,6 +336,7 @@ const db: Handlers<DbApi> = {
     return login ? { mode, user: login.user } : { mode }
   },
   closeSession: (_event, sessionId) => closeSession(sessionId),
+  hasSession: async (_event, sessionId) => openSessions.has(sessionId),
   async applyChanges(_event, connectionId, statements) {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
@@ -446,7 +465,11 @@ const db: Handlers<DbApi> = {
 
 const connections: Handlers<ConnectionsApi> = {
   list: () => listConnections(),
-  save: (_event, connection) => saveConnection(connection),
+  async save(_event, connection) {
+    const saved = await saveConnection(connection)
+    await closeOutdatedAiSessions(saved.id)
+    return saved
+  },
   remove: (_event, id) => removeConnection(id)
 }
 

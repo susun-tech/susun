@@ -92,6 +92,9 @@ export interface DbApi {
   // Closes a session from `openSession`, stopping its running query. Does nothing for a connection
   // id or a session already closed.
   closeSession(sessionId: string): Promise<void>
+  // Whether a session from `openSession` is still open: the main process closes an AI session
+  // whose login a change to its saved connection's “AI access uses” has made wrong.
+  hasSession(sessionId: string): Promise<boolean>
   listTables(connectionId: string): Promise<TableInfo[]>
   listColumns(connectionId: string, table: TableRef): Promise<ColumnInfo[]>
   // The columns of each table, in the order given (none for a table that isn't there), in one query.

@@ -35,7 +35,11 @@ function closeQuietly(sessionId: string): void {
 // The tab's session, opened on its first run. Null if the tab was closed while it opened.
 async function tabSession(connectionId: string, tabId: string): Promise<string | null> {
   const existing = queryTab(tabId)?.sessionId
-  if (existing) return existing
+  // The AI's session may have been closed under it, when “AI access uses” changed: a new one
+  // logs in as the setting now says.
+  if (existing && !(queryTab(tabId)?.ai && !(await window.api.db.hasSession(existing)))) {
+    return existing
+  }
   // The AI's tab can't change the database.
   const sessionId = await window.api.db.openSession(connectionId, queryTab(tabId)?.ai)
   if (!isOpen(tabId)) {

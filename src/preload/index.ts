@@ -31,6 +31,7 @@ const api: Api = {
     openSession: (connectionId, readOnly) => invoke('db:openSession', connectionId, readOnly),
     aiAccess: (connectionId) => invoke('db:aiAccess', connectionId),
     closeSession: (sessionId) => invoke('db:closeSession', sessionId),
+    hasSession: (sessionId) => invoke('db:hasSession', sessionId),
     applyChanges: (connectionId, statements) => invoke('db:applyChanges', connectionId, statements),
     listTables: (connectionId) => invoke('db:listTables', connectionId),
     listColumns: (connectionId, table) => invoke('db:listColumns', connectionId, table),

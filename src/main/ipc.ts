@@ -196,16 +196,24 @@ function closeSession(sessionId: string): Promise<void> {
 // tool keeps reading as an account the user has since taken away, and `aiAccess` reports only
 // what the setting says. The AI's next read opens a session as the setting says.
 async function closeOutdatedAiSessions(savedId: string): Promise<void> {
+  // Which to close, all found first, so a failure below can't leave any open.
+  const outdated: string[] = []
   for (const open of openConnections.values()) {
     if (open.savedId !== savedId) continue
-    const { mode, login } = await savedAiAccess(open)
-    // Deleting from a Set while going through it is safe: the rest are still visited.
+    // If the setting can't be read, none of its AI sessions can be trusted to match it.
+    const access = await savedAiAccess(open).catch(() => undefined)
+    const allowed = access && access.mode !== 'off' && access.mode !== 'unsaved'
     for (const sessionId of open.sessions) {
       const session = openSessions.get(sessionId)
       if (!session?.readOnly) continue
-      const allowed = mode !== 'off' && mode !== 'unsaved'
-      if (!allowed || session.pinnedUser !== login?.user) await closeSession(sessionId)
+      if (!allowed || session.pinnedUser !== access.login?.user) outdated.push(sessionId)
     }
+  }
+  // closeSession takes a session out of use before it disconnects, so even one whose disconnect
+  // fails can't be used again; a failure is logged, and the save still succeeds.
+  const results = await Promise.allSettled(outdated.map((id) => closeSession(id)))
+  for (const result of results) {
+    if (result.status === 'rejected') console.error('closing an AI session failed:', result.reason)
   }
 }
 

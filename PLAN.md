@@ -1021,6 +1021,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     and UI SDK fails on beta.24 and passes on beta.25 and beta.26, in jsdom and in Chromium,
     18 Dec 2026). Writing the items out avoided it, and lets a search of thousands of tables
     draw only the best 50.
+  - UI SDK went from beta.24 to beta.26 the same day (the user's decision), released that day,
+    so pnpm wrote the two versions into `minimumReleaseAgeExclude`. Its dialog now gives the
+    focus back as it closes, sooner than before, which showed that an editor focused as an
+    element has its caret at the start for a moment: the palette's dialog now has the editor
+    take the focus itself. Unit and end-to-end tests pass on it (SQLite; the server tests
+    skipped).
   - Tried in the built app on SQLite (`e2e/palette.spec.ts`): opening from the menu, the first
     entry highlighted, arrow keys, Escape and the focus going back to the editor, a table and a
     view found by name, a table tab's commands, another open tab, Reformat and New Query run

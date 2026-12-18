@@ -8,6 +8,18 @@ export function rememberEditor(tabId: string, view: EditorView): void {
   views.set(tabId, view)
 }
 
+// Gives the keyboard focus to the showing editor that holds this element, its caret where the
+// editor has it. Focused as an element, an editor's caret sits at its start until CodeMirror next
+// looks, and a key pressed meanwhile types there. False when no editor holds it.
+export function focusEditorOf(element: Element): boolean {
+  for (const view of views.values()) {
+    if (!view.dom.contains(element)) continue
+    view.focus()
+    return true
+  }
+  return false
+}
+
 // What each showing tab's bar does, for the app menu and the command palette: the tab's own
 // functions, since they use its editor and say how they went in the tab.
 export interface TabActions {

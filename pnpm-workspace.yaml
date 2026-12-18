@@ -23,3 +23,5 @@ minimumReleaseAgeExclude:
   - '@tsrs/win32-arm64@7.1.0-rc.1'
   - '@tsrs/win32-x64@7.1.0-rc.1'
   - tsrs@7.1.0-rc.1
+  - '@ui-sdk/core@0.1.0-beta.26'
+  - '@ui-sdk/react@0.1.0-beta.26'

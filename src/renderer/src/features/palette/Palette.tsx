@@ -30,7 +30,7 @@ import {
   type PaletteTab
 } from './entries'
 import { pieces, search } from './match'
-import { usePalette } from './store'
+import { focusBack, usePalette } from './store'
 
 const NO_TABLES: TableInfo[] = []
 const NO_FILES: QueryFileEntry[] = []
@@ -128,7 +128,10 @@ function PaletteContent({
   }
 
   return (
-    <DialogContent className="top-[12vh] w-[min(560px,calc(100vw-48px))] translate-y-0 overflow-hidden">
+    <DialogContent
+      finalFocus={focusBack}
+      className="top-[12vh] w-[min(560px,calc(100vw-48px))] translate-y-0 overflow-hidden"
+    >
       <DialogTitle className="sr-only">Command palette</DialogTitle>
       {/* The matching is Susun's own (match.ts), so the list only draws what it is given. */}
       <Command

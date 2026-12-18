@@ -152,7 +152,7 @@ pan and zoom stay with the tab.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/preview-dark.png">
-  <img src="docs/images/preview-light.png" alt="A preview of a migration script: the books table gains two columns and an index in green, a new reviews table is marked New, a drafts table is struck through and marked Dropped, and new foreign key lines are green">
+  <img src="docs/images/preview-light.png" alt="A preview of a migration on the shop schema: a new wishlists table marked New, linked to customers and products by green lines; discontinued_at added to products in green, phone struck through in red on customers, and rating in reviews changed from smallint to integer">
 </picture>
 
 See what a change to your tables would do before it happens, as a diagram.
@@ -198,9 +198,20 @@ See what a change to your tables would do before it happens, as a diagram.
   right-click menu.
 - Rearranging panes never reloads them: an editor keeps its undo history and a grid its scroll
   position.
-- **⌘P** opens the command palette: type a few letters to go to a table, a view, a saved query or
-  an open tab, or to run a command. It lists only the commands that apply to the tab in front,
-  each with its shortcut.
+
+### Command palette
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/palette-dark.png">
+  <img src="docs/images/palette-light.png" alt="The command palette over a query tab, searching for “re”: the reviews table, Reformat SQL with its shortcut, the monthly_revenue view, the Recent Queries view, Preview Changes and Settings, with the matched letters in bold">
+</picture>
+
+- **⌘P**, or **View > Command Palette…**, opens one search field: type a few letters to go to a
+  table, a view, a saved query or an open tab, or to run a command.
+- It lists only the commands that apply to the tab in front, each with its shortcut, so it is also
+  where to find what can be done and how.
+- It finds a name by its start, by the first letters of its words (`oi` → `order_items`), or by
+  its letters in order, and puts the best match first.
 
 ### Connections
 

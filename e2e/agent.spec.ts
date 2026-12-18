@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import type { AgentStatus } from '@shared/agent'
 import type { Api } from '@shared/api'
 import { ATTACKS, type Names } from '../src/main/db/readonly.attacks'
-import { connectSqlite, launch, makeDatabase, type TestApp } from './app'
+import { chooseMenu, connectSqlite, launch, makeDatabase, type TestApp } from './app'
 
 let t: TestApp
 let page: Page
@@ -178,13 +178,117 @@ test('it reads the tab the user is on and finds tabs by number, without the user
   expect((await tool('show_tab', { tab: 9 })).value).toMatch(/no tab 9/)
 })
 
+// The native question a tool asks, answered as the test says, with what it asked kept.
+async function answerQuestions(answer: 'Preview' | 'Cancel'): Promise<void> {
+  await t.app.evaluate(({ dialog }, answer) => {
+    const asked = ((globalThis as { asked?: string[] }).asked ??= [])
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const options = args.at(-1) as { message: string; buttons?: string[] }
+      asked.push(options.message)
+      const discard = options.buttons?.indexOf('Don’t Save') ?? -1
+      if (discard >= 0) return { response: discard, checkboxChecked: false }
+      return { response: options.buttons?.indexOf(answer) ?? 0, checkboxChecked: false }
+    }) as typeof dialog.showMessageBox
+  }, answer)
+}
+const questions = (): Promise<string[]> =>
+  t.app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? [])
+
+test('it reads views, saved queries and the history, never their rows', async () => {
+  expect((await tool('list_objects')).value).toMatchObject({
+    objects: [{ kind: 'view', name: 'titles' }]
+  })
+  const view = await tool('read_object', { kind: 'view', name: 'titles' })
+  expect(view.failed).toBe(false)
+  expect((view.value as { sql: string }).sql).toMatch(
+    /create view "?titles"? as select title from books/i
+  )
+  expect((await tool('read_object', { kind: 'view', name: 'nope' })).value).toMatch(
+    /no view named nope/
+  )
+
+  expect((await tool('list_saved_queries')).value).toEqual({ queries: [] })
+  // The user saves the query tab, as query.sql.
+  await t.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, `${t.dir}/query.sql`)
+  await page.getByRole('tab', { name: /Query 1/ }).click()
+  await chooseMenu(t.app, 'Save')
+  await expect(page.getByRole('tab', { name: /query\.sql/ })).toBeVisible()
+  expect((await tool('list_saved_queries')).value).toEqual({
+    queries: [{ number: 1, name: 'query.sql' }]
+  })
+  expect((await tool('read_saved_query', { number: 1 })).value).toEqual({
+    name: 'query.sql',
+    sql: "update books set title = 'x'"
+  })
+  expect((await tool('read_saved_query', { number: 2 })).failed).toBe(true)
+
+  // The history is of the user's runs (the AI's own aren't kept in it).
+  await tool('open_query', { sql: 'select count(*) from books' })
+  await page.getByRole('button', { name: /^Run/ }).last().click()
+  await expect(page.getByText('1 row in')).toBeVisible()
+  const { runs } = (await tool('list_history', { limit: 5 })).value as {
+    runs: { sql: string; status: string; outcome: string }[]
+  }
+  expect(runs.length).toBeGreaterThan(0)
+  expect(runs.length).toBeLessThanOrEqual(5)
+  expect(runs[0]).toMatchObject({
+    sql: 'select count(*) from books',
+    status: 'done',
+    outcome: '1 row'
+  })
+  expect(JSON.stringify(runs)).not.toContain('"3"')
+})
+
+test('it previews a script only when the user says yes, and nothing is kept', async () => {
+  const sql =
+    'alter table books add column pages integer;\n' +
+    'create table reviews (id integer primary key, book_id integer references books(id));'
+
+  await answerQuestions('Cancel')
+  const declined = await tool('preview_script', { sql })
+  expect(declined.failed).toBe(true)
+  expect(declined.value).toMatch(/didn’t allow/)
+  expect(await questions()).toEqual([expect.stringMatching(/An AI app asks to preview a script/)])
+  await expect(page.getByRole('tab', { name: /^Preview: / })).toHaveCount(0)
+
+  // Asked again the next time, not once for the connection.
+  await answerQuestions('Preview')
+  const previewed = await tool('preview_script', { sql })
+  expect(previewed.failed).toBe(false)
+  expect(previewed.value).toMatchObject({
+    summary: expect.stringMatching(/1 table added.*1 column added|1 column added.*1 table added/),
+    tables: expect.arrayContaining([
+      expect.objectContaining({ table: 'reviews', status: 'added' }),
+      expect.objectContaining({
+        table: 'books',
+        status: 'changed',
+        columns: [expect.objectContaining({ name: 'pages', status: 'added' })]
+      })
+    ])
+  })
+  expect((await questions()).length).toBe(2)
+  await expect(page.getByRole('tab', { name: /^Preview: / })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  // Rolled back: the database is as it was.
+  expect(
+    ((await tool('describe_table', { name: 'books' })).value as { columns: unknown[] }).columns
+  ).toHaveLength(3)
+  expect((await tool('describe_table', { name: 'reviews' })).failed).toBe(true)
+})
+
 test('the sidebar lists what it did', async () => {
   const button = page.getByRole('tab', { name: /^AI activity/ })
   await expect(button).toHaveAccessibleName('AI activity (new)')
   await button.click()
   await expect(button).toHaveAccessibleName('AI activity')
   const list = page.getByRole('list', { name: 'AI activity' })
-  await expect(list.getByText('Wrote a query for you to run')).toBeVisible()
+  await expect(list.getByText('Wrote a query for you to run').first()).toBeVisible()
+  await expect(list.getByText('Asked to preview a script').first()).toBeVisible()
+  await expect(list.getByText('You didn’t allow it')).toBeVisible()
   await expect(list.getByText('Opened authors')).toBeVisible()
   await expect(list.getByText(`delete from ${NAMES.table}`, { exact: true })).toBeVisible()
   await expect(list.getByText(/read-only/).first()).toBeVisible()

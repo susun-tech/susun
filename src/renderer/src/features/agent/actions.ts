@@ -1,11 +1,20 @@
 import type { AgentCall, AgentResult } from '@shared/agent'
+import { OBJECT_KINDS, objectLabel, type DbObject } from '@shared/objects'
+import {
+  countChanges,
+  describeCounts,
+  diffSchema,
+  type Status,
+  type TableDiff
+} from '@shared/schemaDiff'
 import { splitStatements } from '@shared/split'
 import type { TableInfo, TableRef } from '@shared/types'
 import { selectedText } from '@renderer/features/query/editors'
+import { previewStatements } from '@renderer/features/query/preview'
 import { runQuery } from '@renderer/features/query/run'
 import { useAgent } from '@renderer/store/agent'
 import { useSession, type Session } from '@renderer/store/session'
-import { useTabs } from '@renderer/store/tabs'
+import { fileName, useTabs } from '@renderer/store/tabs'
 import { listTabs, pickTab, tabContents } from './tabs'
 
 // Carries out an AI app's tool calls in this window (the tools are in @shared/agent), where the
@@ -151,6 +160,73 @@ async function runSql(session: Session, sql: string): Promise<Done> {
   return { value, outcome }
 }
 
+// The object the arguments name, as list_objects gives it.
+async function findObject(session: Session, args: Record<string, unknown>): Promise<DbObject> {
+  const kind = text(args, 'kind')
+  if (!(OBJECT_KINDS as readonly string[]).includes(kind)) {
+    throw new ToolError(`“kind” must be one of: ${OBJECT_KINDS.join(', ')}.`)
+  }
+  const name = text(args, 'name')
+  const schema = typeof args['schema'] === 'string' ? args['schema'] : undefined
+  const argTypes = typeof args['args'] === 'string' ? args['args'] : undefined
+  const objects = await window.api.db.listObjects(session.connectionId)
+  const matches = objects.filter(
+    (o) =>
+      o.kind === kind &&
+      o.name === name &&
+      (!schema || o.schema === schema) &&
+      (argTypes === undefined || o.args === argTypes)
+  )
+  if (matches.length === 1) return matches[0]
+  if (matches.length === 0) throw new ToolError(`There is no ${kind} named ${name}.`)
+  const which = matches.map((o) => (o.schema ? `${o.schema}.` : '') + objectLabel(o)).join(', ')
+  throw new ToolError(`More than one ${kind} is named ${name}: ${which}. Say which.`)
+}
+
+// The saved queries, newest first, as list_saved_queries numbers them (from 1): files no longer
+// there are left out.
+async function savedQueries(session: Session): Promise<{ number: number; path: string }[]> {
+  const files = await window.api.files.list(session.connectionId)
+  return files.filter((f) => !f.missing).map((f, i) => ({ number: i + 1, path: f.path }))
+}
+
+// What a preview found, for the model: the counts in words, and each table that changes with
+// what changes in it.
+function changesOf(diffs: TableDiff[]): unknown {
+  const changed = <T extends { status: Status }>(items: T[]): T[] =>
+    items.filter((i) => i.status !== 'same')
+  return {
+    summary: describeCounts(countChanges(diffs)).join(', ') || 'No table would change.',
+    tables: changed(diffs).map((d) => ({
+      table: label(d.table),
+      status: d.status,
+      ...(d.was && { was: label(d.was) }),
+      columns: changed(d.columns).map((c) => ({
+        name: c.name,
+        status: c.status,
+        ...(c.was && { was: c.was }),
+        ...(c.notes.length && { notes: c.notes })
+      })),
+      indexes: changed(d.indexes).map((i) => ({
+        name: i.name,
+        status: i.status,
+        ...(i.notes.length && { notes: i.notes })
+      })),
+      foreignKeys: changed(d.foreignKeys).map((k) => {
+        const key = k.after ?? k.before
+        return {
+          status: k.status,
+          ...(key && {
+            columns: key.columns,
+            references: `${label(key.references)} (${key.referencedColumns.join(', ')})`
+          }),
+          ...(k.notes.length && { notes: k.notes })
+        }
+      })
+    }))
+  }
+}
+
 // What each tool does. `title` and `detail` are what the activity view lists it as.
 const TOOLS: Record<
   string,
@@ -277,6 +353,130 @@ const TOOLS: Record<
           opened: 'A query tab with the SQL. It has not run: the user runs it if they agree.'
         },
         outcome: 'Waiting for you to run it'
+      }
+    }
+  },
+  list_objects: {
+    title: () => 'Listed the views and routines',
+    run: async () => {
+      const objects = await window.api.db.listObjects((await allowed()).connectionId)
+      return { value: { objects }, outcome: plural(objects.length, 'object') }
+    }
+  },
+  read_object: {
+    title: (args) => `Read the SQL of ${named(args).replace('a table', 'an object')}`,
+    run: async (args) => {
+      const session = await allowed()
+      const object = await findObject(session, args)
+      const sql = await window.api.db.objectSql(session.connectionId, object)
+      return { value: { object, sql }, outcome: objectLabel(object) }
+    }
+  },
+  list_saved_queries: {
+    title: () => 'Listed your saved queries',
+    run: async () => {
+      const saved = await savedQueries(await allowed())
+      return {
+        value: { queries: saved.map((q) => ({ number: q.number, name: fileName(q.path) })) },
+        outcome: plural(saved.length, 'query')
+      }
+    }
+  },
+  read_saved_query: {
+    title: () => 'Read a saved query',
+    run: async (args) => {
+      const session = await allowed()
+      const saved = await savedQueries(session)
+      const query = saved.find((q) => q.number === args['number'])
+      if (!query) {
+        throw new ToolError(
+          `There is no saved query numbered ${String(args['number'])}: list_saved_queries numbers them 1 to ${saved.length}.`
+        )
+      }
+      const file = await window.api.files.readSql(session.connectionId, query.path)
+      if (!file) throw new ToolError(`${fileName(query.path)} couldn’t be read.`)
+      return { value: { name: fileName(query.path), sql: file.sql }, outcome: fileName(query.path) }
+    }
+  },
+  list_history: {
+    title: () => 'Read your query history',
+    run: async (args) => {
+      const session = await allowed()
+      const asked = typeof args['limit'] === 'number' ? Math.floor(args['limit']) : 20
+      const limit = Math.min(Math.max(asked, 1), 100)
+      const entries = (await window.api.history.list(session.connectionId)).slice(0, limit)
+      return {
+        value: {
+          runs: entries.map((e) => ({
+            sql: e.sql.length > MAX_CELL_CHARS ? `${e.sql.slice(0, MAX_CELL_CHARS)}…` : e.sql,
+            ranAt: new Date(e.ranAt).toISOString(),
+            durationMs: e.durationMs,
+            status: e.status,
+            outcome: e.summary
+          }))
+        },
+        outcome: plural(entries.length, 'run')
+      }
+    }
+  },
+  preview_script: {
+    title: () => 'Asked to preview a script',
+    detail: (args) => (typeof args['sql'] === 'string' ? args['sql'] : undefined),
+    run: async (args) => {
+      const session = await allowed()
+      const sql = text(args, 'sql')
+      const statements = splitStatements(sql, session.type)
+      if (statements.length === 0) throw new ToolError('There is no SQL statement to preview.')
+      // The script goes in a tab first, so the user can read what they're asked about.
+      useTabs.getState().openQuery(undefined, sql)
+      const tab = useTabs.getState().tabs.at(-1)
+      if (!tab) throw new ToolError('The script’s tab didn’t open.')
+      const tabId = tab.id
+      // Every time, not once per connection as the Preview button asks: the script is the AI
+      // app's, and runs as the user's own account, not the one AI access uses.
+      const yes = await window.api.dialog.confirm(
+        `An AI app asks to preview a script on ${session.name}`,
+        'The script is in a new query tab. To draw what it would do to the tables, Susun runs it ' +
+          'as your own account, in a transaction on a connection of its own, and rolls all of it ' +
+          'back. While it runs it holds the locks the script takes.\n\n' +
+          'A rollback doesn’t undo what a script does outside the database, so allow it only for ' +
+          'a script you would be willing to run.',
+        'Preview'
+      )
+      if (!yes) {
+        throw Object.assign(
+          new ToolError(
+            'The user didn’t allow the preview. The script is in a query tab for them to read.'
+          ),
+          { outcome: 'You didn’t allow it' }
+        )
+      }
+      const note = await previewStatements(
+        session.connectionId,
+        session.type,
+        tabId,
+        tab.title,
+        statements,
+        true
+      )
+      if (note) {
+        if (note.failed) throw Object.assign(new ToolError(note.text), { outcome: note.text })
+        return { value: { summary: note.text }, outcome: note.text }
+      }
+      const preview = useTabs
+        .getState()
+        .tabs.find((t) => t.type === 'diagram' && t.preview?.sourceId === tabId)
+      if (!preview || preview.type !== 'diagram' || !preview.preview) {
+        throw new ToolError('The preview didn’t open.')
+      }
+      const { before, after, renames } = preview.preview.data
+      const value = changesOf(diffSchema(before, after, renames))
+      return {
+        value: {
+          ...(value as object),
+          shown: 'The user sees it as a diagram in a preview tab. Nothing was kept.'
+        },
+        outcome: (value as { summary: string }).summary
       }
     }
   }

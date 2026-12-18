@@ -143,6 +143,7 @@ function PaletteContent({
           <SearchIcon />
           <CommandInput
             autoFocus
+            data-palette-search=""
             aria-label="Go to a table, saved query or command"
             placeholder="Go to a table, saved query or command…"
           />

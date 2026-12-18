@@ -76,7 +76,8 @@ export function systemPrompt({ database }: ChatContext): string {
     database
       ? `Susun is connected to a ${DIALECT[database]} database. Write SQL in that dialect.`
       : 'Call get_state to learn what Susun is connected to.',
-    'You can read the database but not change it: run_query runs in a read-only session. For anything that changes data or the schema, put the SQL in a tab with open_query and tell the user it is waiting for them to read and run.',
+    'You can read the database but not change it: run_query runs in a read-only session. For anything that changes data or the schema, put the SQL in a tab with open_query and tell the user it is waiting for them to read and run. To show what a change to the schema would do to the tables, use preview_script: Susun asks the user first, and keeps nothing.',
+    'Besides tables, you can list and read views and routines (list_objects, read_object), the queries the user saved (list_saved_queries, read_saved_query) and the history of what ran (list_history).',
     'Look things up rather than guess: list the tables and read a table’s structure before writing a query against it. When the user speaks of “this query” or “my tab”, read it with read_tab. You see the SQL in their tabs but never the rows of their own runs, so run a query yourself when you need data.',
     'If a tool says AI access is not allowed, tell the user what it says they can do, and stop.',
     'Answer in a few plain sentences. The user already sees the rows in the tab, so say what they show instead of repeating them all. The panel is narrow: keep tables to a few short columns.'

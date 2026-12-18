@@ -293,13 +293,20 @@ which Claude Code, Cursor and other AI apps speak. It is off until you turn it o
 AI access**.
 
 With it on, the AI app can look at what you're connected to and which tabs are open, read the SQL
-in a tab, list and describe tables, run queries that read, and open tables, diagrams and queries in
-tabs. You see it happen: its SQL runs in a tab
-named **AI query**, and the sidebar's **AI activity** view lists everything it did.
+in a tab, list and describe tables, read the SQL of views and routines, read your saved queries and
+the history of what you ran (their SQL and how each ended, not their rows), run queries that read,
+open tables, diagrams and queries in tabs, and ask to preview a script. You see it happen: its SQL
+runs in a tab named **AI query**, and the sidebar's **AI activity** view lists everything it did.
 
 - **It can't change your data.** Its queries run in a read-only session, where the database itself
   refuses a write. When it wants to change something, it puts the SQL in a query tab for you to
   read and run yourself.
+- **A preview asks you every time.** To show you what a change to the schema would do, it can ask
+  to preview a script. Susun puts the script in a query tab and asks you in a dialog, each time,
+  not once per connection. Only if you agree does it run the script, as your own account and not
+  the AI's, in a transaction it rolls back, and draw the preview as **Preview** in a query tab
+  does (see [Change previews](#change-previews)). Agree only to a script you would be willing to
+  run: a rollback doesn't undo what a script does outside the database.
 - **You choose which account it uses.** On a PostgreSQL or MySQL connection, AI apps can read
   nothing until you say how: the connection form's **AI access uses** is **Not allowed** until
   you pick an account (and the connection must be saved, which is where the choice is kept).

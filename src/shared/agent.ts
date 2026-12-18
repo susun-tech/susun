@@ -23,6 +23,13 @@ const TABLE = {
   name: { type: 'string', description: 'The table’s or view’s name.' }
 }
 
+// The kinds of object list_objects gives (src/shared/objects.ts), for read_object's argument.
+const OBJECT_KIND = {
+  type: 'string',
+  enum: ['view', 'materialized view', 'function', 'procedure', 'trigger', 'event'],
+  description: 'Its kind, as list_objects gives it.'
+}
+
 export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'get_state',
@@ -123,6 +130,82 @@ export const AGENT_TOOLS: AgentTool[] = [
       type: 'object',
       properties: {
         sql: { type: 'string', description: 'The SQL to put in the tab.' }
+      },
+      required: ['sql'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'list_objects',
+    description:
+      'Lists the database’s views, materialized views, functions, procedures, triggers and events (whichever it has), with each routine’s argument types and each trigger’s table.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'read_object',
+    description:
+      'The SQL that makes a view, materialized view, function, procedure, trigger or event, as Susun would open it for the user to edit: a script that replaces it. Name it as list_objects gives it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: OBJECT_KIND,
+        name: { type: 'string', description: 'Its name.' },
+        schema: {
+          type: 'string',
+          description:
+            'Its schema (PostgreSQL only). Leave it out when only one schema has one of that name.'
+        },
+        args: {
+          type: 'string',
+          description:
+            'A PostgreSQL function’s or procedure’s argument types, as list_objects gives them, when more than one has that name.'
+        }
+      },
+      required: ['kind', 'name'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'list_saved_queries',
+    description:
+      'Lists the .sql files the user has saved or opened while connected to this database, newest first, by name and number. Read one with read_saved_query.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'read_saved_query',
+    description: 'Reads a saved query’s SQL, by its number from list_saved_queries.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        number: { type: 'integer', description: 'The query’s number from list_saved_queries.' }
+      },
+      required: ['number'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'list_history',
+    description:
+      'The queries the user (and you) ran on this database, newest first: each one’s SQL, when it ran, how long it took, and how it ended (a row count or the error). It never returns their rows.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: {
+          type: 'integer',
+          description: 'How many, newest first. 20 by default, at most 100.'
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'preview_script',
+    description:
+      'Shows the user what a script that changes the schema (CREATE, ALTER, DROP) would do to the tables, as a diagram in a tab, and returns the same: each table, column, index and foreign key added, removed or changed. Susun asks the user first, every time: if they agree, it runs the script as their own account in a transaction and rolls all of it back, so nothing is kept. Use it to show a migration you suggest before the user runs it; the script also goes in a query tab for them. Not on MySQL, whose changes to tables can’t be rolled back.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sql: { type: 'string', description: 'The script, in the connected database’s dialect.' }
       },
       required: ['sql'],
       additionalProperties: false

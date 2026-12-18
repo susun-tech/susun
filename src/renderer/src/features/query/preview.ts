@@ -43,17 +43,19 @@ const count = (n: number, one: string): string =>
   `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
 
 // Previews the statements, and opens a preview tab beside the query's. Resolves to a note when
-// there is nothing to open: the script failed, changes no table, or was cancelled.
+// there is nothing to open: the script failed, changes no table, or was cancelled. `asked` says
+// the user has already agreed to this one (an AI app's preview asks each time itself).
 export async function previewStatements(
   connectionId: string,
   type: DbType,
   tabId: string,
   title: string,
-  statements: Statement[]
+  statements: Statement[],
+  asked = false
 ): Promise<PreviewNote | null> {
   if (!statements.length) return { text: 'There is nothing to preview.', failed: false }
   if (usePreviews.getState().running[tabId]) return null
-  if (!(await allowed(connectionId, type))) return null
+  if (!asked && !(await allowed(connectionId, type))) return null
   const id = crypto.randomUUID()
   usePreviews.setState((s) => ({ running: { ...s.running, [tabId]: id } }))
   try {

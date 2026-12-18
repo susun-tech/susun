@@ -1,13 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { QueryFileEntry, TableInfo } from '@shared/types'
-import {
-  ChevronRightIcon,
-  OpenTabIcon,
-  QueryFileIcon,
-  SearchIcon,
-  TableIcon,
-  ViewIcon
-} from '@renderer/components/icons'
+import { SearchIcon } from '@renderer/components/icons'
 import {
   Command,
   CommandGroup,
@@ -51,14 +44,6 @@ export function Palette({ session }: { session: Session }): React.JSX.Element {
       {shown && <PaletteContent session={session} onClose={close} />}
     </Dialog>
   )
-}
-
-function icon(entry: PaletteEntry): React.JSX.Element {
-  const { target } = entry
-  if (target.kind === 'table') return target.table.type === 'view' ? <ViewIcon /> : <TableIcon />
-  if (target.kind === 'tab') return <OpenTabIcon />
-  if (target.kind === 'file') return <QueryFileIcon />
-  return <ChevronRightIcon />
 }
 
 function PaletteContent({
@@ -200,7 +185,6 @@ function Row({
 }): React.JSX.Element {
   return (
     <CommandItem value={entry.value} label={entry.label}>
-      <span className="text-muted">{icon(entry)}</span>
       <span className="min-w-0 truncate">
         {pieces(entry.label, ranges).map((piece, i) =>
           piece.hit ? (

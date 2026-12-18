@@ -1015,9 +1015,12 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   - Built otherwise than first planned: the search is Susun's own (`features/palette/match.ts`),
     not the command list's fuzzy filter, which found "Split Tab to the Right" for "bo" and, with
     the entries given to it as data, highlighted nothing and ignored the arrow keys until the
-    first letter was typed (tried five ways, in and out of a dialog; it looks like a bug in the
-    pinned UI SDK version, not reported). Writing the items out avoided it, and lets a search of
-    thousands of tables draw only the best 50.
+    first letter was typed. That is a bug in the pinned UI SDK version, beta.24, narrower than
+    first thought: it needs `items` and a `CommandList` inside a component of one's own, which
+    Susun's styled wrapper is (vercel-labs/ui#1282, open; a standalone project with only React
+    and UI SDK fails on beta.24 and passes on beta.25 and beta.26, in jsdom and in Chromium,
+    18 Dec 2026). Writing the items out avoided it, and lets a search of thousands of tables
+    draw only the best 50.
   - Tried in the built app on SQLite (`e2e/palette.spec.ts`): opening from the menu, the first
     entry highlighted, arrow keys, Escape and the focus going back to the editor, a table and a
     view found by name, a table tab's commands, another open tab, Reformat and New Query run

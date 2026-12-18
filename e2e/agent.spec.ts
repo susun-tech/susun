@@ -239,6 +239,12 @@ test('it reads views, saved queries and the history, never their rows', async ()
     outcome: '1 row'
   })
   expect(JSON.stringify(runs)).not.toContain('"3"')
+
+  // A password in the SQL reaches the AI app hidden.
+  await tool('open_query', { sql: "update accounts set password = 'hunter2' where id = 1" })
+  const tab = JSON.stringify((await tool('read_tab')).value)
+  expect(tab).toContain("set password = '•••'")
+  expect(tab).not.toContain('hunter2')
 })
 
 test('it previews a script only when the user says yes, and nothing is kept', async () => {

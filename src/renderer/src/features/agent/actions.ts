@@ -1,5 +1,6 @@
 import type { AgentCall, AgentResult } from '@shared/agent'
 import { OBJECT_KINDS, objectLabel, type DbObject } from '@shared/objects'
+import { hidePasswords } from '@shared/secrets'
 import {
   countChanges,
   describeCounts,
@@ -368,7 +369,7 @@ const TOOLS: Record<
     run: async (args) => {
       const session = await allowed()
       const object = await findObject(session, args)
-      const sql = await window.api.db.objectSql(session.connectionId, object)
+      const sql = hidePasswords(await window.api.db.objectSql(session.connectionId, object))
       return { value: { object, sql }, outcome: objectLabel(object) }
     }
   },
@@ -395,7 +396,10 @@ const TOOLS: Record<
       }
       const file = await window.api.files.readSql(session.connectionId, query.path)
       if (!file) throw new ToolError(`${fileName(query.path)} couldn’t be read.`)
-      return { value: { name: fileName(query.path), sql: file.sql }, outcome: fileName(query.path) }
+      return {
+        value: { name: fileName(query.path), sql: hidePasswords(file.sql) },
+        outcome: fileName(query.path)
+      }
     }
   },
   list_history: {
@@ -407,13 +411,17 @@ const TOOLS: Record<
       const entries = (await window.api.history.list(session.connectionId)).slice(0, limit)
       return {
         value: {
-          runs: entries.map((e) => ({
-            sql: e.sql.length > MAX_CELL_CHARS ? `${e.sql.slice(0, MAX_CELL_CHARS)}…` : e.sql,
-            ranAt: new Date(e.ranAt).toISOString(),
-            durationMs: e.durationMs,
-            status: e.status,
-            outcome: e.summary
-          }))
+          runs: entries.map((e) => {
+            const sql = hidePasswords(e.sql)
+            return {
+              sql: sql.length > MAX_CELL_CHARS ? `${sql.slice(0, MAX_CELL_CHARS)}…` : sql,
+              ranAt: new Date(e.ranAt).toISOString(),
+              durationMs: e.durationMs,
+              status: e.status,
+              // An error's first line only, as read_tab gives: what follows may quote a row.
+              outcome: e.status === 'failed' ? e.summary.split('\n')[0] : e.summary
+            }
+          })
         },
         outcome: plural(entries.length, 'run')
       }

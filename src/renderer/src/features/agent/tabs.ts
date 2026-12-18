@@ -1,3 +1,4 @@
+import { hidePasswords } from '@shared/secrets'
 import type { TableRef } from '@shared/types'
 import { panesOf } from '@renderer/store/panes'
 import { fileName, type Tab, type TabsState } from '@renderer/store/tabs'
@@ -32,7 +33,9 @@ export interface ListedTab {
 const label = (table: TableRef): string =>
   table.schema ? `${table.schema}.${table.name}` : table.name
 
-function cut(sql: string): string {
+// The SQL as it goes to the model: passwords hidden, and a long script cut short.
+function cut(whole: string): string {
+  const sql = hidePasswords(whole)
   return sql.length > MAX_SQL_CHARS
     ? `${sql.slice(0, MAX_SQL_CHARS)}… (${sql.length.toLocaleString()} characters in all)`
     : sql

@@ -10,6 +10,9 @@ export const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 // tab.
 export function focusPaneContent(paneId: string): void {
   requestAnimationFrame(() => {
+    // A frame late, a dialog may have opened since (the command palette, reopened at once):
+    // the focus is the dialog's then, or keys typed into it would land in the pane.
+    if (document.activeElement?.closest('[role="dialog"]')) return
     const pane = document.querySelector(`[data-pane="${CSS.escape(paneId)}"]`)
     const target =
       pane?.querySelector<HTMLElement>('.cm-content') ??

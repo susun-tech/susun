@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest'
+import { createUserSql, passwordSql } from './server'
+import { hidePasswords } from './secrets'
+
+describe('hidePasswords', () => {
+  it('hides a role’s or login’s password, as each database writes it', () => {
+    expect(hidePasswords("alter role shop login password 'hunter2'")).toBe(
+      "alter role shop login password '•••'"
+    )
+    expect(hidePasswords("CREATE ROLE app WITH ENCRYPTED PASSWORD E'it''s\\'s'")).toBe(
+      "CREATE ROLE app WITH ENCRYPTED PASSWORD '•••'"
+    )
+    expect(hidePasswords("create login app with password = N'Pa55!word'")).toBe(
+      "create login app with password = '•••'"
+    )
+    expect(hidePasswords("SET PASSWORD FOR 'app'@'%' = 'x1'")).toBe(
+      "SET PASSWORD FOR 'app'@'%' = '•••'"
+    )
+    expect(hidePasswords("set password = password('old')")).toBe("set password = password('•••')")
+    // A column of that name, set or compared: its value is a password too.
+    expect(hidePasswords("update accounts set password = 'x' where id = 1")).toBe(
+      "update accounts set password = '•••' where id = 1"
+    )
+    expect(hidePasswords("create user 'app'@'%' identified by 'secret'")).toBe(
+      "create user 'app'@'%' identified by '•••'"
+    )
+    expect(hidePasswords(`ALTER USER app IDENTIFIED WITH caching_sha2_password BY "s3cret"`)).toBe(
+      `ALTER USER app IDENTIFIED WITH caching_sha2_password BY '•••'`
+    )
+  })
+
+  it('hides every one in a script, and those Susun’s server tools write', () => {
+    const script = [
+      createUserSql('postgres', 'a', 'one'),
+      passwordSql('mysql', 'b', "t'wo"),
+      createUserSql('mssql', 'c', 'three')
+    ].join(';\n')
+    const hidden = hidePasswords(script)
+    for (const secret of ['one', "t'wo", "t''wo", 'three']) expect(hidden).not.toContain(secret)
+    expect(hidden.match(/•••/g)).toHaveLength(3)
+  })
+
+  it('leaves other SQL as it is', () => {
+    for (const sql of [
+      "select * from users where password_hash = 'x'",
+      "select 'identified by' as phrase",
+      'alter role shop password null'
+    ]) {
+      expect(hidePasswords(sql), sql).toBe(sql)
+    }
+  })
+})

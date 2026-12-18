@@ -311,8 +311,14 @@ runs in a tab named **AI query**, and the sidebar's **AI activity** view lists e
   nothing until you say how: the connection form's **AI access uses** is **Not allowed** until
   you pick an account (and the connection must be saved, which is where the choice is kept).
   Best is an account that can only read what the AI should see: add it to the connection (**Add
-  another account**) and choose it. The AI's queries then log in as it, whichever account you
-  use yourself, and the database refuses the rest. The **AI activity** view says which account
+  another account**) and choose it. The AI's queries, and its reads of tables, views and
+  routines, then log in as it, whichever account you use yourself, and the database refuses the
+  rest. (PostgreSQL lets any account read its catalog, so there the AI can still see the names
+  and columns of tables, and the source of routines, that its account can't read.)
+- **Your history and saved queries only go with your own account.** They are Susun's, not the
+  database's, so no account can limit them, and you ran and wrote them as yourself. So an AI app
+  reads them only when **AI access uses** is **The account you’re connected as** (or on SQLite):
+  with an account of its own, it would see through them what that account can't. The **AI activity** view says which account
   the AI is using, and copies SQL that makes a read-only one on PostgreSQL or MySQL for you to
   read and run. You can also choose **The account you’re connected as**. Read-only still stops
   changes to the database's data and structure then, but it can't stop everything an account with

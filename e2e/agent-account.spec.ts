@@ -120,6 +120,26 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
   )
   expect(await whoRuns()).toBe('susun_e2e_ai')
 
+  // Its reads of the schema go through a session of its own, as its account too.
+  const aiSessions = async (): Promise<number> =>
+    Number(
+      (
+        (await tool('run_query', {
+          sql: "select count(*) from pg_stat_activity where usename = 'susun_e2e_ai'"
+        })) as { rows: unknown[][] }
+      ).rows[0][0]
+    )
+  const before = await aiSessions()
+  expect(await tool('list_tables')).toMatchObject({ tables: expect.any(Array) })
+  expect(await tool('list_objects')).toMatchObject({ objects: expect.any(Array) })
+  expect(await aiSessions()).toBe(before + 1)
+
+  // The user's own SQL (history, saved queries) was run as the user, and isn't shared with an
+  // account of the AI's own, which may see less.
+  for (const name of ['list_history', 'list_saved_queries']) {
+    expect(await tool(name), name).toMatch(/only when AI access uses the account the user/)
+  }
+
   await page.getByRole('tab', { name: /^AI activity/ }).click()
   await expect(page.getByRole('note', { name: 'The AI’s account' })).toContainText(
     'AI queries log in as susun_e2e_ai'
@@ -131,6 +151,8 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
 test('they log in as the user’s account when the user chooses that, and the app says so', async () => {
   await connect('own')
   expect(await whoRuns()).toBe('susun_e2e_owner')
+  // The AI sees what the user sees, so the user's own SQL may go to it.
+  expect(await tool('list_history')).toMatchObject({ runs: expect.any(Array) })
 
   await page.getByRole('tab', { name: /^AI activity/ }).click()
   const note = page.getByRole('note', { name: 'The AI’s account' })

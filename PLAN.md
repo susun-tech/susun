@@ -718,6 +718,10 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     which asks the user every time and only then previews the script as their own account,
     rolled back. Left out: server tools (the AI reads those catalogs with `run_query`, as its own
     account), export, import and structure editing.
+    - The user's direction the same day: the schema tools read through the AI's account (a
+      read-only session of its own) rather than the user's, and the history and saved queries go
+      to an AI app only when AI access uses the user's own account. Tried on PostgreSQL 18
+      (`e2e/agent-account.spec.ts`); not tried on MySQL or SQL Server.
   - [ ] Part 2: writes with the user's approval in the app, statement by statement.
   - [x] Part 3 (9 Dec 2026): a chat panel in the app, with the user's own API key. The user chose a
     panel on the right, opened from the top bar, and three providers: Claude, OpenAI, and a custom

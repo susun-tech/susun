@@ -49,6 +49,44 @@ async function allowed(): Promise<Session> {
   return session
 }
 
+// The connection, once it allows AI apps the user's own SQL: the history and saved queries. They
+// are Susun's, not the database's, so no account of the database can limit what they show, and
+// they were run and written as the user. So only when the AI's queries log in as the user too
+// (“The account you’re connected as”, or SQLite, which has no accounts): with an account of its
+// own, the AI would see through them what that account can't.
+async function allowedOwnSql(): Promise<Session> {
+  const session = connected()
+  const { mode } = await window.api.db.aiAccess(session.connectionId)
+  if (mode === 'unsaved') throw new ToolError(NOT_SAVED)
+  if (mode === 'off') throw new ToolError(NOT_ALLOWED)
+  if (mode !== 'own') throw new ToolError(NOT_OWN_ACCOUNT)
+  return session
+}
+
+const NOT_OWN_ACCOUNT =
+  'The user’s saved queries and history are shared with AI apps only when AI access uses the account the user is connected as, and here it uses an account of its own, which may see less. The user can change that in Susun: Edit connection, then “AI access uses”.'
+
+// The session the AI's reads of the schema go through: read-only, and logged in as the account
+// AI access uses, so the database decides what the AI sees there as it does for run_query. One
+// per connection, opened when first needed; disconnecting closes it.
+const schemaSessions = new Map<string, Promise<string>>()
+
+async function asAi<T>(session: Session, read: (sessionId: string) => Promise<T>): Promise<T> {
+  const open = (): Promise<string> => {
+    const id = window.api.db.openSession(session.connectionId, true)
+    schemaSessions.set(session.connectionId, id)
+    id.catch(() => schemaSessions.delete(session.connectionId))
+    return id
+  }
+  try {
+    return await read(await (schemaSessions.get(session.connectionId) ?? open()))
+  } catch (err) {
+    // A session closed under it (its connection replaced): once more, on a new one.
+    if ((err as Error).message !== 'Connection is closed') throw err
+    return read(await open())
+  }
+}
+
 const NOT_ALLOWED =
   'AI access is not allowed on this connection, so nothing of its database can be read. The user can allow it in Susun: Edit connection, then choose an account under “AI access uses”.'
 const NOT_SAVED =
@@ -71,7 +109,7 @@ const label = (table: TableRef): string =>
 async function findTable(session: Session, args: Record<string, unknown>): Promise<TableInfo> {
   const name = text(args, 'name')
   const schema = typeof args['schema'] === 'string' ? args['schema'] : undefined
-  const tables = await window.api.db.listTables(session.connectionId)
+  const tables = await asAi(session, (id) => window.api.db.listTables(id))
   const matches = tables.filter((t) => t.name === name && (!schema || t.schema === schema))
   if (matches.length === 1) return matches[0]
   if (matches.length === 0) {
@@ -170,7 +208,7 @@ async function findObject(session: Session, args: Record<string, unknown>): Prom
   const name = text(args, 'name')
   const schema = typeof args['schema'] === 'string' ? args['schema'] : undefined
   const argTypes = typeof args['args'] === 'string' ? args['args'] : undefined
-  const objects = await window.api.db.listObjects(session.connectionId)
+  const objects = await asAi(session, (id) => window.api.db.listObjects(id))
   const matches = objects.filter(
     (o) =>
       o.kind === kind &&
@@ -187,6 +225,7 @@ async function findObject(session: Session, args: Record<string, unknown>): Prom
 // The saved queries, newest first, as list_saved_queries numbers them (from 1): files no longer
 // there are left out.
 async function savedQueries(session: Session): Promise<{ number: number; path: string }[]> {
+  // Only with the user's own account (allowedOwnSql).
   const files = await window.api.files.list(session.connectionId)
   return files.filter((f) => !f.missing).map((f, i) => ({ number: i + 1, path: f.path }))
 }
@@ -296,7 +335,7 @@ const TOOLS: Record<
   list_tables: {
     title: () => 'Listed the tables',
     run: async () => {
-      const tables = await window.api.db.listTables((await allowed()).connectionId)
+      const tables = await asAi(await allowed(), (id) => window.api.db.listTables(id))
       return { value: { tables }, outcome: plural(tables.length, 'table') }
     }
   },
@@ -306,10 +345,9 @@ const TOOLS: Record<
       const session = await allowed()
       const table = await findTable(session, args)
       const same = (a: TableRef): boolean => a.name === table.name && a.schema === table.schema
-      const [columns, keys] = await Promise.all([
-        window.api.db.listColumns(session.connectionId, table),
-        window.api.db.listForeignKeys(session.connectionId)
-      ])
+      const [columns, keys] = await asAi(session, (id) =>
+        Promise.all([window.api.db.listColumns(id, table), window.api.db.listForeignKeys(id)])
+      )
       return {
         value: {
           table,
@@ -360,7 +398,7 @@ const TOOLS: Record<
   list_objects: {
     title: () => 'Listed the views and routines',
     run: async () => {
-      const objects = await window.api.db.listObjects((await allowed()).connectionId)
+      const objects = await asAi(await allowed(), (id) => window.api.db.listObjects(id))
       return { value: { objects }, outcome: plural(objects.length, 'object') }
     }
   },
@@ -369,14 +407,14 @@ const TOOLS: Record<
     run: async (args) => {
       const session = await allowed()
       const object = await findObject(session, args)
-      const sql = hidePasswords(await window.api.db.objectSql(session.connectionId, object))
+      const sql = hidePasswords(await asAi(session, (id) => window.api.db.objectSql(id, object)))
       return { value: { object, sql }, outcome: objectLabel(object) }
     }
   },
   list_saved_queries: {
     title: () => 'Listed your saved queries',
     run: async () => {
-      const saved = await savedQueries(await allowed())
+      const saved = await savedQueries(await allowedOwnSql())
       return {
         value: { queries: saved.map((q) => ({ number: q.number, name: fileName(q.path) })) },
         outcome: plural(saved.length, 'query')
@@ -386,7 +424,7 @@ const TOOLS: Record<
   read_saved_query: {
     title: () => 'Read a saved query',
     run: async (args) => {
-      const session = await allowed()
+      const session = await allowedOwnSql()
       const saved = await savedQueries(session)
       const query = saved.find((q) => q.number === args['number'])
       if (!query) {
@@ -405,7 +443,7 @@ const TOOLS: Record<
   list_history: {
     title: () => 'Read your query history',
     run: async (args) => {
-      const session = await allowed()
+      const session = await allowedOwnSql()
       const asked = typeof args['limit'] === 'number' ? Math.floor(args['limit']) : 20
       const limit = Math.min(Math.max(asked, 1), 100)
       const entries = (await window.api.history.list(session.connectionId)).slice(0, limit)

@@ -48,6 +48,7 @@ import {
   isSettingsSection,
   type AiAccessState,
   type ConnectionConfig,
+  type DbType,
   type FeedbackDetails
 } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
@@ -166,6 +167,14 @@ function keyOf(connectionId: string): string {
   const open = openConnections.get(connectionId)
   if (!open) throw new Error('Connection is closed')
   return open.key
+}
+
+// The client of a session, or of a connection's own session, with its database's type.
+function clientAndType(id: string): { client: ReconnectingClient; type: DbType } {
+  const session = openSessions.get(id)
+  const open = openConnections.get(session?.connectionId ?? id)
+  if (!open) throw new Error('Connection is closed')
+  return { client: session?.client ?? open.client, type: open.config.type }
 }
 
 function client(id: string): ReconnectingClient {
@@ -375,16 +384,13 @@ const db: Handlers<DbApi> = {
     job.cancelled = true
     await job.cancel().catch(() => {})
   },
-  async listObjects(_event, connectionId) {
-    const open = openConnections.get(connectionId)
-    if (!open) throw new Error('Connection is closed')
-    return listObjects(open.client, open.config.type)
+  async listObjects(_event, id) {
+    const { client, type } = clientAndType(id)
+    return listObjects(client, type)
   },
-  async objectSql(_event, connectionId, object) {
-    const open = openConnections.get(connectionId)
-    if (!open) throw new Error('Connection is closed')
-    const { type } = open.config
-    return editScript(type, object, await objectCreateSql(open.client, type, object))
+  async objectSql(_event, id, object) {
+    const { client, type } = clientAndType(id)
+    return editScript(type, object, await objectCreateSql(client, type, object))
   },
   async applyDdl(_event, connectionId, plan) {
     const open = openConnections.get(connectionId)

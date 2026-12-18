@@ -111,7 +111,8 @@ export interface DbApi {
   // `cancelPreview(id)` stops it, which rolls back too.
   previewScript(id: string, connectionId: string, statements: string[]): Promise<ScriptPreview>
   cancelPreview(id: string): Promise<void>
-  // The database's views, routines, triggers and events (src/shared/objects.ts).
+  // The database's views, routines, triggers and events (src/shared/objects.ts). Like the table
+  // reads, it takes a connection's id or a session's, whose login then decides what it sees.
   listObjects(connectionId: string): Promise<DbObject[]>
   // The script that edits one: run, it replaces the object with what the script says.
   objectSql(connectionId: string, object: DbObject): Promise<string>

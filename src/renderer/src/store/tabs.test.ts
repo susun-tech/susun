@@ -189,3 +189,39 @@ describe('splitting', () => {
     expect(panes().at(-1)).toEqual({ tabs: [server], active: server })
   })
 })
+
+describe('numbering query tabs', () => {
+  const titles = (): string[] => useTabs.getState().tabs.map((t) => t.title)
+
+  it('counts up from Query 1', () => {
+    setup()
+    expect(titles()).toEqual(['Query 1', 'Query 2', 'Query 3'])
+  })
+
+  it('takes the lowest number no open tab has', () => {
+    const [, b] = setup()
+    useTabs.getState().close(b)
+    useTabs.getState().openQuery()
+    expect(titles()).toEqual(['Query 1', 'Query 3', 'Query 2'])
+    useTabs.getState().openQuery()
+    expect(titles().at(-1)).toBe('Query 4')
+  })
+
+  it('starts again at Query 1 once every query tab is closed', () => {
+    for (const id of setup()) useTabs.getState().close(id)
+    useTabs.getState().openQuery()
+    expect(titles()).toEqual(['Query 1'])
+  })
+
+  it('gives a split copy a number of its own, and the file’s name to a file’s copy', () => {
+    const [a] = setup()
+    useTabs.getState().split(a, 'right')
+    expect(titles().at(-1)).toBe('Query 4')
+    useTabs.getState().openFile({ path: '/work/report.sql', sql: 'select 1' })
+    const file = useTabs.getState().tabs.at(-1)!
+    useTabs.getState().split(file.id, 'right')
+    expect(titles().slice(-2)).toEqual(['report.sql', 'report.sql'])
+    useTabs.getState().openQuery()
+    expect(titles().at(-1)).toBe('Query 5')
+  })
+})

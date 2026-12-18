@@ -188,8 +188,6 @@ export interface TabsState {
   // pane: focusing another (or closing it, or splitting, which focuses the new pane) restores the
   // layout. Kept so by a subscriber.
   maximizedPaneId: string | null
-  // Numbers new query tabs: "Query 1", "Query 2", ...
-  queryCount: number
   // The editor share a new query tab starts with: the last one set.
   editorFraction: number
   // In the given pane, or else the focused one, with the SQL if given.
@@ -282,9 +280,9 @@ export function shownRow(tab: Tab | undefined): SelectedRow | undefined {
 
 type Layout = Pick<TabsState, 'root' | 'focusedPaneId'>
 
-function initial(): Pick<TabsState, 'tabs' | 'queryCount' | 'maximizedPaneId'> & Layout {
+function initial(): Pick<TabsState, 'tabs' | 'maximizedPaneId'> & Layout {
   const pane = newPane()
-  return { tabs: [], root: pane, focusedPaneId: pane.id, maximizedPaneId: null, queryCount: 0 }
+  return { tabs: [], root: pane, focusedPaneId: pane.id, maximizedPaneId: null }
 }
 
 // The pane to open a tab in: the given one, or else the focused one.
@@ -323,11 +321,20 @@ function removeTab(s: TabsState, tabId: string): Layout {
   return { root: removePane(root, pane.id), focusedPaneId }
 }
 
+// A new query tab's title: "Query" and the lowest number no open tab's title has, as VS Code
+// numbers its untitled files. With every query tab closed, the next is Query 1 again.
+export function nextQueryTitle(tabs: Tab[]): string {
+  const used = new Set(tabs.map((t) => t.title))
+  let n = 1
+  while (used.has(`Query ${n}`)) n++
+  return `Query ${n}`
+}
+
 function newQueryTab(s: TabsState, sql = '', editorFraction = s.editorFraction): QueryTabState {
   return {
     id: crypto.randomUUID(),
     type: 'query',
-    title: `Query ${s.queryCount + 1}`,
+    title: nextQueryTitle(s.tabs),
     sql,
     editorFraction
   }
@@ -366,7 +373,6 @@ export const useTabs = create<TabsState>()((set, get) => ({
       const tab = { ...newQueryTab(s, sql), ...(sql && { initialSql: sql }) }
       return {
         tabs: [...s.tabs, tab],
-        queryCount: s.queryCount + 1,
         ...addTab(s, targetPane(s, paneId).id, tab.id)
       }
     }),
@@ -613,7 +619,6 @@ export const useTabs = create<TabsState>()((set, get) => ({
       const target = newPane([copy.id])
       return {
         tabs: [...s.tabs, copy],
-        queryCount: tab.type === 'query' && !tab.file ? s.queryCount + 1 : s.queryCount,
         root: insertPane(s.root, pane.id, side, target),
         focusedPaneId: target.id
       }

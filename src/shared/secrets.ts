@@ -28,25 +28,35 @@ const LITERAL = [
 // dollar quotes' tags match in any case too.
 const word = (w: string): string => w.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`)
 
+// What may stand between a keyword and the value: spaces, and comments of either kind.
+const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*(?:\n|$))*`
+
 const AFTER = [
-  String.raw`\b${word('set')}\s+${word('password')}\s+${word('for')}\s+[^=;]*=\s*`,
-  String.raw`\b${word('password')}\b\s*(?:=\s*)?(?:\(\s*)?`,
-  String.raw`\b${word('identified')}\s+(?:${word('with')}\s+\w+\s+)?${word('by')}\s+`
+  String.raw`\b${word('set')}${GAP}${word('password')}${GAP}${word('for')}\s+[^=;]*=${GAP}`,
+  String.raw`\b${word('password')}\b${GAP}(?:=${GAP})?(?:\(${GAP})?`,
+  String.raw`\b${word('identified')}${GAP}(?:${word('with')}${GAP}\w+${GAP})?${word('by')}(?=\s|/\*|--)${GAP}`
 ]
 
 const PATTERN = new RegExp(`(${AFTER.join('|')})(?:${LITERAL})`, 'g')
 
+// A value written bare after password= or pwd=, as in a connection string inside a string
+// (dblink's, a foreign server's options): up to the next space, quote, semicolon or bracket.
+// Not a function call (MySQL's PASSWORD('…'), which PATTERN has hidden the argument of).
+const BARE = /\b((?:password|pwd)\s*=\s*)(?!['"$])(?![^\s;'"&,()]*\()[^\s;'"&,()]+/gi
+
 export const HIDDEN = "'•••'"
 
 export function hidePasswords(sql: string): string {
-  return sql.replace(PATTERN, (_whole, before: string) => `${before}${HIDDEN}`)
+  return sql
+    .replace(PATTERN, (_whole, before: string) => `${before}${HIDDEN}`)
+    .replace(BARE, (_whole, before: string) => `${before}•••`)
 }
 
 // Whether the SQL may hold a password: it says PASSWORD or IDENTIFIED anywhere. Looser than
 // hidePasswords on purpose: a database's error about such a statement may quote it, password and
 // all, so the error is left out even where hidePasswords found nothing it could read.
 export function holdsPassword(sql: string): boolean {
-  return /\b(?:password|identified)\b/i.test(sql)
+  return /\b(?:password|identified|pwd)\b/i.test(sql)
 }
 
 // What an AI app is told of an error it isn't given.

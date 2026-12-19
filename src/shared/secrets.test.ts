@@ -97,4 +97,18 @@ describe('hidePasswords', () => {
     expect(holdsPassword('create user x identified externally')).toBe(true)
     expect(holdsPassword('select password_hash from users')).toBe(false)
   })
+
+  it('finds the value past comments, and bare in a connection string', () => {
+    expect(hidePasswords("alter role a password /* new */ 'x1'")).toBe(
+      "alter role a password /* new */ '•••'"
+    )
+    expect(hidePasswords("alter role a password -- new\n 'x1'")).toBe(
+      "alter role a password -- new\n '•••'"
+    )
+    expect(hidePasswords("select dblink_connect('host=db user=a password=s3cret dbname=x')")).toBe(
+      "select dblink_connect('host=db user=a password=••• dbname=x')"
+    )
+    expect(hidePasswords("'Server=db;Uid=a;Pwd=s3cret;'")).toBe("'Server=db;Uid=a;Pwd=•••;'")
+    expect(holdsPassword("'Server=db;Pwd=x'")).toBe(true)
+  })
 })

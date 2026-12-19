@@ -340,6 +340,16 @@ const db: Handlers<DbApi> = {
       await client.disconnect()
       throw new Error('Connection is closed')
     }
+    // The AI's “AI access uses” changed while this was connecting (saved from another window):
+    // `closeOutdatedAiSessions` ran before this was listed, so it checks again itself.
+    if (readOnly) {
+      const now = await savedAiAccess(open).catch(() => undefined)
+      const stillAllowed = now !== undefined && now.mode !== 'off' && now.mode !== 'unsaved'
+      if (!stillAllowed || now.login?.user !== login?.user) {
+        await client.disconnect()
+        throw new Error('AI access changed while this was connecting. Try again.')
+      }
+    }
     // Switched account while this was connecting, so this is the old account's connection.
     if (!pinned && open.config !== config) {
       await client.switchNow(() => clientFor(open.config, readOnly))

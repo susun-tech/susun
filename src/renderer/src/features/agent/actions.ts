@@ -5,6 +5,7 @@ import {
   countChanges,
   describeCounts,
   diffSchema,
+  refKey,
   type Status,
   type TableDiff
 } from '@shared/schemaDiff'
@@ -512,8 +513,13 @@ const TOOLS: Record<
         true
       )
       if (note) {
-        if (note.failed) throw Object.assign(new ToolError(note.text), { outcome: note.text })
-        return { value: { summary: note.text }, outcome: note.text }
+        // The database's error ran as the user's account and may quote a row or the script's
+        // password: as read_tab gives an error, only its first line, and none at all when the
+        // script holds a password. The activity view, which only the user sees, has it whole.
+        const line = note.text.split('\n')[0]
+        const told = holdsPassword(sql) ? PASSWORD_ERROR : hidePasswords(line)
+        if (note.failed) throw Object.assign(new ToolError(told), { outcome: line })
+        return { value: { summary: told }, outcome: line }
       }
       const preview = useTabs
         .getState()
@@ -522,11 +528,24 @@ const TOOLS: Record<
         throw new ToolError('The preview didn’t open.')
       }
       const { before, after, renames } = preview.preview.data
-      const value = changesOf(diffSchema(before, after, renames))
+      // The preview read the tables as the user; the AI is told only of those its own account
+      // can see (and those the script makes).
+      const seen = new Set(
+        (await asAi(session, (id) => window.api.db.listTables(id))).map((t) => refKey(t))
+      )
+      const diffs = diffSchema(before, after, renames)
+      const told = diffs.filter((d) => d.status === 'added' || seen.has(refKey(d.table)))
+      const left =
+        diffs.filter((d) => d.status !== 'same').length -
+        told.filter((d) => d.status !== 'same').length
+      const value = changesOf(told)
       return {
         value: {
           ...(value as object),
-          shown: 'The user sees it as a diagram in a preview tab. Nothing was kept.'
+          shown: 'The user sees it as a diagram in a preview tab. Nothing was kept.',
+          ...(left > 0 && {
+            notShown: 'It changes other tables too, which AI access can’t see.'
+          })
         },
         outcome: (value as { summary: string }).summary
       }

@@ -300,6 +300,12 @@ test('it previews a script only when the user says yes, and nothing is kept', as
     ((await tool('describe_table', { name: 'books' })).value as { columns: unknown[] }).columns
   ).toHaveLength(3)
   expect((await tool('describe_table', { name: 'reviews' })).failed).toBe(true)
+
+  // A script that fails, holding a password: the AI is told neither.
+  const failed = await tool('preview_script', { sql: "alter role a password 'hunter2'" })
+  expect(failed.failed).toBe(true)
+  expect(failed.value).toMatch(/error is left out/)
+  expect(JSON.stringify(failed.value)).not.toContain('hunter2')
 })
 
 test('the sidebar lists what it did', async () => {

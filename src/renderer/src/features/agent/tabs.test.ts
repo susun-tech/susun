@@ -91,7 +91,7 @@ describe('what an AI app reads of a tab', () => {
     state().setSql(id, 'select * from customers;\nselec 1;\nselect 2')
     state().setRun(id, run)
     const { tab, listed } = pickTab(state(), 1)
-    const contents = tabContents(tab, listed, 'selec 1')
+    const contents = tabContents(tab, listed, 'postgres', 'selec 1')
     expect(contents).toEqual({
       tab: 1,
       title: 'Query 1',
@@ -113,7 +113,7 @@ describe('what an AI app reads of a tab', () => {
 
   it('says what a table tab shows, without its rows', () => {
     const { tab, listed } = pickTab(state(), 2)
-    expect(tabContents(tab, listed)).toEqual({
+    expect(tabContents(tab, listed, 'postgres')).toEqual({
       tab: 2,
       title: 'orders',
       kind: 'table',
@@ -128,7 +128,7 @@ describe('what an AI app reads of a tab', () => {
     const id = state().tabs[0].id
     state().setSql(id, 'x'.repeat(60_000))
     const { tab, listed } = pickTab(state(), 1)
-    const { sql } = tabContents(tab, listed) as { sql: string }
+    const { sql } = tabContents(tab, listed, 'postgres') as { sql: string }
     expect(sql.length).toBeLessThan(50_100)
     expect(sql).toMatch(/60,000 characters in all/)
   })

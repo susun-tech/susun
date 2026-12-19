@@ -1,0 +1,73 @@
+import type { DbType } from './types'
+
+// Functions that act outside their transaction, so a read-only one doesn't stop them: another
+// connection that could write (dblink), other sessions, the server's files and settings, and
+// locks that outlast the transaction. Named anywhere, quoted or not, they refuse the statement.
+// So do the ways to hide a name from this check: a Unicode-escaped identifier, and Postgres
+// functions that run SQL given as text. This list can't be complete (an extension or a function
+// of the database's own may do the same), which is why the account's own rights are the limit
+// that counts: see the README.
+export const ACTS_OUTSIDE = new RegExp(
+  '\\b(?:' +
+    [
+      'dblink\\w*',
+      'pg_terminate_backend',
+      'pg_cancel_backend',
+      'pg_reload_conf',
+      'pg_rotate_logfile',
+      'pg_read_file',
+      'pg_read_binary_file',
+      'pg_file_\\w+',
+      'lo_import',
+      'lo_export',
+      'pg_(?:try_)?advisory_lock(?:_shared)?',
+      'query_to_xml\\w*',
+      'cursor_to_xml\\w*',
+      'ts_stat',
+      'ts_rewrite',
+      'crosstab\\w*',
+      'load_file',
+      'get_lock',
+      'sys_exec',
+      'sys_eval'
+    ].join('|') +
+    ')\\b|U&["\']',
+  'i'
+)
+
+// T-SQL's ways out of the database and its transaction: extended and system procedures (but
+// sp_rename, which a change script uses), the rowset functions that reach other servers, and
+// EXEC ... AT a linked server. Read as T-SQL's lexer reads words, as readonly.ts does.
+const TSQL_WORD = /0x[0-9a-f]*|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d*)?|[a-z_@#][a-z0-9_@#$]*/gi
+const TSQL_OUTSIDE = new Set(['openrowset', 'opendatasource', 'openquery', 'bulk'])
+
+function tsqlReachesOutside(sql: string): boolean {
+  const words = (sql.match(TSQL_WORD) ?? []).map((w) => w.toLowerCase())
+  return words.some(
+    (word, i) =>
+      TSQL_OUTSIDE.has(word) ||
+      word.startsWith('xp_') ||
+      (word.startsWith('sp_') && word !== 'sp_rename') ||
+      (word === 'at' && !(words[i + 1] === 'time' && words[i + 2] === 'zone'))
+  )
+}
+
+// Postgres's COPY to or from a program runs a command on the server.
+const COPY_PROGRAM = /\bcopy\b[\s\S]*\bprogram\b/i
+
+// Whether a script an AI app asks to preview may do what a rollback can't undo: reach another
+// connection, a file, a program or another server. Named anywhere, quoted or not, it counts, the
+// cost of not parsing SQL here. The user is still asked about the rest, and the account's own
+// rights are the limit that counts.
+export function reachesOutside(sql: string, type: DbType): boolean {
+  return (
+    ACTS_OUTSIDE.test(sql) ||
+    COPY_PROGRAM.test(sql) ||
+    (type === 'mssql' && tsqlReachesOutside(sql))
+  )
+}
+
+export const OUTSIDE_REFUSAL =
+  'This script reaches outside the database (another connection, a file, a program or another ' +
+  'server), which a rollback can’t undo, so it isn’t previewed for an AI app. The user can ' +
+  'preview it themselves.'

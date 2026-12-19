@@ -257,7 +257,8 @@ test('it reads views, saved queries and the history, never their rows', async ()
   expect(ran).not.toContain('hunter2')
   const latest = ((await tool('list_history', { limit: 1 })).value as { runs: unknown[] }).runs[0]
   expect(latest).toMatchObject({
-    sql: "update accounts set password = '•••' where id = 1",
+    // The history leaves a statement that mentions a password out whole.
+    sql: 'update accounts set … -- left out: it mentions a password or secret',
     status: 'failed',
     outcome: expect.stringContaining('The error is left out')
   })

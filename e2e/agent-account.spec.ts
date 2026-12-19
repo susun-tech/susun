@@ -106,6 +106,7 @@ test.beforeAll(async () => {
     ...ROLES.map((role) => `create role ${role} login password '${PASSWORD}'`),
     'create table susun_e2e_seen (id int primary key)',
     'create table susun_e2e_unseen (id int primary key, seen_id int references susun_e2e_seen (id))',
+    'insert into susun_e2e_unseen (id) values (424242)',
     'create view susun_e2e_view as select 1 as a',
     "create function susun_e2e_fn() returns int language sql as 'select 1'",
     'revoke execute on function susun_e2e_fn() from public',
@@ -181,8 +182,8 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
     /no view named susun_e2e_view/
   )
 
-  // A preview, which runs as the user: with an account of its own, the AI is told the tables'
-  // names only, and nothing of a table it can't see, even one the script's new table points at.
+  // A preview, which runs as the user: with an account of its own, the AI is told only that it
+  // ran, and nothing a hostile script could put in what comes back (an error, a table's name).
   await t.app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args.at(-1) as { buttons?: string[] }
@@ -195,11 +196,22 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
   const preview = await tool('preview_script', {
     sql: 'create table susun_e2e_new (id int primary key, u int references susun_e2e_unseen (id))'
   })
-  expect(preview).toMatchObject({
-    tables: [{ table: 'public.susun_e2e_new', status: 'added' }],
-    detail: expect.stringMatching(/left out/)
+  expect(preview).toMatchObject({ shown: expect.stringMatching(/diagram/) })
+  expect(JSON.stringify(preview)).not.toMatch(/susun_e2e_new|susun_e2e_unseen/)
+  // A script that raises the hidden table's rows as its error, or names a table after them.
+  const raised = await tool('preview_script', {
+    sql: "do $$begin raise exception 'got %', (select string_agg(id::text, ',') from susun_e2e_unseen); end$$"
   })
-  expect(JSON.stringify(preview)).not.toContain('susun_e2e_unseen')
+  expect(String(raised)).toMatch(/isn’t shared/)
+  expect(String(raised)).not.toContain('424242')
+  const named = await tool('preview_script', {
+    sql: "do $$begin execute format('create table %I (x int)', 'leak_' || (select min(id) from susun_e2e_unseen)); end$$"
+  })
+  expect(JSON.stringify(named)).not.toContain('424242')
+  // One that reaches outside the database isn't previewed at all.
+  expect(await tool('preview_script', { sql: "copy susun_e2e_seen to program 'true'" })).toMatch(
+    /reaches outside the database/
+  )
 
   // The user's own SQL (history, saved queries) was run as the user, and isn't shared with an
   // account of the AI's own, which may see less.

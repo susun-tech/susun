@@ -1,14 +1,20 @@
 import type { AgentCall, AgentResult } from '@shared/agent'
 import { OBJECT_KINDS, objectLabel, type DbObject } from '@shared/objects'
-import { hidePasswords, holdsPassword, PASSWORD_ERROR } from '@shared/secrets'
+import {
+  hideSecrets,
+  leaveOutSecrets,
+  mentionsSecret,
+  PASSWORD_ERROR,
+  scrubError
+} from '@shared/secrets'
 import {
   countChanges,
   describeCounts,
   diffSchema,
-  refKey,
   type Status,
   type TableDiff
 } from '@shared/schemaDiff'
+import { OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
 import { splitStatements } from '@shared/split'
 import type { TableInfo, TableRef } from '@shared/types'
 import { selectedText } from '@renderer/features/query/editors'
@@ -17,7 +23,7 @@ import { runQuery } from '@renderer/features/query/run'
 import { useAgent } from '@renderer/store/agent'
 import { useSession, type Session } from '@renderer/store/session'
 import { fileName, useTabs } from '@renderer/store/tabs'
-import { listTabs, pickTab, tabContents } from './tabs'
+import { cut, listTabs, pickTab, tabContents } from './tabs'
 
 // Carries out an AI app's tool calls in this window (the tools are in @shared/agent), where the
 // user sees them: SQL runs in a tab, tables open in tabs, and each call is listed in the AI
@@ -73,18 +79,27 @@ const NOT_OWN_ACCOUNT =
 const schemaSessions = new Map<string, Promise<string>>()
 
 async function asAi<T>(session: Session, read: (sessionId: string) => Promise<T>): Promise<T> {
+  const key = session.connectionId
+  // An in-memory SQLite database has no accounts and only its one session: read through that.
+  if (session.config.type === 'sqlite' && session.config.file === ':memory:') return read(key)
   const open = (): Promise<string> => {
-    const id = window.api.db.openSession(session.connectionId, true)
-    schemaSessions.set(session.connectionId, id)
-    id.catch(() => schemaSessions.delete(session.connectionId))
+    const id = window.api.db.openSession(key, true)
+    schemaSessions.set(key, id)
+    // Forgotten if it fails, unless another has taken its place meanwhile.
+    id.catch(() => {
+      if (schemaSessions.get(key) === id) schemaSessions.delete(key)
+    })
     return id
   }
+  const used = schemaSessions.get(key) ?? open()
   try {
-    return await read(await (schemaSessions.get(session.connectionId) ?? open()))
+    return await read(await used)
   } catch (err) {
-    // A session closed under it (its connection replaced): once more, on a new one.
+    // A session closed under it (AI access changed): once more, on a new one, opened only once
+    // however many calls found it closed at the same time.
     if ((err as Error).message !== 'Connection is closed') throw err
-    return read(await open())
+    const current = schemaSessions.get(key)
+    return read(await (current && current !== used ? current : open()))
   }
 }
 
@@ -314,11 +329,11 @@ const TOOLS: Record<
   read_tab: {
     title: () => 'Read a tab',
     run: async (args) => {
-      await allowed()
+      const session = await allowed()
       const { tab, listed } = picked(args)
       const selection = tab.type === 'query' ? selectedText(tab.id) : undefined
       return {
-        value: tabContents(tab, listed, selection),
+        value: tabContents(tab, listed, session.type, selection),
         outcome: tab.type === 'query' ? `${tab.title}: its SQL, not its rows` : tab.title
       }
     }
@@ -408,7 +423,10 @@ const TOOLS: Record<
     run: async (args) => {
       const session = await allowed()
       const object = await findObject(session, args)
-      const sql = hidePasswords(await asAi(session, (id) => window.api.db.objectSql(id, object)))
+      const sql = hideSecrets(
+        await asAi(session, (id) => window.api.db.objectSql(id, object)),
+        session.type
+      )
       return { value: { object, sql }, outcome: objectLabel(object) }
     }
   },
@@ -436,7 +454,11 @@ const TOOLS: Record<
       const file = await window.api.files.readSql(session.connectionId, query.path)
       if (!file) throw new ToolError(`${fileName(query.path)} couldn’t be read.`)
       return {
-        value: { name: fileName(query.path), sql: hidePasswords(file.sql) },
+        // As the history's: a statement that mentions a secret left out, and a long file cut short.
+        value: {
+          name: fileName(query.path),
+          sql: cut(leaveOutSecrets(file.sql, session.type), session.type)
+        },
         outcome: fileName(query.path)
       }
     }
@@ -451,20 +473,20 @@ const TOOLS: Record<
       return {
         value: {
           runs: entries.map((e) => {
-            const sql = hidePasswords(e.sql)
+            const sql = leaveOutSecrets(e.sql, session.type)
             return {
               sql: sql.length > MAX_CELL_CHARS ? `${sql.slice(0, MAX_CELL_CHARS)}…` : sql,
               ranAt: new Date(e.ranAt).toISOString(),
               durationMs: e.durationMs,
               status: e.status,
-              // An error's first line only, as read_tab gives: what follows may quote a row. None
-              // of a statement that holds a password, which its error may quote.
+              // An error's first line only, its row values taken out, as read_tab gives it: what
+              // follows may quote a row. None of a statement that mentions a secret.
               outcome:
                 e.status !== 'failed'
                   ? e.summary
-                  : holdsPassword(e.sql)
+                  : mentionsSecret(e.sql)
                     ? PASSWORD_ERROR
-                    : hidePasswords(e.summary.split('\n')[0])
+                    : scrubError(e.summary.split('\n')[0])
             }
           })
         },
@@ -480,6 +502,15 @@ const TOOLS: Record<
       const sql = text(args, 'sql')
       const statements = splitStatements(sql, session.type)
       if (statements.length === 0) throw new ToolError('There is no SQL statement to preview.')
+      // Before the user is asked: a rollback can't undo what reaches outside the database (the
+      // main process refuses it too).
+      if (statements.some((s) => reachesOutside(s.sql, session.type))) {
+        throw new ToolError(OUTSIDE_REFUSAL)
+      }
+      // With an account of its own, the AI is told only that the preview ran: the script runs as
+      // the user, so what comes back (an error's text, the name of a table it makes) could carry
+      // what the AI's account can't read, put there by the script itself.
+      const own = (await window.api.db.aiAccess(session.connectionId)).mode === 'own'
       // The script goes in a tab first, so the user can read what they're asked about.
       useTabs.getState().openQuery(undefined, sql)
       const tab = useTabs.getState().tabs.at(-1)
@@ -493,7 +524,10 @@ const TOOLS: Record<
           'as your own account, in a transaction on a connection of its own, and rolls all of it ' +
           'back. While it runs it holds the locks the script takes.\n\n' +
           'A rollback doesn’t undo what a script does outside the database, so allow it only for ' +
-          'a script you would be willing to run.',
+          'a script you would be willing to run.' +
+          (own
+            ? '\n\nThe AI app is told what the script would change.'
+            : '\n\nThe AI app is told only that the preview ran, since it uses an account of its own.'),
         'Preview'
       )
       if (!yes) {
@@ -514,10 +548,17 @@ const TOOLS: Record<
       )
       if (note) {
         // The database's error ran as the user's account and may quote a row or the script's
-        // password: as read_tab gives an error, only its first line, and none at all when the
-        // script holds a password. The activity view, which only the user sees, has it whole.
+        // password: as read_tab gives an error, only its first line, its row values taken out,
+        // none when the script mentions a secret, and none at all to an AI with an account of
+        // its own. The activity view, which only the user sees, has it whole.
         const line = note.text.split('\n')[0]
-        const told = holdsPassword(sql) ? PASSWORD_ERROR : hidePasswords(line)
+        const told = !own
+          ? note.failed
+            ? 'The preview failed. The user sees why; it isn’t shared, since AI access uses an account of its own.'
+            : 'There was nothing to show.'
+          : mentionsSecret(sql)
+            ? PASSWORD_ERROR
+            : scrubError(line)
         if (note.failed) throw Object.assign(new ToolError(told), { outcome: line })
         return { value: { summary: told }, outcome: line }
       }
@@ -527,52 +568,21 @@ const TOOLS: Record<
       if (!preview || preview.type !== 'diagram' || !preview.preview) {
         throw new ToolError('The preview didn’t open.')
       }
-      const { before, after, renames } = preview.preview.data
-      // The preview read the tables as the user; the AI is told only of those its own account
-      // can see and those the script makes, and of no foreign key to any other.
-      const seen = new Set(
-        (await asAi(session, (id) => window.api.db.listTables(id))).map((t) => refKey(t))
-      )
-      const diffs = diffSchema(before, after, renames)
-      for (const d of diffs) if (d.status === 'added') seen.add(refKey(d.table))
-      const told = diffs
-        .filter((d) => seen.has(refKey(d.table)))
-        .map((d) => ({
-          ...d,
-          foreignKeys: d.foreignKeys.filter((k) => {
-            const key = k.after ?? k.before
-            return !key || seen.has(refKey(key.references))
-          })
-        }))
-      const left =
-        diffs.filter((d) => d.status !== 'same').length -
-        told.filter((d) => d.status !== 'same').length
-      // With an account of its own, which may see less than the user, the names of the tables
-      // only: a table the script makes could copy a hidden one's columns (CREATE TABLE ... AS,
-      // LIKE). The user sees all of it in the diagram.
-      const own = (await window.api.db.aiAccess(session.connectionId)).mode === 'own'
-      const full = changesOf(told) as {
-        summary: string
-        tables: { table: string; status: string }[]
-      }
-      const value = own
-        ? full
-        : {
-            summary: full.summary,
-            tables: full.tables.map(({ table, status }) => ({ table, status })),
+      const shown = 'The user sees it as a diagram in a preview tab. Nothing was kept.'
+      if (!own) {
+        return {
+          value: {
+            shown,
             detail:
-              'Columns, indexes and keys are left out, since AI access uses an account of its own.'
-          }
-      return {
-        value: {
-          ...value,
-          shown: 'The user sees it as a diagram in a preview tab. Nothing was kept.',
-          ...(left > 0 && {
-            notShown: 'It changes other tables too, which AI access can’t see.'
-          })
-        },
-        outcome: value.summary
+              'What it would change isn’t shared, since AI access uses an account of its own, which may see less than the user the script ran as. Ask the user what the diagram shows.'
+          },
+          outcome: 'Shown to you; the AI was told only that it ran'
+        }
       }
+      // AI access uses the user's own account, which the script ran as: all of it.
+      const { before, after, renames } = preview.preview.data
+      const value = changesOf(diffSchema(before, after, renames)) as { summary: string }
+      return { value: { ...value, shown }, outcome: value.summary }
     }
   }
 }

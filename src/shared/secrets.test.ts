@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createUserSql, passwordSql } from './server'
-import { hidePasswords, holdsPassword } from './secrets'
+import {
+  hidePasswords,
+  hideSecrets,
+  holdsPassword,
+  leaveOutSecrets,
+  mentionsSecret,
+  scrubError
+} from './secrets'
 
 describe('hidePasswords', () => {
   it('hides a role’s or login’s password, as each database writes it', () => {
@@ -125,6 +132,75 @@ describe('hidePasswords', () => {
     // MySQL's PASSWORD() is still read as a call, its argument hidden.
     expect(hidePasswords("set password = old_password('old')")).toBe(
       "set password = old_password('•••')"
+    )
+  })
+})
+
+describe('leaveOutSecrets', () => {
+  it('leaves out a statement that mentions a secret whole, keeping its first words', () => {
+    expect(leaveOutSecrets("alter role app password 'x';\nselect 1", 'postgres')).toBe(
+      'alter role app … -- left out: it mentions a password or secret;\nselect 1'
+    )
+    // The forms the value hiding missed, each left out whole.
+    for (const sql of [
+      "EXEC('ALTER LOGIN a WITH PASSWORD = ''s3cret''')",
+      "update u set password = crypt('s3cret', gen_salt('bf'))",
+      "insert into users (name, password) values ('a','s3cret')",
+      "create user a identified by's3cret'",
+      "alter user a identified by 'new' replace 'old'",
+      "select f(password => 's3cret')",
+      "select dblink_connect('postgresql://app:s3cret@db/x')",
+      "create database scoped credential c with identity = 'u', secret = 's3cret'"
+    ]) {
+      const out = leaveOutSecrets(sql, 'postgres')
+      expect(out, sql).not.toContain('s3cret')
+      expect(out, sql).not.toContain('old')
+      expect(out, sql).toContain('left out')
+    }
+  })
+
+  it('leaves SQL that mentions no secret as it is', () => {
+    const sql = 'select * from orders;\nselect 1'
+    expect(leaveOutSecrets(sql, 'postgres')).toBe(sql)
+    expect(mentionsSecret('select id from secrets_audit')).toBe(false)
+  })
+
+  it('keeps nothing of a value in the stub', () => {
+    expect(leaveOutSecrets("SET PASSWORD FOR 'a'@'%' = 'x'", 'mysql')).toBe(
+      'SET … -- left out: it mentions a password or secret'
+    )
+  })
+})
+
+describe('hideSecrets', () => {
+  it('hides the value where it can be sure, and leaves the statement out where not', () => {
+    expect(hideSecrets("alter role app password 'x'", 'postgres')).toBe(
+      "alter role app password '•••'"
+    )
+    expect(hideSecrets("update u set password = crypt('s3cret', gen_salt('bf'))", 'postgres')).toBe(
+      'update u set … -- left out: it mentions a password or secret'
+    )
+    expect(
+      hideSecrets("select dblink_connect('host=db user=a password=s3cret')", 'postgres')
+    ).not.toContain('s3cret')
+    expect(
+      hideSecrets("select dblink_connect('postgresql://app:s3cret@db/x')", 'postgres')
+    ).not.toContain('s3cret')
+  })
+})
+
+describe('scrubError', () => {
+  it('takes out the row values an error’s first line quotes', () => {
+    expect(scrubError("Duplicate entry 'alice@x.com' for key 'users.email'")).toBe(
+      "Duplicate entry '…' for key 'users.email'"
+    )
+    expect(
+      scrubError(
+        "Violation of UNIQUE KEY constraint 'uq'. Cannot insert duplicate key in object 'dbo.u'. The duplicate key value is (alice@x.com, 3)."
+      )
+    ).toContain('The duplicate key value is (…)')
+    expect(scrubError("Incorrect integer value: 'abc' for column 'n' at row 1")).toBe(
+      "Incorrect integer value: '…' for column 'n' at row 1"
     )
   })
 })

@@ -62,7 +62,8 @@ export async function previewStatements(
     const result = await window.api.db.previewScript(
       id,
       connectionId,
-      statements.map((s) => s.sql)
+      statements.map((s) => s.sql),
+      asked
     )
     if ('cancelled' in result) return { text: 'The preview was cancelled.', failed: false }
     if ('failed' in result) {

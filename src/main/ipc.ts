@@ -42,6 +42,7 @@ import {
 } from '@shared/export'
 import type { CsvFile, ImportProgress } from '@shared/csv'
 import { editScript } from '@shared/objects'
+import { OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
 import { planPreview } from '@shared/previewScript'
 import { beginSql, selectAllSql } from '@shared/sql'
 import {
@@ -431,7 +432,7 @@ const db: Handlers<DbApi> = {
     if (!open) throw new Error('Connection is closed')
     return describeTable(open.client, open.config.type, table)
   },
-  async previewScript(_event, id, connectionId, statements) {
+  async previewScript(_event, id, connectionId, statements, fromAi) {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
     if (isInMemory(open.config)) {
@@ -442,6 +443,9 @@ const db: Handlers<DbApi> = {
     }
     // Before connecting: a script that can't be previewed is refused here.
     planPreview(open.config.type, statements)
+    if (fromAi && statements.some((s) => reachesOutside(s, open.config.type))) {
+      throw new Error(OUTSIDE_REFUSAL)
+    }
     const client = createClient(open.config)
     const job = { cancelled: false, cancel: () => client.cancel() }
     previewJobs.set(id, job)

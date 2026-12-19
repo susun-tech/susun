@@ -186,7 +186,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'list_history',
     description:
-      'The queries the user (and you) ran on this database, newest first: each one’s SQL, when it ran, how long it took, and how it ended (a row count or the error). It never returns their rows.',
+      'The queries the user ran on this database (not yours), newest first: each one’s SQL, when it ran, how long it took, and how it ended (a row count or the error). It never returns their rows.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -201,7 +201,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'preview_script',
     description:
-      'Shows the user what a script that changes the schema (CREATE, ALTER, DROP) would do to the tables, as a diagram in a tab, and returns the same: each table, column, index and foreign key added, removed or changed. Susun asks the user first, every time: if they agree, it runs the script as their own account in a transaction and rolls all of it back, so nothing is kept. Use it to show a migration you suggest before the user runs it; the script also goes in a query tab for them. Not on MySQL, whose changes to tables can’t be rolled back.',
+      'Shows the user what a script that changes the schema (CREATE, ALTER, DROP) would do to the tables, as a diagram in a tab, and, when AI access uses the user’s own account, returns the same: each table, column, index and foreign key added, removed or changed (with an account of its own, only that it ran). A script that reaches outside the database (another connection, a file, a program, a linked server) is refused. Susun asks the user first, every time: if they agree, it runs the script as their own account in a transaction and rolls all of it back, so nothing is kept. Use it to show a migration you suggest before the user runs it; the script also goes in a query tab for them. Not on MySQL, whose changes to tables can’t be rolled back.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -39,8 +39,8 @@ const api: Api = {
     listForeignKeys: (connectionId) => invoke('db:listForeignKeys', connectionId),
     describeTable: (connectionId, table) => invoke('db:describeTable', connectionId, table),
     applyDdl: (connectionId, plan) => invoke('db:applyDdl', connectionId, plan),
-    previewScript: (id, connectionId, statements) =>
-      invoke('db:previewScript', id, connectionId, statements),
+    previewScript: (id, connectionId, statements, fromAi) =>
+      invoke('db:previewScript', id, connectionId, statements, fromAi),
     cancelPreview: (id) => invoke('db:cancelPreview', id),
     listObjects: (connectionId) => invoke('db:listObjects', connectionId),
     objectSql: (connectionId, object) => invoke('db:objectSql', connectionId, object),

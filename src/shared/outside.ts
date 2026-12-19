@@ -52,8 +52,10 @@ function tsqlReachesOutside(sql: string): boolean {
   )
 }
 
-// Postgres's COPY to or from a program runs a command on the server.
-const COPY_PROGRAM = /\bcopy\b[\s\S]*\bprogram\b/i
+// Postgres's COPY: to or from a program it runs a command on the server, to a file it writes
+// one, and from STDIN, the one harmless form, can't run in a preview. So any COPY counts. So does
+// a logical decoding message, which a flag can send outside the transaction.
+const PG_OUTSIDE = /\b(?:copy|pg_logical_emit_message)\b/i
 
 // Dynamic SQL builds its statement from text at run time ('dbl' || 'ink_exec'), past any list of
 // names: Postgres's EXECUTE in PL/pgSQL (but GRANT EXECUTE ON, and a trigger's EXECUTE FUNCTION
@@ -71,8 +73,8 @@ const TSQL_DYNAMIC = /\bexec(?:ute)?\s*(?:\(|@|N?')/i
 export function reachesOutside(sql: string, type: DbType): boolean {
   return (
     ACTS_OUTSIDE.test(sql) ||
-    COPY_PROGRAM.test(sql) ||
-    (type === 'postgres' && (PG_DYNAMIC.test(sql) || UNTRUSTED_LANGUAGE.test(sql))) ||
+    (type === 'postgres' &&
+      (PG_OUTSIDE.test(sql) || PG_DYNAMIC.test(sql) || UNTRUSTED_LANGUAGE.test(sql))) ||
     (type === 'mssql' && (tsqlReachesOutside(sql) || TSQL_DYNAMIC.test(sql)))
   )
 }

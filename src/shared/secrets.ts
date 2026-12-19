@@ -40,11 +40,12 @@ const AFTER = [
 const PATTERN = new RegExp(`(${AFTER.join('|')})(?:${LITERAL})`, 'g')
 
 // A value written bare after password= or pwd=, as in a connection string inside a string
-// (dblink's, a foreign server's options, ODBC's): ODBC's {…} whole, or else up to the next space,
+// (dblink's, a foreign server's options, ODBC's): ODBC's {…} whole, a }} inside it being a }
+// as ODBC reads it, or else up to the next space,
 // quote, semicolon, comma or ampersand, brackets and all. Not MySQL's PASSWORD('…') or
 // OLD_PASSWORD('…'), whose argument PATTERN has hidden.
 const BARE =
-  /\b((?:password|pwd)\s*=\s*)(?!['"$])(?!(?:old_)?password\s*\()(?:\{[^}]*\}?|[^\s;'"&,]+)/gi
+  /\b((?:password|pwd)\s*=\s*)(?!['"$])(?!(?:old_)?password\s*\()(?:\{(?:[^}]|\}\})*\}?|[^\s;'"&,]+)/gi
 
 export const HIDDEN = "'•••'"
 

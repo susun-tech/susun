@@ -117,7 +117,10 @@ describe('hidePasswords', () => {
     expect(hidePasswords("'host=db password=ab(cd)ef user=x'")).toBe(
       "'host=db password=••• user=x'"
     )
-    expect(hidePasswords("'Driver={X};Uid=a;Pwd={s;e}c};'")).toBe("'Driver={X};Uid=a;Pwd=•••c};'")
+    // ODBC writes a } inside braces as }}: all of it is the value.
+    expect(hidePasswords("'Driver={X};Uid=a;Pwd={s;e}}c};'")).toBe("'Driver={X};Uid=a;Pwd=•••;'")
+    // A brace never closed: all the rest.
+    expect(hidePasswords("'Uid=a;Pwd={s;ecret")).toBe("'Uid=a;Pwd=•••")
     expect(hidePasswords("'Driver={X};Pwd={sec ret};Uid=a'")).toBe("'Driver={X};Pwd=•••;Uid=a'")
     // MySQL's PASSWORD() is still read as a call, its argument hidden.
     expect(hidePasswords("set password = old_password('old')")).toBe(

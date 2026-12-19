@@ -529,25 +529,49 @@ const TOOLS: Record<
       }
       const { before, after, renames } = preview.preview.data
       // The preview read the tables as the user; the AI is told only of those its own account
-      // can see (and those the script makes).
+      // can see and those the script makes, and of no foreign key to any other.
       const seen = new Set(
         (await asAi(session, (id) => window.api.db.listTables(id))).map((t) => refKey(t))
       )
       const diffs = diffSchema(before, after, renames)
-      const told = diffs.filter((d) => d.status === 'added' || seen.has(refKey(d.table)))
+      for (const d of diffs) if (d.status === 'added') seen.add(refKey(d.table))
+      const told = diffs
+        .filter((d) => seen.has(refKey(d.table)))
+        .map((d) => ({
+          ...d,
+          foreignKeys: d.foreignKeys.filter((k) => {
+            const key = k.after ?? k.before
+            return !key || seen.has(refKey(key.references))
+          })
+        }))
       const left =
         diffs.filter((d) => d.status !== 'same').length -
         told.filter((d) => d.status !== 'same').length
-      const value = changesOf(told)
+      // With an account of its own, which may see less than the user, the names of the tables
+      // only: a table the script makes could copy a hidden one's columns (CREATE TABLE ... AS,
+      // LIKE). The user sees all of it in the diagram.
+      const own = (await window.api.db.aiAccess(session.connectionId)).mode === 'own'
+      const full = changesOf(told) as {
+        summary: string
+        tables: { table: string; status: string }[]
+      }
+      const value = own
+        ? full
+        : {
+            summary: full.summary,
+            tables: full.tables.map(({ table, status }) => ({ table, status })),
+            detail:
+              'Columns, indexes and keys are left out, since AI access uses an account of its own.'
+          }
       return {
         value: {
-          ...(value as object),
+          ...value,
           shown: 'The user sees it as a diagram in a preview tab. Nothing was kept.',
           ...(left > 0 && {
             notShown: 'It changes other tables too, which AI access can’t see.'
           })
         },
-        outcome: (value as { summary: string }).summary
+        outcome: value.summary
       }
     }
   }

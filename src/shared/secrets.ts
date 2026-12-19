@@ -33,16 +33,18 @@ const GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*(?:\n|$))*`
 
 const AFTER = [
   String.raw`\b${word('set')}${GAP}${word('password')}${GAP}${word('for')}\s+[^=;]*=${GAP}`,
-  String.raw`\b${word('password')}\b${GAP}(?:=${GAP})?(?:\(${GAP})?`,
+  String.raw`\b(?:(?:${word('old_')})?${word('password')}|${word('pwd')})\b${GAP}(?:=${GAP})?(?:\(${GAP})?`,
   String.raw`\b${word('identified')}${GAP}(?:${word('with')}${GAP}\w+${GAP})?${word('by')}(?=\s|/\*|--)${GAP}`
 ]
 
 const PATTERN = new RegExp(`(${AFTER.join('|')})(?:${LITERAL})`, 'g')
 
 // A value written bare after password= or pwd=, as in a connection string inside a string
-// (dblink's, a foreign server's options): up to the next space, quote, semicolon or bracket.
-// Not a function call (MySQL's PASSWORD('…'), which PATTERN has hidden the argument of).
-const BARE = /\b((?:password|pwd)\s*=\s*)(?!['"$])(?![^\s;'"&,()]*\()[^\s;'"&,()]+/gi
+// (dblink's, a foreign server's options, ODBC's): ODBC's {…} whole, or else up to the next space,
+// quote, semicolon, comma or ampersand, brackets and all. Not MySQL's PASSWORD('…') or
+// OLD_PASSWORD('…'), whose argument PATTERN has hidden.
+const BARE =
+  /\b((?:password|pwd)\s*=\s*)(?!['"$])(?!(?:old_)?password\s*\()(?:\{[^}]*\}?|[^\s;'"&,]+)/gi
 
 export const HIDDEN = "'•••'"
 

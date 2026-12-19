@@ -92,6 +92,7 @@ test.skip(!URL_, 'SUSUN_TEST_POSTGRES is not set')
 // What the AI's account may and may not use: one table it may read, and a table, a view and a
 // function it has no rights to.
 const DROP_OBJECTS = [
+  'drop table if exists susun_e2e_new',
   'drop view if exists susun_e2e_view',
   'drop function if exists susun_e2e_fn()',
   'drop table if exists susun_e2e_unseen',
@@ -108,11 +109,18 @@ test.beforeAll(async () => {
     'create view susun_e2e_view as select 1 as a',
     "create function susun_e2e_fn() returns int language sql as 'select 1'",
     'revoke execute on function susun_e2e_fn() from public',
-    'grant select on susun_e2e_seen to susun_e2e_ai'
+    'grant select on susun_e2e_seen to susun_e2e_ai',
+    // What a preview needs, which runs as the user's own account.
+    'grant create on schema public to susun_e2e_owner, susun_e2e_viewer',
+    'grant references on susun_e2e_unseen to susun_e2e_owner, susun_e2e_viewer'
   ])
 })
 test.afterAll(async () => {
-  await asAdmin([...DROP_OBJECTS, ...ROLES.map((role) => `drop role if exists ${role}`)])
+  await asAdmin([
+    ...DROP_OBJECTS,
+    'revoke create on schema public from susun_e2e_owner, susun_e2e_viewer',
+    ...ROLES.map((role) => `drop role if exists ${role}`)
+  ])
 })
 test.beforeEach(async () => {
   t = await launch({ SUSUN_AGENT_PORT: '47899' })
@@ -172,6 +180,26 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
   expect(await tool('read_object', { kind: 'view', name: 'susun_e2e_view' })).toMatch(
     /no view named susun_e2e_view/
   )
+
+  // A preview, which runs as the user: with an account of its own, the AI is told the tables'
+  // names only, and nothing of a table it can't see, even one the script's new table points at.
+  await t.app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const options = args.at(-1) as { buttons?: string[] }
+      return {
+        response: Math.max(options.buttons?.indexOf('Preview') ?? 0, 0),
+        checkboxChecked: false
+      }
+    }) as typeof dialog.showMessageBox
+  })
+  const preview = await tool('preview_script', {
+    sql: 'create table susun_e2e_new (id int primary key, u int references susun_e2e_unseen (id))'
+  })
+  expect(preview).toMatchObject({
+    tables: [{ table: 'public.susun_e2e_new', status: 'added' }],
+    detail: expect.stringMatching(/left out/)
+  })
+  expect(JSON.stringify(preview)).not.toContain('susun_e2e_unseen')
 
   // The user's own SQL (history, saved queries) was run as the user, and isn't shared with an
   // account of the AI's own, which may see less.

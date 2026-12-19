@@ -111,4 +111,17 @@ describe('hidePasswords', () => {
     expect(hidePasswords("'Server=db;Uid=a;Pwd=s3cret;'")).toBe("'Server=db;Uid=a;Pwd=•••;'")
     expect(holdsPassword("'Server=db;Pwd=x'")).toBe(true)
   })
+
+  it('reads pwd as password, and leaves nothing of a bare value showing', () => {
+    expect(hidePasswords("Pwd = 'x1'")).toBe("Pwd = '•••'")
+    expect(hidePasswords("'host=db password=ab(cd)ef user=x'")).toBe(
+      "'host=db password=••• user=x'"
+    )
+    expect(hidePasswords("'Driver={X};Uid=a;Pwd={s;e}c};'")).toBe("'Driver={X};Uid=a;Pwd=•••c};'")
+    expect(hidePasswords("'Driver={X};Pwd={sec ret};Uid=a'")).toBe("'Driver={X};Pwd=•••;Uid=a'")
+    // MySQL's PASSWORD() is still read as a call, its argument hidden.
+    expect(hidePasswords("set password = old_password('old')")).toBe(
+      "set password = old_password('•••')"
+    )
+  })
 })

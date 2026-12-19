@@ -55,19 +55,30 @@ function tsqlReachesOutside(sql: string): boolean {
 // Postgres's COPY to or from a program runs a command on the server.
 const COPY_PROGRAM = /\bcopy\b[\s\S]*\bprogram\b/i
 
+// Dynamic SQL builds its statement from text at run time ('dbl' || 'ink_exec'), past any list of
+// names: Postgres's EXECUTE in PL/pgSQL (but GRANT EXECUTE ON, and a trigger's EXECUTE FUNCTION
+// or PROCEDURE), and T-SQL's EXEC of a string, an expression in brackets or a variable. So are
+// functions in an untrusted language, which run code on the server.
+const PG_DYNAMIC = /\bexecute\b(?!\s+(?:on|function|procedure)\b)/i
+const UNTRUSTED_LANGUAGE = /\blanguage\s+['"]?(?:plpython\w*|plperlu|pltclu|plsh|c|internal)\b/i
+const TSQL_DYNAMIC = /\bexec(?:ute)?\s*(?:\(|@|N?')/i
+
 // Whether a script an AI app asks to preview may do what a rollback can't undo: reach another
-// connection, a file, a program or another server. Named anywhere, quoted or not, it counts, the
+// connection, a file, a program or another server, or run SQL built from text, which could do any
+// of those under a name this can't see. Named anywhere, quoted or not, it counts, the
 // cost of not parsing SQL here. The user is still asked about the rest, and the account's own
 // rights are the limit that counts.
 export function reachesOutside(sql: string, type: DbType): boolean {
   return (
     ACTS_OUTSIDE.test(sql) ||
     COPY_PROGRAM.test(sql) ||
-    (type === 'mssql' && tsqlReachesOutside(sql))
+    (type === 'postgres' && (PG_DYNAMIC.test(sql) || UNTRUSTED_LANGUAGE.test(sql))) ||
+    (type === 'mssql' && (tsqlReachesOutside(sql) || TSQL_DYNAMIC.test(sql)))
   )
 }
 
 export const OUTSIDE_REFUSAL =
   'This script reaches outside the database (another connection, a file, a program or another ' +
-  'server), which a rollback can’t undo, so it isn’t previewed for an AI app. The user can ' +
+  'server) or runs SQL built from text (EXECUTE, EXEC of a string), which a rollback may not ' +
+  'undo, so it isn’t previewed for an AI app. The user can ' +
   'preview it themselves.'

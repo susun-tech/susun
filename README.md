@@ -313,8 +313,9 @@ runs in a tab named **AI query**, and the sidebar's **AI activity** view lists e
   Best is an account that can only read what the AI should see: add it to the connection (**Add
   another account**) and choose it. The AI's queries, and its reads of tables, views and
   routines, then log in as it, whichever account you use yourself, and the database refuses the
-  rest. (PostgreSQL lets any account read its catalog, so there the AI can still see the names
-  and columns of tables, and the source of routines, that its account can't read.)
+  rest. On PostgreSQL, whose catalog any account may read, Susun's tools also show the AI only
+  the tables and views its account can select from and the routines it can run; it could still
+  find the others' names by querying the catalog itself.
 - **Your history and saved queries only go with your own account.** They are Susun's, not the
   database's, so no account can limit them, and you ran and wrote them as yourself. So an AI app
   reads them only when **AI access uses** is **The account you’re connected as** (or on SQLite):

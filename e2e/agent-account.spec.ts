@@ -89,14 +89,30 @@ async function connect(aiAccess: 'off' | 'own' | number): Promise<void> {
 
 test.skip(!URL_, 'SUSUN_TEST_POSTGRES is not set')
 
+// What the AI's account may and may not use: one table it may read, and a table, a view and a
+// function it has no rights to.
+const DROP_OBJECTS = [
+  'drop view if exists susun_e2e_view',
+  'drop function if exists susun_e2e_fn()',
+  'drop table if exists susun_e2e_unseen',
+  'drop table if exists susun_e2e_seen'
+]
+
 test.beforeAll(async () => {
   await asAdmin([
+    ...DROP_OBJECTS,
     ...ROLES.map((role) => `drop role if exists ${role}`),
-    ...ROLES.map((role) => `create role ${role} login password '${PASSWORD}'`)
+    ...ROLES.map((role) => `create role ${role} login password '${PASSWORD}'`),
+    'create table susun_e2e_seen (id int primary key)',
+    'create table susun_e2e_unseen (id int primary key, seen_id int references susun_e2e_seen (id))',
+    'create view susun_e2e_view as select 1 as a',
+    "create function susun_e2e_fn() returns int language sql as 'select 1'",
+    'revoke execute on function susun_e2e_fn() from public',
+    'grant select on susun_e2e_seen to susun_e2e_ai'
   ])
 })
 test.afterAll(async () => {
-  await asAdmin(ROLES.map((role) => `drop role if exists ${role}`))
+  await asAdmin([...DROP_OBJECTS, ...ROLES.map((role) => `drop role if exists ${role}`)])
 })
 test.beforeEach(async () => {
   t = await launch({ SUSUN_AGENT_PORT: '47899' })
@@ -133,6 +149,29 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
   expect(await tool('list_tables')).toMatchObject({ tables: expect.any(Array) })
   expect(await tool('list_objects')).toMatchObject({ objects: expect.any(Array) })
   expect(await aiSessions()).toBe(before + 1)
+
+  // It sees only what its account may use: Postgres would show it every table in the catalog.
+  const names = ((await tool('list_tables')) as { tables: { name: string }[] }).tables.map(
+    (x) => x.name
+  )
+  expect(names).toContain('susun_e2e_seen')
+  expect(names).not.toContain('susun_e2e_unseen')
+  expect(names).not.toContain('susun_e2e_view')
+  expect(await tool('describe_table', { name: 'susun_e2e_unseen' })).toMatch(
+    /no table or view named susun_e2e_unseen/
+  )
+  // The key from the table it can't see to the one it can is left out too.
+  expect(await tool('describe_table', { name: 'susun_e2e_seen' })).toMatchObject({
+    referencedBy: []
+  })
+  const objects = ((await tool('list_objects')) as { objects: { name: string }[] }).objects.map(
+    (x) => x.name
+  )
+  expect(objects).not.toContain('susun_e2e_fn')
+  expect(objects).not.toContain('susun_e2e_view')
+  expect(await tool('read_object', { kind: 'view', name: 'susun_e2e_view' })).toMatch(
+    /no view named susun_e2e_view/
+  )
 
   // The user's own SQL (history, saved queries) was run as the user, and isn't shared with an
   // account of the AI's own, which may see less.

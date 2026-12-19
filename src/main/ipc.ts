@@ -49,7 +49,8 @@ import {
   type AiAccessState,
   type ConnectionConfig,
   type DbType,
-  type FeedbackDetails
+  type FeedbackDetails,
+  type TableRef
 } from '@shared/types'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
 import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
@@ -63,6 +64,14 @@ import {
 import { ReconnectingClient, createClient, createReadOnlyClient, type DbClient } from './db'
 import { describeTable } from './db/describe'
 import { listObjects, objectCreateSql } from './db/objects'
+import {
+  canSee,
+  canSeeObject,
+  postgresVisible,
+  visibleKeys,
+  visibleTables,
+  type Visible
+} from './db/aiVisible'
 import { errorMessage } from './db/errors'
 import { rowsSource, writeExport } from './export'
 import { previewScript, type PreviewJob } from './preview'
@@ -176,6 +185,21 @@ function clientAndType(id: string): { client: ReconnectingClient; type: DbType }
   if (!open) throw new Error('Connection is closed')
   return { client: session?.client ?? open.client, type: open.config.type }
 }
+
+// For an AI app's session (read-only) on PostgreSQL, what its account can use, which its schema
+// reads then show no more than (db/aiVisible.ts); undefined for any other session, whose lists are
+// as the database gives them.
+async function aiVisible(id: string): Promise<Visible | undefined> {
+  const session = openSessions.get(id)
+  if (!session?.readOnly) return undefined
+  if (openConnections.get(session.connectionId)?.config.type !== 'postgres') return undefined
+  return postgresVisible(session.client)
+}
+
+const unseen = (table: TableRef): Error =>
+  new Error(
+    `There is no table or view named ${table.schema ? `${table.schema}.` : ''}${table.name}.`
+  )
 
 function client(id: string): ReconnectingClient {
   const client = findClient(id)
@@ -374,10 +398,24 @@ const db: Handlers<DbApi> = {
       if (!shared) await client.disconnect().catch(() => {})
     }
   },
-  listTables: (_event, connectionId) => client(connectionId).listTables(),
-  listColumns: (_event, connectionId, table) => client(connectionId).listColumns(table),
-  listColumnsOf: (_event, connectionId, tables) => client(connectionId).listColumnsOf(tables),
-  listForeignKeys: (_event, connectionId) => client(connectionId).listForeignKeys(),
+  async listTables(_event, id) {
+    const [tables, visible] = await Promise.all([client(id).listTables(), aiVisible(id)])
+    return visible ? visibleTables(tables, visible) : tables
+  },
+  async listColumns(_event, id, table) {
+    const visible = await aiVisible(id)
+    if (visible && !canSee(table, visible)) throw unseen(table)
+    return client(id).listColumns(table)
+  },
+  async listColumnsOf(_event, id, tables) {
+    const visible = await aiVisible(id)
+    const columns = await client(id).listColumnsOf(tables)
+    return visible ? columns.map((c, i) => (canSee(tables[i], visible) ? c : [])) : columns
+  },
+  async listForeignKeys(_event, id) {
+    const [keys, visible] = await Promise.all([client(id).listForeignKeys(), aiVisible(id)])
+    return visible ? visibleKeys(keys, visible) : keys
+  },
   async describeTable(_event, connectionId, table) {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
@@ -413,10 +451,15 @@ const db: Handlers<DbApi> = {
   },
   async listObjects(_event, id) {
     const { client, type } = clientAndType(id)
-    return listObjects(client, type)
+    const [objects, visible] = await Promise.all([listObjects(client, type), aiVisible(id)])
+    return visible ? objects.filter((o) => canSeeObject(o, visible)) : objects
   },
   async objectSql(_event, id, object) {
     const { client, type } = clientAndType(id)
+    const visible = await aiVisible(id)
+    if (visible && !canSeeObject(object, visible)) {
+      throw new Error(`There is no ${object.kind} named ${object.name}.`)
+    }
     return editScript(type, object, await objectCreateSql(client, type, object))
   },
   async applyDdl(_event, connectionId, plan) {

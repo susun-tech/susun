@@ -1,7 +1,7 @@
 {
   "name": "susun",
   "productName": "Susun",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "A desktop database client for PostgreSQL, MySQL, SQL Server and SQLite",
   "main": "./out/main/index.js",
   "author": {

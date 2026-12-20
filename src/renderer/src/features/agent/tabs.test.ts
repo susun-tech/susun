@@ -45,6 +45,31 @@ describe('listing tabs for an AI app', () => {
   })
 })
 
+describe('telling an AI with an account of its own', () => {
+  it('leaves change previews out, as if none had opened', () => {
+    const before = listTabs(state(), false)
+    expect(before.map((t) => t.listed)).toEqual(listed())
+    const source = state().tabs[2].id
+    state().openPreview({ schema: 'hr', name: 'secret' }, {
+      sourceId: source,
+      of: 'Query 2',
+      how: '',
+      mode: 'changes',
+      data: { before: [], after: [] },
+      made: 0
+    } as never)
+    // Told to an AI that uses the user's own account.
+    expect(listed()).toHaveLength(4)
+    expect(listTabs(state(), false)).toEqual(before)
+    expect(pickTab(state(), undefined, false).tab.id).toBe(source)
+    expect(() => pickTab(state(), 4, false)).toThrow(/no tab 4: 3 tabs are open/)
+    // A pane holding nothing but the preview isn't counted either.
+    const preview = state().tabs[3].id
+    state().moveToNewPane(preview, 'left')
+    expect(listTabs(state(), false).every((t) => t.listed.pane === undefined)).toBe(true)
+  })
+})
+
 describe('picking a tab', () => {
   it('takes a number, or the tab the user is on', () => {
     expect(pickTab(state(), 2).tab.title).toBe('orders')

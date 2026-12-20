@@ -58,12 +58,36 @@ function tsqlReachesOutside(sql: string): boolean {
 const PG_OUTSIDE = /\b(?:copy|pg_logical_emit_message)\b/i
 
 // Dynamic SQL builds its statement from text at run time ('dbl' || 'ink_exec'), past any list of
-// names: Postgres's EXECUTE in PL/pgSQL (but GRANT EXECUTE ON, and a trigger's EXECUTE FUNCTION
-// or PROCEDURE), and T-SQL's EXEC of a string, an expression in brackets or a variable. So are
-// functions in an untrusted language, which run code on the server.
-const PG_DYNAMIC = /\bexecute\b(?!\s+(?:on|function|procedure)\b)/i
-const UNTRUSTED_LANGUAGE = /\blanguage\s+['"]?(?:plpython\w*|plperlu|pltclu|plsh|c|internal)\b/i
-const TSQL_DYNAMIC = /\bexec(?:ute)?\s*(?:\(|@|N?')/i
+// names: Postgres's EXECUTE in PL/pgSQL, and T-SQL's EXEC of a string, an expression in brackets
+// or a variable, with comments between or not. So are functions in an untrusted language, which
+// run code on the server. A comment is read to the last `*/`, which can only refuse more.
+const GAP = String.raw`(?:\s|--[^\n\r]*|/\*[\s\S]*\*/)*`
+const UNTRUSTED_LANGUAGE = new RegExp(
+  String.raw`\b(?:plpython\w*|plperlu|pltclu|plsh)\b|` +
+    String.raw`\blanguage\b${GAP}(?:e?'|"|\$\w*\$)?(?:c|internal)\b`,
+  'i'
+)
+const TSQL_DYNAMIC = new RegExp(String.raw`\bexec(?:ute)?\b${GAP}(?:\(|@|N?'|")`, 'i')
+
+// The EXECUTEs that aren't dynamic SQL: GRANT EXECUTE ON (ON is reserved, so PL/pgSQL can't read
+// it as an expression), and a trigger's EXECUTE FUNCTION or PROCEDURE, only in a CREATE TRIGGER:
+// in PL/pgSQL either word could be a variable holding the SQL.
+const TRIGGER = /^\s*create\s+(?:or\s+replace\s+)?(?:constraint\s+|event\s+)?trigger\b/i
+const PG_EXECUTE = /\bexecute\b(?!\s+on\b)/i
+const PG_TRIGGER_EXECUTE = /\bexecute\b(?!\s+(?:function|procedure)\b)/i
+
+// A DO block's or a routine's body is a string, which can be written so that its words don't show:
+// with escapes (E'\x65xecute'), or in pieces on lines of their own, which Postgres joins.
+const PG_BODY = /^\s*(?:do\b|create\s+(?:or\s+replace\s+)?(?:function|procedure)\b)/i
+const ESCAPES = /\be'[\s\S]*\\/i
+const PIECES = /'[^\S\n\r]*(?:--[^\n\r]*)?[\n\r](?:\s|--[^\n\r]*[\n\r])*'/
+
+function pgDynamic(sql: string): boolean {
+  return (
+    (TRIGGER.test(sql) ? PG_TRIGGER_EXECUTE : PG_EXECUTE).test(sql) ||
+    (PG_BODY.test(sql) && (ESCAPES.test(sql) || PIECES.test(sql)))
+  )
+}
 
 // Whether a script an AI app asks to preview may do what a rollback can't undo: reach another
 // connection, a file, a program or another server, or run SQL built from text, which could do any
@@ -74,7 +98,7 @@ export function reachesOutside(sql: string, type: DbType): boolean {
   return (
     ACTS_OUTSIDE.test(sql) ||
     (type === 'postgres' &&
-      (PG_OUTSIDE.test(sql) || PG_DYNAMIC.test(sql) || UNTRUSTED_LANGUAGE.test(sql))) ||
+      (PG_OUTSIDE.test(sql) || pgDynamic(sql) || UNTRUSTED_LANGUAGE.test(sql))) ||
     (type === 'mssql' && (tsqlReachesOutside(sql) || TSQL_DYNAMIC.test(sql)))
   )
 }

@@ -113,7 +113,8 @@ test.beforeAll(async () => {
     'grant select on susun_e2e_seen to susun_e2e_ai',
     // What a preview needs, which runs as the user's own account.
     'grant create on schema public to susun_e2e_owner, susun_e2e_viewer',
-    'grant references on susun_e2e_unseen to susun_e2e_owner, susun_e2e_viewer'
+    // The user can read the table the AI can't, or a script would have nothing to give away.
+    'grant select, references on susun_e2e_unseen to susun_e2e_owner, susun_e2e_viewer'
   ])
 })
 test.afterAll(async () => {
@@ -182,8 +183,8 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
     /no view named susun_e2e_view/
   )
 
-  // A preview, which runs as the user: with an account of its own, the AI is told only that it
-  // ran, and nothing a hostile script could put in what comes back (an error, a table's name).
+  // A preview, which runs as the user: with an account of its own, the AI gets one answer however
+  // it goes, so a hostile script can't tell it what it may not read.
   await t.app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args.at(-1) as { buttons?: string[] }
@@ -193,21 +194,36 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
       }
     }) as typeof dialog.showMessageBox
   })
+  const tabsTold = async (): Promise<unknown> => {
+    const { tabs } = (await tool('get_state')) as { tabs: { title: string; inFront?: true }[] }
+    return tabs
+  }
+  const open = (await tabsTold()) as unknown[]
   const preview = await tool('preview_script', {
     sql: 'create table susun_e2e_new (id int primary key, u int references susun_e2e_unseen (id))'
   })
-  expect(preview).toMatchObject({ shown: expect.stringMatching(/diagram/) })
-  expect(JSON.stringify(preview)).not.toMatch(/susun_e2e_new|susun_e2e_unseen/)
-  // A script that raises the hidden table's rows as its error, or names a table after them.
+  expect(preview).toMatchObject({ detail: expect.stringMatching(/isn’t shared/) })
+  // The user sees the diagram; the AI's list of tabs has only the script's.
+  await expect(page.getByRole('tab', { name: /^Preview: / })).toBeVisible()
+  const after = (await tabsTold()) as { kind: string; inFront?: true }[]
+  expect(after).toHaveLength(open.length + 1)
+  expect(after.at(-1)).toMatchObject({ kind: 'query', inFront: true })
+  expect(JSON.stringify([preview, after])).not.toMatch(/susun_e2e_new|susun_e2e_unseen|Preview: /)
+  // A script that raises the hidden table's rows as its error, and one that takes its time by them:
+  // the same answer, before the script has ended.
   const raised = await tool('preview_script', {
     sql: "do $$begin raise exception 'got %', (select string_agg(id::text, ',') from susun_e2e_unseen); end$$"
   })
-  expect(String(raised)).toMatch(/isn’t shared/)
-  expect(String(raised)).not.toContain('424242')
-  const named = await tool('preview_script', {
-    sql: "do $$begin execute format('create table %I (x int)', 'leak_' || (select min(id) from susun_e2e_unseen)); end$$"
+  expect(raised).toEqual(preview)
+  const started = Date.now()
+  const slow = await tool('preview_script', {
+    sql: 'do $$begin if exists (select 1 from susun_e2e_unseen) then perform pg_sleep(4); end if; end$$'
   })
-  expect(JSON.stringify(named)).not.toContain('424242')
+  expect(slow).toEqual(preview)
+  expect(Date.now() - started).toBeLessThan(3000)
+  // The user is told why one failed, in the activity view.
+  await page.getByRole('tab', { name: /^AI activity/ }).click()
+  await expect(page.getByText(/got 424242/).first()).toBeVisible()
   // One that reaches outside the database isn't previewed at all.
   expect(await tool('preview_script', { sql: "copy susun_e2e_seen to program 'true'" })).toMatch(
     /reaches outside the database/

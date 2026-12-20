@@ -42,9 +42,26 @@ export function cut(whole: string, type: DbType): string {
     : sql
 }
 
-// Every open tab with its number, in that order.
-export function listTabs(s: Layout): { id: string; listed: ListedTab }[] {
-  const panes = panesOf(s.root)
+// The panes as an AI with an account of its own is told of them: without the change previews, as if
+// none had opened. A preview ran as the user, and which table it shows, or that there is one at
+// all, says how a script the AI may have written went. In its place shows the tab it came from.
+function withoutPreviews(s: Layout): ReturnType<typeof panesOf> {
+  const previews = new Map(
+    s.tabs.flatMap((t) => (t.type === 'diagram' && t.preview ? [[t.id, t.preview.sourceId]] : []))
+  )
+  return panesOf(s.root)
+    .filter((p) => p.tabIds.length === 0 || p.tabIds.some((id) => !previews.has(id)))
+    .map((p) => ({
+      ...p,
+      tabIds: p.tabIds.filter((id) => !previews.has(id)),
+      activeId: (p.activeId && previews.get(p.activeId)) ?? p.activeId
+    }))
+}
+
+// Every open tab with its number, in that order; `previews` says whether to tell of change
+// previews too (only an AI that uses the user's own account is told).
+export function listTabs(s: Layout, previews = true): { id: string; listed: ListedTab }[] {
+  const panes = previews ? panesOf(s.root) : withoutPreviews(s)
   const out: { id: string; listed: ListedTab }[] = []
   panes.forEach((pane, at) => {
     for (const id of pane.tabIds) {
@@ -72,9 +89,13 @@ export function listTabs(s: Layout): { id: string; listed: ListedTab }[] {
 
 // The tab with that number, or the one the user is on when no number is given. Throws, in words
 // for the model, when there is none.
-export function pickTab(s: Layout, given: unknown): { tab: Tab; listed: ListedTab } {
+export function pickTab(
+  s: Layout,
+  given: unknown,
+  previews = true
+): { tab: Tab; listed: ListedTab } {
   const number = typeof given === 'string' && given.trim() ? Number(given) : given
-  const all = listTabs(s)
+  const all = listTabs(s, previews)
   if (all.length === 0) throw new Error('No tab is open in Susun.')
   const found =
     number === undefined || number === null

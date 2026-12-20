@@ -35,6 +35,28 @@ describe('reachesOutside', () => {
     expect(reachesOutside("execute N'select 1'", 'mssql')).toBe(true)
   })
 
+  it('isn’t fooled by how the dynamic SQL is written', () => {
+    for (const sql of [
+      // FUNCTION is a variable here, and ON would be a syntax error.
+      "do $$declare function text := 'select dbl' || 'ink(1)'; begin execute function; end$$",
+      "do $$declare procedure text := 'x'; begin execute procedure using 1; end$$",
+      "do E'begin \\x65xecute ''x''; end'",
+      "do 'begin exe'\n'cute ''x''; end'",
+      "create function f() returns void language plpgsql as 'begin exe' -- a\n 'cute 1; end'",
+      "create function f() returns int as 'x' language/**/plpython3u",
+      "create function f() returns int as 'x', 'y' language /* a */ 'c'"
+    ]) {
+      expect(reachesOutside(sql, 'postgres'), sql).toBe(true)
+    }
+    for (const sql of [
+      "exec/**/('xp_' + 'cmdshell')",
+      "exec -- a\n ('xp_' + 'cmdshell')",
+      "execute /* a */ N'select 1'"
+    ]) {
+      expect(reachesOutside(sql, 'mssql'), sql).toBe(true)
+    }
+  })
+
   it('lets an ordinary change script through', () => {
     expect(reachesOutside('alter table orders add column note text', 'postgres')).toBe(false)
     expect(reachesOutside("exec sp_rename 'dbo.t.a', 'b', 'COLUMN'", 'mssql')).toBe(false)
@@ -45,7 +67,22 @@ describe('reachesOutside', () => {
         'postgres'
       )
     ).toBe(false)
+    expect(
+      reachesOutside(
+        'create or replace trigger t before update on o for each row execute procedure s.f()',
+        'postgres'
+      )
+    ).toBe(false)
+    expect(reachesOutside('revoke execute on all functions in schema s from app', 'postgres')).toBe(
+      false
+    )
     expect(reachesOutside('do $$begin perform 1; end$$', 'postgres')).toBe(false)
+    expect(
+      reachesOutside(
+        "create function f() returns text language plpgsql as $$begin return 'a'; end$$",
+        'postgres'
+      )
+    ).toBe(false)
     expect(reachesOutside('exec dbo.make_report 2026', 'mssql')).toBe(false)
     expect(reachesOutside("select sysdatetimeoffset() at time zone 'UTC'", 'mssql')).toBe(false)
   })

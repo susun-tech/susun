@@ -11,10 +11,12 @@ import {
   countChanges,
   describeCounts,
   diffSchema,
+  type SchemaPreview,
   type Status,
   type TableDiff
 } from '@shared/schemaDiff'
 import { OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
+import { planPreview } from '@shared/previewScript'
 import { splitStatements } from '@shared/split'
 import type { TableInfo, TableRef } from '@shared/types'
 import { selectedText } from '@renderer/features/query/editors'
@@ -54,6 +56,12 @@ async function allowed(): Promise<Session> {
   if (mode === 'unsaved') throw new ToolError(NOT_SAVED)
   if (mode === 'off') throw new ToolError(NOT_ALLOWED)
   return session
+}
+
+// Whether the AI's queries log in as the user does (or on SQLite, which has no accounts), so that
+// whatever the user sees it could read itself.
+async function usesOwnAccount(session: Session): Promise<boolean> {
+  return (await window.api.db.aiAccess(session.connectionId)).mode === 'own'
 }
 
 // The connection, once it allows AI apps the user's own SQL: the history and saved queries. They
@@ -153,9 +161,13 @@ function cell(value: unknown): unknown {
 }
 
 // The tab a call means, by its number, or the one the user is on.
-function picked(args: Record<string, unknown>): ReturnType<typeof pickTab> {
+async function picked(
+  session: Session,
+  args: Record<string, unknown>
+): Promise<ReturnType<typeof pickTab>> {
+  const own = await usesOwnAccount(session)
   try {
-    return pickTab(useTabs.getState(), args['tab'])
+    return pickTab(useTabs.getState(), args['tab'], own)
   } catch (err) {
     throw new ToolError((err as Error).message)
   }
@@ -168,6 +180,8 @@ const plural = (n: number, noun: string): string =>
 interface Done {
   value: unknown
   outcome?: string
+  // How it went, for the activity view only, when the model is answered before that is known.
+  later?: Promise<string>
 }
 
 async function runSql(session: Session, sql: string): Promise<Done> {
@@ -320,7 +334,7 @@ const TOOLS: Record<
               account: access.user ?? session.config.user
             })
           },
-          tabs: listTabs(useTabs.getState()).map((t) => t.listed)
+          tabs: listTabs(useTabs.getState(), access.mode === 'own').map((t) => t.listed)
         },
         outcome: session.name
       }
@@ -330,7 +344,7 @@ const TOOLS: Record<
     title: () => 'Read a tab',
     run: async (args) => {
       const session = await allowed()
-      const { tab, listed } = picked(args)
+      const { tab, listed } = await picked(session, args)
       const selection = tab.type === 'query' ? selectedText(tab.id) : undefined
       return {
         value: tabContents(tab, listed, session.type, selection),
@@ -341,9 +355,9 @@ const TOOLS: Record<
   show_tab: {
     title: () => 'Showed a tab',
     run: async (args) => {
-      await allowed()
+      const session = await allowed()
       if (args['tab'] === undefined) throw new ToolError('“tab” is required.')
-      const { tab } = picked(args)
+      const { tab } = await picked(session, args)
       useTabs.getState().activate(tab.id)
       return { value: { showing: tab.title }, outcome: tab.title }
     }
@@ -507,10 +521,19 @@ const TOOLS: Record<
       if (statements.some((s) => reachesOutside(s.sql, session.type))) {
         throw new ToolError(OUTSIDE_REFUSAL)
       }
-      // With an account of its own, the AI is told only that the preview ran: the script runs as
-      // the user, so what comes back (an error's text, the name of a table it makes) could carry
-      // what the AI's account can't read, put there by the script itself.
-      const own = (await window.api.db.aiAccess(session.connectionId)).mode === 'own'
+      // Nor one that can't be previewed, which its text alone says.
+      try {
+        planPreview(
+          session.type,
+          statements.map((s) => s.sql)
+        )
+      } catch (err) {
+        throw new ToolError((err as Error).message)
+      }
+      // With an account of its own, the AI is told nothing of how the preview went: the script
+      // runs as the user, so whatever comes back (an error, a table's name, whether it worked,
+      // how long it took) could carry what the AI's account can't read, put there by the script.
+      const own = await usesOwnAccount(session)
       // The script goes in a tab first, so the user can read what they're asked about.
       useTabs.getState().openQuery(undefined, sql)
       const tab = useTabs.getState().tabs.at(-1)
@@ -527,7 +550,7 @@ const TOOLS: Record<
           'a script you would be willing to run.' +
           (own
             ? '\n\nThe AI app is told what the script would change.'
-            : '\n\nThe AI app is told only that the preview ran, since it uses an account of its own.'),
+            : '\n\nThe AI app isn’t told how it went, since it uses an account of its own.'),
         'Preview'
       )
       if (!yes) {
@@ -538,50 +561,54 @@ const TOOLS: Record<
           { outcome: 'You didn’t allow it' }
         )
       }
-      const note = await previewStatements(
-        session.connectionId,
-        session.type,
-        tabId,
-        tab.title,
-        statements,
-        true
-      )
-      if (note) {
-        // The database's error ran as the user's account and may quote a row or the script's
-        // password: as read_tab gives an error, only its first line, its row values taken out,
-        // none when the script mentions a secret, and none at all to an AI with an account of
-        // its own. The activity view, which only the user sees, has it whole.
-        const line = note.text.split('\n')[0]
-        const told = !own
-          ? note.failed
-            ? 'The preview failed. The user sees why; it isn’t shared, since AI access uses an account of its own.'
-            : 'There was nothing to show.'
-          : mentionsSecret(sql)
-            ? PASSWORD_ERROR
-            : scrubError(line)
-        if (note.failed) throw Object.assign(new ToolError(told), { outcome: line })
-        return { value: { summary: told }, outcome: line }
+      // Runs it and opens the diagram; resolves to its data, or to why there is none.
+      const run = async (): Promise<
+        { data: SchemaPreview } | { failed: boolean; line: string }
+      > => {
+        const note = await previewStatements(
+          session.connectionId,
+          session.type,
+          tabId,
+          tab.title,
+          statements,
+          true
+        )
+        if (note) return { failed: note.failed, line: note.text.split('\n')[0] }
+        const preview = useTabs
+          .getState()
+          .tabs.find((t) => t.type === 'diagram' && t.preview?.sourceId === tabId)
+        if (preview?.type !== 'diagram' || !preview.preview) {
+          return { failed: true, line: 'The preview didn’t open.' }
+        }
+        return { data: preview.preview.data }
       }
-      const preview = useTabs
-        .getState()
-        .tabs.find((t) => t.type === 'diagram' && t.preview?.sourceId === tabId)
-      if (!preview || preview.type !== 'diagram' || !preview.preview) {
-        throw new ToolError('The preview didn’t open.')
-      }
-      const shown = 'The user sees it as a diagram in a preview tab. Nothing was kept.'
       if (!own) {
         return {
           value: {
-            shown,
+            started:
+              'The user agreed, and Susun is trying the script. If it works, they see what it would change as a diagram. Nothing is kept.',
             detail:
-              'What it would change isn’t shared, since AI access uses an account of its own, which may see less than the user the script ran as. Ask the user what the diagram shows.'
+              'Whether it worked and what it would change isn’t shared, since AI access uses an account of its own, which may see less than the user the script runs as. Ask the user what they see.'
           },
-          outcome: 'Shown to you; the AI was told only that it ran'
+          later: run().then((result) => {
+            if ('data' in result) return 'Shown to you; the AI wasn’t told how it went'
+            if (result.failed) throw new Error(result.line)
+            return result.line
+          })
         }
       }
+      const result = await run()
+      if (!('data' in result)) {
+        // As read_tab gives an error: only its first line, its row values taken out, and none when
+        // the script mentions a secret. The activity view, which only the user sees, has it whole.
+        const told = mentionsSecret(sql) ? PASSWORD_ERROR : scrubError(result.line)
+        if (result.failed) throw Object.assign(new ToolError(told), { outcome: result.line })
+        return { value: { summary: told }, outcome: result.line }
+      }
       // AI access uses the user's own account, which the script ran as: all of it.
-      const { before, after, renames } = preview.preview.data
+      const { before, after, renames } = result.data
       const value = changesOf(diffSchema(before, after, renames)) as { summary: string }
+      const shown = 'The user sees it as a diagram in a preview tab. Nothing was kept.'
       return { value: { ...value, shown }, outcome: value.summary }
     }
   }
@@ -607,8 +634,13 @@ export async function carryOut({ tool, args }: AgentCall): Promise<AgentResult> 
     status: 'running'
   })
   try {
-    const { value, outcome } = await known.run(args)
-    finish(id, 'done', outcome)
+    const { value, outcome, later } = await known.run(args)
+    if (later) {
+      later.then(
+        (how) => finish(id, 'done', how),
+        (err: Error) => finish(id, 'failed', err.message)
+      )
+    } else finish(id, 'done', outcome)
     return { ok: true, value }
   } catch (err) {
     const { message, outcome } = err as Error & { outcome?: string }

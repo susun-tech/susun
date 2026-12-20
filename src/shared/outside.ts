@@ -77,15 +77,17 @@ const PG_EXECUTE = /\bexecute\b(?!\s+on\b)/i
 const PG_TRIGGER_EXECUTE = /\bexecute\b(?!\s+(?:function|procedure)\b)/i
 
 // A DO block's or a routine's body is a string, which can be written so that its words don't show:
-// with escapes (E'\x65xecute'), or in pieces on lines of their own, which Postgres joins.
-const PG_BODY = /^\s*(?:do\b|create\s+(?:or\s+replace\s+)?(?:function|procedure)\b)/i
-const ESCAPES = /\be'[\s\S]*\\/i
+// with escapes ('\x65xecute', after an E or with standard_conforming_strings off), or in pieces on
+// lines of their own, which Postgres joins. So neither may be in a statement that says DO, FUNCTION,
+// PROCEDURE or ROUTINE anywhere, inside another's body or past a comment too. That refuses some
+// harmless ones (a regular expression in a function), which the user can still preview.
+const PG_BODY = /\b(?:do|function|procedure|routine)\b/i
 const PIECES = /'[^\S\n\r]*(?:--[^\n\r]*)?[\n\r](?:\s|--[^\n\r]*[\n\r])*'/
 
 function pgDynamic(sql: string): boolean {
   return (
     (TRIGGER.test(sql) ? PG_TRIGGER_EXECUTE : PG_EXECUTE).test(sql) ||
-    (PG_BODY.test(sql) && (ESCAPES.test(sql) || PIECES.test(sql)))
+    (PG_BODY.test(sql) && (sql.includes('\\') || PIECES.test(sql)))
   )
 }
 

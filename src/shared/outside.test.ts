@@ -43,6 +43,13 @@ describe('reachesOutside', () => {
       "do E'begin \\x65xecute ''x''; end'",
       "do 'begin exe'\n'cute ''x''; end'",
       "create function f() returns void language plpgsql as 'begin exe' -- a\n 'cute 1; end'",
+      "create/**/function f() returns void language plpgsql as E'begin \\x65xecute 1; end'",
+      "do -- a\n E'begin \\x65xecute 1; end'",
+      "/* a */ do E'begin \\x65xecute 1; end'",
+      // With standard_conforming_strings off.
+      "do 'begin \\x65xecute 1; end'",
+      // In another's body.
+      "do $$begin do E'begin \\x65xecute 1; end'; end$$",
       "create function f() returns int as 'x' language/**/plpython3u",
       "create function f() returns int as 'x', 'y' language /* a */ 'c'"
     ]) {
@@ -77,6 +84,9 @@ describe('reachesOutside', () => {
       false
     )
     expect(reachesOutside('do $$begin perform 1; end$$', 'postgres')).toBe(false)
+    expect(reachesOutside("alter table o add column sep text default E'\\n'", 'postgres')).toBe(
+      false
+    )
     expect(
       reachesOutside(
         "create function f() returns text language plpgsql as $$begin return 'a'; end$$",

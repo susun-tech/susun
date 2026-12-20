@@ -110,3 +110,10 @@ export const OUTSIDE_REFUSAL =
   'server) or runs SQL built from text (EXECUTE, EXEC of a string), which a rollback may not ' +
   'undo, so it isn’t previewed for an AI app. The user can ' +
   'preview it themselves.'
+
+// What an AI app that uses an account of its own is told when it asks to preview a script.
+export const AI_PREVIEW_REFUSAL =
+  'An AI app can ask for a preview only when AI access uses the account the user is connected ' +
+  'as, and here it uses an account of its own: a preview runs as the user, and could show what ' +
+  'that account can’t read. Put the script in a tab with open_query instead, and tell the user ' +
+  'they can press Preview there to see what it would change.'

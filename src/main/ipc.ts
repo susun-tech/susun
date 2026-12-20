@@ -42,7 +42,7 @@ import {
 } from '@shared/export'
 import type { CsvFile, ImportProgress } from '@shared/csv'
 import { editScript } from '@shared/objects'
-import { OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
+import { AI_PREVIEW_REFUSAL, OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
 import { planPreview } from '@shared/previewScript'
 import { beginSql, selectAllSql } from '@shared/sql'
 import {
@@ -443,8 +443,13 @@ const db: Handlers<DbApi> = {
     }
     // Before connecting: a script that can't be previewed is refused here.
     planPreview(open.config.type, statements)
-    if (fromAi && statements.some((s) => reachesOutside(s, open.config.type))) {
-      throw new Error(OUTSIDE_REFUSAL)
+    if (fromAi) {
+      // An AI app's preview: only when its queries log in as the user does (see preview_script in
+      // the page's actions.ts), and never a script that reaches outside the database.
+      if ((await savedAiAccess(open)).mode !== 'own') throw new Error(AI_PREVIEW_REFUSAL)
+      if (statements.some((s) => reachesOutside(s, open.config.type))) {
+        throw new Error(OUTSIDE_REFUSAL)
+      }
     }
     const client = createClient(open.config)
     const job = { cancelled: false, cancel: () => client.cancel() }

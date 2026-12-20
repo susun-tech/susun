@@ -11,11 +11,10 @@ import {
   countChanges,
   describeCounts,
   diffSchema,
-  type SchemaPreview,
   type Status,
   type TableDiff
 } from '@shared/schemaDiff'
-import { OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
+import { AI_PREVIEW_REFUSAL, OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
 import { planPreview } from '@shared/previewScript'
 import { splitStatements } from '@shared/split'
 import type { TableInfo, TableRef } from '@shared/types'
@@ -180,8 +179,6 @@ const plural = (n: number, noun: string): string =>
 interface Done {
   value: unknown
   outcome?: string
-  // How it went, for the activity view only, when the model is answered before that is known.
-  later?: Promise<string>
 }
 
 async function runSql(session: Session, sql: string): Promise<Done> {
@@ -513,6 +510,13 @@ const TOOLS: Record<
     detail: (args) => (typeof args['sql'] === 'string' ? args['sql'] : undefined),
     run: async (args) => {
       const session = await allowed()
+      // Only for an AI that uses the user's own account. A preview runs as the user, and an AI
+      // with an account of its own could learn from it what that account can't read: not only
+      // from the answer, which could be withheld, but from the server while the script runs (a
+      // lock, how long it takes) and after it is rolled back (the statistics count its rows).
+      // Nothing but not running it closes that (the user's decision, 20 Dec 2026). The main
+      // process refuses it too.
+      if (!(await usesOwnAccount(session))) throw new ToolError(AI_PREVIEW_REFUSAL)
       const sql = text(args, 'sql')
       const statements = splitStatements(sql, session.type)
       if (statements.length === 0) throw new ToolError('There is no SQL statement to preview.')
@@ -530,10 +534,6 @@ const TOOLS: Record<
       } catch (err) {
         throw new ToolError((err as Error).message)
       }
-      // With an account of its own, the AI is told nothing of how the preview went: the script
-      // runs as the user, so whatever comes back (an error, a table's name, whether it worked,
-      // how long it took) could carry what the AI's account can't read, put there by the script.
-      const own = await usesOwnAccount(session)
       // The script goes in a tab first, so the user can read what they're asked about.
       useTabs.getState().openQuery(undefined, sql)
       const tab = useTabs.getState().tabs.at(-1)
@@ -547,10 +547,8 @@ const TOOLS: Record<
           'as your own account, in a transaction on a connection of its own, and rolls all of it ' +
           'back. While it runs it holds the locks the script takes.\n\n' +
           'A rollback doesn’t undo what a script does outside the database, so allow it only for ' +
-          'a script you would be willing to run.' +
-          (own
-            ? '\n\nThe AI app is told what the script would change.'
-            : '\n\nThe AI app isn’t told how it went, since it uses an account of its own.'),
+          'a script you would be willing to run.\n\n' +
+          'The AI app is told what the script would change.',
         'Preview'
       )
       if (!yes) {
@@ -561,52 +559,30 @@ const TOOLS: Record<
           { outcome: 'You didn’t allow it' }
         )
       }
-      // Runs it and opens the diagram; resolves to its data, or to why there is none.
-      const run = async (): Promise<
-        { data: SchemaPreview } | { failed: boolean; line: string }
-      > => {
-        const note = await previewStatements(
-          session.connectionId,
-          session.type,
-          tabId,
-          tab.title,
-          statements,
-          true
-        )
-        if (note) return { failed: note.failed, line: note.text.split('\n')[0] }
-        const preview = useTabs
-          .getState()
-          .tabs.find((t) => t.type === 'diagram' && t.preview?.sourceId === tabId)
-        if (preview?.type !== 'diagram' || !preview.preview) {
-          return { failed: true, line: 'The preview didn’t open.' }
-        }
-        return { data: preview.preview.data }
-      }
-      if (!own) {
-        return {
-          value: {
-            started:
-              'The user agreed, and Susun is trying the script. If it works, they see what it would change as a diagram. Nothing is kept.',
-            detail:
-              'Whether it worked and what it would change isn’t shared, since AI access uses an account of its own, which may see less than the user the script runs as. Ask the user what they see.'
-          },
-          later: run().then((result) => {
-            if ('data' in result) return 'Shown to you; the AI wasn’t told how it went'
-            if (result.failed) throw new Error(result.line)
-            return result.line
-          })
-        }
-      }
-      const result = await run()
-      if (!('data' in result)) {
+      const note = await previewStatements(
+        session.connectionId,
+        session.type,
+        tabId,
+        tab.title,
+        statements,
+        true
+      )
+      if (note) {
         // As read_tab gives an error: only its first line, its row values taken out, and none when
         // the script mentions a secret. The activity view, which only the user sees, has it whole.
-        const told = mentionsSecret(sql) ? PASSWORD_ERROR : scrubError(result.line)
-        if (result.failed) throw Object.assign(new ToolError(told), { outcome: result.line })
-        return { value: { summary: told }, outcome: result.line }
+        const line = note.text.split('\n')[0]
+        const told = mentionsSecret(sql) ? PASSWORD_ERROR : scrubError(line)
+        if (note.failed) throw Object.assign(new ToolError(told), { outcome: line })
+        return { value: { summary: told }, outcome: line }
+      }
+      const preview = useTabs
+        .getState()
+        .tabs.find((t) => t.type === 'diagram' && t.preview?.sourceId === tabId)
+      if (preview?.type !== 'diagram' || !preview.preview) {
+        throw new ToolError('The preview didn’t open.')
       }
       // AI access uses the user's own account, which the script ran as: all of it.
-      const { before, after, renames } = result.data
+      const { before, after, renames } = preview.preview.data
       const value = changesOf(diffSchema(before, after, renames)) as { summary: string }
       const shown = 'The user sees it as a diagram in a preview tab. Nothing was kept.'
       return { value: { ...value, shown }, outcome: value.summary }
@@ -634,13 +610,8 @@ export async function carryOut({ tool, args }: AgentCall): Promise<AgentResult> 
     status: 'running'
   })
   try {
-    const { value, outcome, later } = await known.run(args)
-    if (later) {
-      later.then(
-        (how) => finish(id, 'done', how),
-        (err: Error) => finish(id, 'failed', err.message)
-      )
-    } else finish(id, 'done', outcome)
+    const { value, outcome } = await known.run(args)
+    finish(id, 'done', outcome)
     return { ok: true, value }
   } catch (err) {
     const { message, outcome } = err as Error & { outcome?: string }

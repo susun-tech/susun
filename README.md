@@ -302,7 +302,9 @@ runs in a tab named **AI query**, and the sidebar's **AI activity** view lists e
   refuses a write. When it wants to change something, it puts the SQL in a query tab for you to
   read and run yourself.
 - **A preview asks you every time.** To show you what a change to the schema would do, it can ask
-  to preview a script. Susun puts the script in a query tab and asks you in a dialog, each time,
+  to preview a script, but only when AI access uses the account you're connected as: a preview
+  runs as you, so an AI app with a narrower account of its own could learn from it what that
+  account can't read. Such an app leaves the script in a query tab for you to preview. Susun puts the script in a query tab and asks you in a dialog, each time,
   not once per connection. Only if you agree does it run the script, as your own account and not
   the AI's, in a transaction it rolls back, and draw the preview as **Preview** in a query tab
   does (see [Change previews](#change-previews)). Agree only to a script you would be willing to

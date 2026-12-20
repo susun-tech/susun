@@ -112,7 +112,8 @@ export interface DbApi {
   // (src/main/preview.ts). Rejects for a script that can't be tried that way (MySQL, which commits
   // table changes as they run; a script with a ROLLBACK or a COMMIT of its own).
   // `cancelPreview(id)` stops it, which rolls back too.
-  // `fromAi`: an AI app's script, refused if it reaches outside the database (`reachesOutside`).
+  // `fromAi`: an AI app's script, refused if AI access uses an account of its own or the script
+  // reaches outside the database (`reachesOutside`).
   previewScript(
     id: string,
     connectionId: string,

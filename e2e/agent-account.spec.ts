@@ -183,8 +183,19 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
     /no view named susun_e2e_view/
   )
 
-  // A preview, which runs as the user: with an account of its own, the AI gets one answer however
-  // it goes, so a hostile script can't tell it what it may not read.
+  // A preview runs as the user, so an AI with an account of its own can't ask for one: nothing
+  // opens and nobody is asked. It is told to leave the script in a tab instead.
+  const tabsTold = async (): Promise<{ kind: string; inFront?: true }[]> =>
+    ((await tool('get_state')) as { tabs: { kind: string; inFront?: true }[] }).tabs
+  const open = await tabsTold()
+  const sql =
+    'create table susun_e2e_new (id int primary key, u int references susun_e2e_unseen (id))'
+  expect(await tool('preview_script', { sql })).toMatch(/uses an account of its own.*open_query/)
+  expect(await tabsTold()).toEqual(open)
+  await expect(page.getByRole('tab', { name: /^Preview: / })).toHaveCount(0)
+  // The user previews it themselves, and the AI isn't told of the preview's tab: which table it
+  // shows, or that it opened at all, says how the script went.
+  await tool('open_query', { sql })
   await t.app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args.at(-1) as { buttons?: string[] }
@@ -194,40 +205,13 @@ test('the AI’s queries log in as the account chosen for it, and stay on it', a
       }
     }) as typeof dialog.showMessageBox
   })
-  const tabsTold = async (): Promise<unknown> => {
-    const { tabs } = (await tool('get_state')) as { tabs: { title: string; inFront?: true }[] }
-    return tabs
-  }
-  const open = (await tabsTold()) as unknown[]
-  const preview = await tool('preview_script', {
-    sql: 'create table susun_e2e_new (id int primary key, u int references susun_e2e_unseen (id))'
-  })
-  expect(preview).toMatchObject({ detail: expect.stringMatching(/isn’t shared/) })
-  // The user sees the diagram; the AI's list of tabs has only the script's.
+  const withScript = await tabsTold()
+  expect(withScript).toHaveLength(open.length + 1)
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(page.getByRole('tab', { name: /^Preview: / })).toBeVisible()
-  const after = (await tabsTold()) as { kind: string; inFront?: true }[]
-  expect(after).toHaveLength(open.length + 1)
-  expect(after.at(-1)).toMatchObject({ kind: 'query', inFront: true })
-  expect(JSON.stringify([preview, after])).not.toMatch(/susun_e2e_new|susun_e2e_unseen|Preview: /)
-  // A script that raises the hidden table's rows as its error, and one that takes its time by them:
-  // the same answer, before the script has ended.
-  const raised = await tool('preview_script', {
-    sql: "do $$begin raise exception 'got %', (select string_agg(id::text, ',') from susun_e2e_unseen); end$$"
-  })
-  expect(raised).toEqual(preview)
-  const started = Date.now()
-  const slow = await tool('preview_script', {
-    sql: 'do $$begin if exists (select 1 from susun_e2e_unseen) then perform pg_sleep(4); end if; end$$'
-  })
-  expect(slow).toEqual(preview)
-  expect(Date.now() - started).toBeLessThan(3000)
-  // The user is told why one failed, in the activity view.
-  await page.getByRole('tab', { name: /^AI activity/ }).click()
-  await expect(page.getByText(/got 424242/).first()).toBeVisible()
-  // One that reaches outside the database isn't previewed at all.
-  expect(await tool('preview_script', { sql: "copy susun_e2e_seen to program 'true'" })).toMatch(
-    /reaches outside the database/
-  )
+  expect(await tabsTold()).toEqual(withScript)
+  expect(JSON.stringify(await tabsTold())).not.toMatch(/susun_e2e_new|Preview: /)
+  expect(await tool('read_tab')).toMatchObject({ kind: 'query' })
 
   // The user's own SQL (history, saved queries) was run as the user, and isn't shared with an
   // account of the AI's own, which may see less.
@@ -248,6 +232,26 @@ test('they log in as the user’s account when the user chooses that, and the ap
   expect(await whoRuns()).toBe('susun_e2e_owner')
   // The AI sees what the user sees, so the user's own SQL may go to it.
   expect(await tool('list_history')).toMatchObject({ runs: expect.any(Array) })
+  // And it may ask for a preview, and is told what it shows.
+  await t.app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const options = args.at(-1) as { buttons?: string[] }
+      return {
+        response: Math.max(options.buttons?.indexOf('Preview') ?? 0, 0),
+        checkboxChecked: false
+      }
+    }) as typeof dialog.showMessageBox
+  })
+  const preview = await tool('preview_script', {
+    sql: 'create table susun_e2e_new (id int primary key, u int references susun_e2e_unseen (id))'
+  })
+  expect(preview).toMatchObject({
+    summary: '1 table added',
+    tables: [{ table: 'public.susun_e2e_new', status: 'added' }]
+  })
+  expect(await tool('preview_script', { sql: "copy susun_e2e_seen to program 'true'" })).toMatch(
+    /reaches outside the database/
+  )
 
   await page.getByRole('tab', { name: /^AI activity/ }).click()
   const note = page.getByRole('note', { name: 'The AI’s account' })

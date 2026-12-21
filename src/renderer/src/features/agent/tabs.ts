@@ -44,24 +44,41 @@ export function cut(whole: string, type: DbType): string {
 
 // The panes as an AI with an account of its own is told of them: without the change previews, as if
 // none had opened. A preview ran as the user, and which table it shows, or that there is one at
-// all, says how a script the AI may have written went. In its place shows the tab it came from.
-function withoutPreviews(s: Layout): ReturnType<typeof panesOf> {
+// all, says how a script the AI may have written went. In its place shows the tab it came from,
+// or where that tab is in another pane (or closed), the last of the pane's own, so that every pane
+// still has a tab showing. A pane holding only previews isn't counted, and when the user is on
+// it, they are said to be on the pane its preview came from.
+function withoutPreviews(s: Layout): { panes: ReturnType<typeof panesOf>; focusedPaneId: string } {
   const previews = new Map(
     s.tabs.flatMap((t) => (t.type === 'diagram' && t.preview ? [[t.id, t.preview.sourceId]] : []))
   )
-  return panesOf(s.root)
+  const all = panesOf(s.root)
+  const panes = all
     .filter((p) => p.tabIds.length === 0 || p.tabIds.some((id) => !previews.has(id)))
-    .map((p) => ({
-      ...p,
-      tabIds: p.tabIds.filter((id) => !previews.has(id)),
-      activeId: (p.activeId && previews.get(p.activeId)) ?? p.activeId
-    }))
+    .map((p) => {
+      const tabIds = p.tabIds.filter((id) => !previews.has(id))
+      const source = p.activeId ? previews.get(p.activeId) : undefined
+      const activeId =
+        p.activeId && previews.has(p.activeId)
+          ? source && tabIds.includes(source)
+            ? source
+            : (tabIds.at(-1) ?? null)
+          : p.activeId
+      return { ...p, tabIds, activeId }
+    })
+  if (panes.some((p) => p.id === s.focusedPaneId)) return { panes, focusedPaneId: s.focusedPaneId }
+  const left = all.find((p) => p.id === s.focusedPaneId)
+  const source = left?.activeId ? previews.get(left.activeId) : undefined
+  const home = (source && panes.find((p) => p.tabIds.includes(source))) || panes[0]
+  return { panes, focusedPaneId: home?.id ?? s.focusedPaneId }
 }
 
 // Every open tab with its number, in that order; `previews` says whether to tell of change
 // previews too (only an AI that uses the user's own account is told).
 export function listTabs(s: Layout, previews = true): { id: string; listed: ListedTab }[] {
-  const panes = previews ? panesOf(s.root) : withoutPreviews(s)
+  const { panes, focusedPaneId } = previews
+    ? { panes: panesOf(s.root), focusedPaneId: s.focusedPaneId }
+    : withoutPreviews(s)
   const out: { id: string; listed: ListedTab }[] = []
   panes.forEach((pane, at) => {
     for (const id of pane.tabIds) {
@@ -79,7 +96,7 @@ export function listTabs(s: Layout, previews = true): { id: string; listed: List
           ...(tab.type === 'query' && tab.file && { file: fileName(tab.file.path) }),
           ...(tab.type === 'query' && tab.ai && { ai: true as const }),
           ...(showing && { showing: true as const }),
-          ...(showing && pane.id === s.focusedPaneId && { inFront: true as const })
+          ...(showing && pane.id === focusedPaneId && { inFront: true as const })
         }
       })
     }

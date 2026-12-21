@@ -63,10 +63,36 @@ describe('telling an AI with an account of its own', () => {
     expect(listTabs(state(), false)).toEqual(before)
     expect(pickTab(state(), undefined, false).tab.id).toBe(source)
     expect(() => pickTab(state(), 4, false)).toThrow(/no tab 4: 3 tabs are open/)
-    // A pane holding nothing but the preview isn't counted either.
+    // A pane holding nothing but the preview isn't counted either, and the user, who is on it,
+    // is said to be on the tab it came from.
     const preview = state().tabs[3].id
     state().moveToNewPane(preview, 'left')
-    expect(listTabs(state(), false).every((t) => t.listed.pane === undefined)).toBe(true)
+    expect(listTabs(state(), false)).toEqual(before)
+    expect(pickTab(state(), undefined, false).tab.id).toBe(source)
+  })
+
+  it('still shows a tab in a pane whose preview came from another pane', () => {
+    const [first, , source] = state().tabs.map((t) => t.id)
+    state().openPreview({ schema: 'hr', name: 'secret' }, {
+      sourceId: source,
+      of: 'Query 2',
+      how: '',
+      mode: 'changes',
+      data: { before: [], after: [] },
+      made: 0
+    } as never)
+    // The preview goes to a pane of its own, and Query 1 joins it there, behind it.
+    const preview = state().tabs[3].id
+    state().moveToNewPane(preview, 'left')
+    const left = panesOf(state().root)[0]
+    state().moveTab(first, left.id, 0)
+    state().activate(preview)
+    expect(listTabs(state(), false).map((t) => t.listed)).toEqual([
+      { tab: 1, pane: 1, title: 'Query 1', kind: 'query', showing: true, inFront: true },
+      { tab: 2, pane: 2, title: 'orders', kind: 'table', table: 'public.orders' },
+      { tab: 3, pane: 2, title: 'Query 2', kind: 'query', showing: true }
+    ])
+    expect(pickTab(state(), undefined, false).tab.id).toBe(first)
   })
 })
 

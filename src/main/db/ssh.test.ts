@@ -21,13 +21,21 @@ import { TunneledClient } from './tunneled'
 // The tunnel against a stand-in SSH server on this machine (ssh2's own server), forwarding to an
 // echo server. No real SSH server is involved.
 
-const HOST_KEY = utils.generateKeyPairSync('ed25519')
-const OTHER_HOST_KEY = utils.generateKeyPairSync('ed25519')
-const USER_KEY = utils.generateKeyPairSync('ed25519', {
-  passphrase: 'secret',
-  cipher: 'aes256-cbc',
-  rounds: 16
-})
+// ssh2's generator drops a leading zero byte from an ed25519 public key, about 1 key in 256, and
+// neither ssh2 nor OpenSSH can read what that leaves: such a pair is made again.
+function keyPair(passphrase?: string): { private: string; public: string } {
+  for (;;) {
+    const pair = passphrase
+      ? utils.generateKeyPairSync('ed25519', { passphrase, cipher: 'aes256-cbc', rounds: 16 })
+      : utils.generateKeyPairSync('ed25519')
+    const readable = [utils.parseKey(pair.private, passphrase), utils.parseKey(pair.public)]
+    if (!readable.some((key) => key instanceof Error)) return pair
+  }
+}
+
+const HOST_KEY = keyPair()
+const OTHER_HOST_KEY = keyPair()
+const USER_KEY = keyPair('secret')
 
 let echo: NetServer
 let target: Target

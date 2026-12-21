@@ -84,9 +84,17 @@ const PG_TRIGGER_EXECUTE = /\bexecute\b(?!\s+(?:function|procedure)\b)/i
 const PG_BODY = /\b(?:do|function|procedure|routine)\b/i
 const PIECES = /'[^\S\n\r]*(?:--[^\n\r]*)?[\n\r](?:\s|--[^\n\r]*[\n\r])*'/
 
+// A CREATE TRIGGER is one statement with no body, so a `;` in it (but at its end) means more
+// statements came along with it, where FUNCTION could again be a variable: it isn't given the
+// trigger's exemption then. That refuses a trigger with a `;` in an argument, which the user can
+// still preview.
+const LAST = /;\s*$/
+const isTrigger = (sql: string): boolean =>
+  TRIGGER.test(sql) && !sql.replace(LAST, '').includes(';')
+
 function pgDynamic(sql: string): boolean {
   return (
-    (TRIGGER.test(sql) ? PG_TRIGGER_EXECUTE : PG_EXECUTE).test(sql) ||
+    (isTrigger(sql) ? PG_TRIGGER_EXECUTE : PG_EXECUTE).test(sql) ||
     (PG_BODY.test(sql) && (sql.includes('\\') || PIECES.test(sql)))
   )
 }

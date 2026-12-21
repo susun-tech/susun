@@ -64,6 +64,24 @@ describe('reachesOutside', () => {
     }
   })
 
+  it('gives a trigger’s EXECUTE FUNCTION no pass once more statements come with it', () => {
+    const hidden =
+      "do $$declare function text := 'select dbl' || 'ink_exec(1)'; begin execute function; end$$"
+    for (const sql of [
+      `create trigger begin after insert on t for each row execute function f(); ${hidden}`,
+      `create trigger t after insert on t for each row execute function f();\n${hidden};`,
+      `create event trigger t on ddl_command_start execute function f(); ${hidden}`
+    ]) {
+      expect(reachesOutside(sql, 'postgres'), sql).toBe(true)
+    }
+    expect(
+      reachesOutside(
+        'create trigger t after insert on o for each row execute function f();\n',
+        'postgres'
+      )
+    ).toBe(false)
+  })
+
   it('lets an ordinary change script through', () => {
     expect(reachesOutside('alter table orders add column note text', 'postgres')).toBe(false)
     expect(reachesOutside("exec sp_rename 'dbo.t.a', 'b', 'COLUMN'", 'mssql')).toBe(false)

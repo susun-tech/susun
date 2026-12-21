@@ -78,6 +78,20 @@ describe.each(ALL)('every database (%s)', (type) => {
 })
 
 describe('Postgres', () => {
+  it("doesn't count blocks in a Postgres trigger, which has no body", () => {
+    const trigger = 'create trigger begin after insert on t for each row execute function f()'
+    expect(split(`${trigger}; do $$begin perform 1; end$$; select 2`, 'postgres')).toEqual([
+      trigger,
+      'do $$begin perform 1; end$$',
+      'select 2'
+    ])
+    const event = 'create event trigger begin on ddl_command_start execute function f()'
+    expect(split(`${event}; select 2`, 'postgres')).toEqual([event, 'select 2'])
+    const when =
+      'create trigger t after insert on t for each row when (case when new.a then true end) execute function f()'
+    expect(split(`${when}; select 2`, 'postgres')).toEqual([when, 'select 2'])
+  })
+
   it('takes backslashes in ordinary strings literally', () => {
     expect(split(`select 'C:\\'; select 2`, 'postgres')).toEqual([`select 'C:\\'`, 'select 2'])
   })

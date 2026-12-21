@@ -175,7 +175,10 @@ export function splitStatements(sql: string, type: DbType): Statement[] {
   const word = (w: string): void => {
     if (!headDone && head.length < HEAD_WORDS) {
       head.push(w)
-      if (head[0] === 'CREATE' && ROUTINES.has(w)) routine = true
+      // Postgres's triggers have no body (EXECUTE FUNCTION), so nothing of theirs holds a `;`:
+      // counted, a trigger or table named `begin` would take in the statements after it.
+      const hasBody = type !== 'postgres' || w === 'FUNCTION' || w === 'PROCEDURE'
+      if (head[0] === 'CREATE' && ROUTINES.has(w) && hasBody) routine = true
       if (type === 'mysql' && head.join(' ') === 'BEGIN NOT ATOMIC') {
         routine = true
         depth = 1

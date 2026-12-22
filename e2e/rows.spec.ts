@@ -63,8 +63,13 @@ test('a new row is filled in, and nothing is saved until Save', async () => {
   // The first cell outside the primary key is being edited; Tab goes on to the next.
   await add('yellow')
   await expect(page.getByText('1 row added')).toBeVisible()
+  // Each cell's editor opens some milliseconds after Tab, and keys sent sooner are lost.
+  const editor = (column: number): Locator =>
+    row('yellow').getByRole('gridcell').nth(column).getByRole('textbox')
   await page.keyboard.press('Tab')
+  await expect(editor(2)).toBeFocused()
   await page.keyboard.press('Tab')
+  await expect(editor(3)).toBeFocused()
   await page.keyboard.type('bright')
   await page.keyboard.press('Enter')
   await expect(row('yellow')).toContainText('DEFAULT')

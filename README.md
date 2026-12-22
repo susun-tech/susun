@@ -19,6 +19,27 @@ of another. You _menyusun_ books on a shelf, a _susunan_ is an arrangement, and 
 layout. It's what the app does with your data, rows stacked in a grid and tabs arranged into panes,
 and it's what the logo draws: three rows stacked in order, the top one tipped with copper.
 
+## Install
+
+On a Mac (macOS 13 or later), with [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask susun-tech/tap/susun
+```
+
+Or download an installer from the [latest release](https://github.com/susun-tech/susun/releases/latest):
+
+| System  | Download                                                                     |
+| ------- | ---------------------------------------------------------------------------- |
+| macOS   | the `.dmg`: `arm64` for Apple silicon, `x64` for Intel                       |
+| Windows | the `-setup.exe`, which isn't signed yet, so Windows may warn before it runs |
+| Linux   | the `.AppImage`, or the `.deb` for Debian and Ubuntu (both for x64)          |
+
+The Mac app is signed and notarized by Apple. However you install it, Susun can
+[update itself](#updates), and `brew upgrade` updates a copy Homebrew installed too. To remove that
+copy, run `brew uninstall --cask susun`. Adding `--zap` also deletes your saved connections, query
+history and settings.
+
 ## Features
 
 ### SQL editor
@@ -362,8 +383,8 @@ off in Settings and Susun forgets the id. A copy run from the source code sends 
 
 ## Status
 
-Susun is in active development, and installers aren't published yet: for now, build it from
-source. It's developed on macOS; Windows and Linux builds are set up with electron-builder.
+Susun is in active development. It's developed and tested on macOS; the Windows and Linux builds pass
+the automated tests but haven't been tried by hand.
 
 ## Development
 

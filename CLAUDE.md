@@ -142,7 +142,9 @@ The Mac installers are built, signed and notarized on the user's Mac (the user's
 2. `pnpm release:mac` empties `dist/`, builds both architectures (about 16 minutes), notarizes them with the `susun-notary` keychain profile, and checks the signatures and notarization of the apps and disk images. It can run while GitHub builds the others.
 3. `pnpm release:mac:upload`, once the draft exists, adds them, `latest-mac.yml` and their checksums to it and takes "(Mac files missing)" off its title.
 
-The user then publishes it by hand. Never publish it without the Mac files: Susun's updater on a Mac would find a release it can't read. The workflows' actions are pinned to commit hashes, with the version in a comment: keep them that way when updating. Check a change to one with `actionlint`.
+The user then publishes it by hand. Never publish it without the Mac files: Susun's updater on a Mac would find a release it can't read, and Homebrew's cask would have nothing to download.
+
+Homebrew: `brew install --cask susun-tech/tap/susun` reads `Casks/susun.rb` in `susun-tech/homebrew-tap`, which downloads the published release's disk images. That repository's own workflow moves the cask to the latest published release once a day; `gh workflow run update.yml --repo susun-tech/homebrew-tap` does it at once after publishing. A renamed disk image, another minimum macOS (Electron's) or a new place the app keeps files needs a change to the cask. The workflows' actions are pinned to commit hashes, with the version in a comment: keep them that way when updating. Check a change to one with `actionlint`.
 
 ## Template placeholders still to replace
 

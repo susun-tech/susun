@@ -596,9 +596,11 @@ stdin` format needs psql.
     secrets above. `ci.yml` runs the quick checks on every push.
   - Homebrew (the user's choice, 5 Dec 2026), once the macOS build is signed and notarized: a cask in
     the organization's own tap, `susun-tech/homebrew-tap` (`Casks/susun.rb`), installed with
-    `brew install --cask susun-tech/tap/susun`. The release workflow updates its version and checksums
-    when a release is published. It declares `auto_updates true`, so `brew upgrade` leaves the app to
-    its own updater (step 14), and picks the arm64 or x64 download (one URL for a universal build).
+    `brew install --cask susun-tech/tap/susun`. Written with 0.6.0 (23 Dec 2026): the tap's own daily
+    workflow moves it to the latest published release, reading its `SHA256SUMS.txt`, rather than the
+    release workflow, which would need a token for another repository. It declares `auto_updates true`,
+    so `brew upgrade` compares the installed app's own version and leaves one that updated itself
+    (step 14) alone, and picks the arm64 or x64 download (one URL for a universal build).
     The official `homebrew/cask` comes later, once Susun meets its notability rules (GitHub stars,
     forks, watchers).
 - [x] **14. Auto-updates, opt-in** — the user's choice (5 Dec 2026): users are asked before Susun ever

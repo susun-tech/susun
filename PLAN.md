@@ -136,23 +136,23 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     connection looks fine until a query hangs on it. The checks are below SQL, so they don't wake anything.
   - An in-memory SQLite database is gone with its process, so that always says so, and the next run starts a
     new, empty one.
-  Tested in the built app against Postgres 18 and MariaDB 13 (also over TLS) and SQLite, in
-  `dropped-e2e`: sessions killed idle, in a transaction, after SET and mid-query; the server's own idle timeouts
-  (`idle_session_timeout`, `wait_timeout`); a mid-script kill leaving the rest of the script unrun; the server
-  stopped and restarted (table list, table tab and Reconnect say why, then recover by themselves); Cancel
-  reaching the new connection; a kill during a save; no sessions left on the server afterwards; SQLite's
-  process killed, for a file and `:memory:`; through a proxy, a connection reset, and a network gone silent
-  (Cancel reports it after 10 s; closing the tab and Disconnect don't wait). A 50-second query and as long
-  idle stayed connected, keep-alive having started. Not tested: keep-alive noticing a really dead network,
-  which needs firewall rules (root); only that sockets get the option. A query sent after the network went, and
-  before keep-alive noticed, waits on the OS's own retransmission timeout; closing its tab works at once.
+    Tested in the built app against Postgres 18 and MariaDB 13 (also over TLS) and SQLite, in
+    `dropped-e2e`: sessions killed idle, in a transaction, after SET and mid-query; the server's own idle timeouts
+    (`idle_session_timeout`, `wait_timeout`); a mid-script kill leaving the rest of the script unrun; the server
+    stopped and restarted (table list, table tab and Reconnect say why, then recover by themselves); Cancel
+    reaching the new connection; a kill during a save; no sessions left on the server afterwards; SQLite's
+    process killed, for a file and `:memory:`; through a proxy, a connection reset, and a network gone silent
+    (Cancel reports it after 10 s; closing the tab and Disconnect don't wait). A 50-second query and as long
+    idle stayed connected, keep-alive having started. Not tested: keep-alive noticing a really dead network,
+    which needs firewall rules (root); only that sockets get the option. A query sent after the network went, and
+    before keep-alive noticed, waits on the OS's own retransmission timeout; closing its tab works at once.
 
 ## Steps
 
 - [x] **1. Prerequisites** — Node 24.22.1, pnpm 11.24.0.
 - [x] **2. Scaffold** — electron-vite `react-ts` template; `pnpm dev` opens the window.
 - [x] **3. Dependencies** — also set `nodeLinker: hoisted`, removed the Electron download mirror, and deleted
-  the template's `base.css` (its unlayered resets would override Tailwind's layered utilities).
+      the template's `base.css` (its unlayered resets would override Tailwind's layered utilities).
   - Add `better-sqlite3: true` under `allowBuilds` in `pnpm-workspace.yaml` first.
   - Main process: `pnpm add pg mysql2 better-sqlite3` and `pnpm add -D @types/pg @types/better-sqlite3`.
   - Renderer: `pnpm add zustand ag-grid-community ag-grid-react @uiw/react-codemirror @codemirror/lang-sql @codemirror/lang-json`.
@@ -160,156 +160,156 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     `electron.vite.config.ts`; put `@import "tailwindcss";` at the top of `src/renderer/src/assets/main.css`
     and remove the template's demo styles.
 - [x] **4. Folder layout** — `src/shared/types.ts`; `src/main/{ipc.ts,connections.ts,db/}`;
-  `src/renderer/src/{store,features/{connect,sidebar,query,table,json-viewer}}`. Add an `@shared` alias in all
-  three sections of `electron.vite.config.ts` and in `paths` of both `tsconfig.node.json` and `tsconfig.web.json`
-  (and include `src/shared` in both). Done: empty folders hold a `.gitkeep` (delete it when the first file lands);
-  `src/shared/types.ts` has `DB_TYPES`/`DbType`; the template's `ping` handler moved into `registerIpc()` in
-  `ipc.ts`. `connections.ts` is left for step 7 rather than added as an empty module.
+      `src/renderer/src/{store,features/{connect,sidebar,query,table,json-viewer}}`. Add an `@shared` alias in all
+      three sections of `electron.vite.config.ts` and in `paths` of both `tsconfig.node.json` and `tsconfig.web.json`
+      (and include `src/shared` in both). Done: empty folders hold a `.gitkeep` (delete it when the first file lands);
+      `src/shared/types.ts` has `DB_TYPES`/`DbType`; the template's `ping` handler moved into `registerIpc()` in
+      `ipc.ts`. `connections.ts` is left for step 7 rather than added as an empty module.
 - [x] **5. `DbClient` interface** — `src/main/db/client.ts` with `connect`, `disconnect`, `listTables`,
-  `listColumns`, `query(sql, params?)`. `TableInfo`, `ColumnInfo`, `QueryResult` (`columns`, `rows`, `rowCount`,
-  `durationMs`) in `src/shared/types.ts`. Implement `postgres.ts`, `mysql.ts`, `sqlite.ts`. Done, plus
-  `ConnectionConfig`/`TableRef` in shared types and `createClient(config)` in `src/main/db/index.ts`. Contract
-  in `CLAUDE.md`. Tested by hand against Postgres 18, MariaDB 13 and SQLite 3.53 (no test runner yet).
+      `listColumns`, `query(sql, params?)`. `TableInfo`, `ColumnInfo`, `QueryResult` (`columns`, `rows`, `rowCount`,
+      `durationMs`) in `src/shared/types.ts`. Implement `postgres.ts`, `mysql.ts`, `sqlite.ts`. Done, plus
+      `ConnectionConfig`/`TableRef` in shared types and `createClient(config)` in `src/main/db/index.ts`. Contract
+      in `CLAUDE.md`. Tested by hand against Postgres 18, MariaDB 13 and SQLite 3.53 (no test runner yet).
 - [x] **6. IPC** — `src/main/ipc.ts` keeps a `Map` of open clients by connection id and registers `ipcMain.handle`
-  for `db:connect`, `db:disconnect`, `db:listTables`, `db:listColumns`, `db:query`. Preload exposes matching
-  methods on `window.api` via `ipcRenderer.invoke`; type them in `src/preload/index.d.ts`. Done as
-  `window.api.db.*`, typed by `Api` in `src/shared/api.ts`. `connect` returns a UUID connection id, errors reach the
-  renderer as plain `Error`s with the driver's message, and a window's connections close when it closes or
-  reloads. Tested end to end in the built app over the DevTools protocol (Postgres 18, MariaDB 13, SQLite).
+      for `db:connect`, `db:disconnect`, `db:listTables`, `db:listColumns`, `db:query`. Preload exposes matching
+      methods on `window.api` via `ipcRenderer.invoke`; type them in `src/preload/index.d.ts`. Done as
+      `window.api.db.*`, typed by `Api` in `src/shared/api.ts`. `connect` returns a UUID connection id, errors reach the
+      renderer as plain `Error`s with the driver's message, and a window's connections close when it closes or
+      reloads. Tested end to end in the built app over the DevTools protocol (Postgres 18, MariaDB 13, SQLite).
 - [x] **7. Saved connections** — SQLite file under `app.getPath('userData')` via `better-sqlite3`; encrypt
-  passwords with `safeStorage.encryptString()`. Done as `src/main/connections.ts` (`susun.db`, one
-  `connections` table, `pragma user_version` migrations) and `api.connections.list/save/remove`. Uses the async
-  `safeStorage` calls instead, which don't block the main process during a keychain prompt and re-encrypt after
-  a key rotation. Passwords come back decrypted to the renderer. Tested end to end in the built app with a
-  scratch userData folder and the mock keychain: round trips, update, restart, a corrupted password, a saved
-  Postgres config connecting. Not tested against the real Keychain.
+      passwords with `safeStorage.encryptString()`. Done as `src/main/connections.ts` (`susun.db`, one
+      `connections` table, `pragma user_version` migrations) and `api.connections.list/save/remove`. Uses the async
+      `safeStorage` calls instead, which don't block the main process during a keychain prompt and re-encrypt after
+      a key rotation. Passwords come back decrypted to the renderer. Tested end to end in the built app with a
+      scratch userData folder and the mock keychain: round trips, update, restart, a corrupted password, a saved
+      Postgres config connecting. Not tested against the real Keychain.
 - [x] **8. App shell** — `App.tsx` renders `ConnectScreen` or `Workspace` from state. Connect screen: saved list +
-  form (type, host, port, user, password, database, SSL mode defaulting to Off; file path for SQLite) + Test and
-  Connect. Label Require as not protecting against a man in the middle. Workspace: tables
-  left, tab bar + active tab centre, JSON viewer right. Tabs in a Zustand store `{ tabs, activeId }`, each tab
-  `{ type: 'query', sql }` or `{ type: 'table', table }`. Saved connections: `list()` gives each full config,
-  so the form edits it directly and Connect passes it to `api.db.connect`. Every non-empty password is saved; a
-  "don't save password" option would need a password prompt on connect (and is the only way to save at all on
-  Linux without a keyring, where `save` throws). Done. Also: `api.dialog.openSqliteFile()` for the file picker,
-  double-click on a saved connection connects, a two-click delete, and per-database-type accent colours (see
-  CLAUDE.md). The query tab is a plain text area and the table tab lists the table's columns, until steps 9
-  and 11; the row panel is a placeholder (step 12) that the header button hides. Replaced the template's demo UI
-  and `ping` handler; the window is now 1280x800 (min 960x600). Tested by driving the built app over the
-  DevTools protocol, with screenshots in light and dark; the native file picker is untested.
-  Not done: resizable side panels (since done, under step 10), keyboard shortcuts for tabs (Cmd+W would need a
-  custom app menu, since the default menu closes the window), and noticing a dropped connection (since done:
-  see "Decided").
+      form (type, host, port, user, password, database, SSL mode defaulting to Off; file path for SQLite) + Test and
+      Connect. Label Require as not protecting against a man in the middle. Workspace: tables
+      left, tab bar + active tab centre, JSON viewer right. Tabs in a Zustand store `{ tabs, activeId }`, each tab
+      `{ type: 'query', sql }` or `{ type: 'table', table }`. Saved connections: `list()` gives each full config,
+      so the form edits it directly and Connect passes it to `api.db.connect`. Every non-empty password is saved; a
+      "don't save password" option would need a password prompt on connect (and is the only way to save at all on
+      Linux without a keyring, where `save` throws). Done. Also: `api.dialog.openSqliteFile()` for the file picker,
+      double-click on a saved connection connects, a two-click delete, and per-database-type accent colours (see
+      CLAUDE.md). The query tab is a plain text area and the table tab lists the table's columns, until steps 9
+      and 11; the row panel is a placeholder (step 12) that the header button hides. Replaced the template's demo UI
+      and `ping` handler; the window is now 1280x800 (min 960x600). Tested by driving the built app over the
+      DevTools protocol, with screenshots in light and dark; the native file picker is untested.
+      Not done: resizable side panels (since done, under step 10), keyboard shortcuts for tabs (Cmd+W would need a
+      custom app menu, since the default menu closes the window), and noticing a dropped connection (since done:
+      see "Decided").
 - [x] **9. Query tab** — in four parts, each committed on its own.
   - [x] **9a. Editor and results** — CodeMirror with `sql()`; Cmd+Enter runs the selection or whole editor.
-    Results in AG Grid with row count and run time; show database errors in place of the grid. Register AG
-    Grid modules once in `main.tsx` with `ModuleRegistry.registerModules([AllCommunityModule])`. Rows arrive
-    as arrays: give each grid column the index as its `field` (or a `valueGetter`), not the column name, which
-    may repeat. Only the active tab is mounted, so keep each tab's last result in the tabs store (or keep tabs
-    mounted), or switching tabs throws it away. Done: `QueryTab` (editor, a bar with Run and
-    the run's status, results) with a draggable, keyboard-resizable split; `ResultGrid` shows NULL in muted
-    italics (unlike the text 'NULL'), binary as hex (first 32 bytes) and JSON as text, and sizes columns to
-    their contents up to 360 px. Dates and times now arrive as strings as the database formats them (see
-    CLAUDE.md). Tested in the built app against Postgres 18, MariaDB 13 and SQLite. Not done: completing
-    table and column names (the editor completes keywords only). A row limit came in 9d.
+        Results in AG Grid with row count and run time; show database errors in place of the grid. Register AG
+        Grid modules once in `main.tsx` with `ModuleRegistry.registerModules([AllCommunityModule])`. Rows arrive
+        as arrays: give each grid column the index as its `field` (or a `valueGetter`), not the column name, which
+        may repeat. Only the active tab is mounted, so keep each tab's last result in the tabs store (or keep tabs
+        mounted), or switching tabs throws it away. Done: `QueryTab` (editor, a bar with Run and
+        the run's status, results) with a draggable, keyboard-resizable split; `ResultGrid` shows NULL in muted
+        italics (unlike the text 'NULL'), binary as hex (first 32 bytes) and JSON as text, and sizes columns to
+        their contents up to 360 px. Dates and times now arrive as strings as the database formats them (see
+        CLAUDE.md). Tested in the built app against Postgres 18, MariaDB 13 and SQLite. Not done: completing
+        table and column names (the editor completes keywords only). A row limit came in 9d.
   - [x] **9b. Scripts** — the splitter in `src/shared/` (quotes, comments and identifiers per database,
-    Postgres dollar quoting, MySQL `DELIMITER`, trigger and procedure bodies), with Vitest as the test runner.
-    A result tab per statement that returns rows, a one-line summary for the rest, and an error that names
-    the failing statement and its line. Done: `splitStatements` in `src/shared/split.ts` with 54
-    Vitest cases; the results pane shows a tab per statement with rows and a Statements list (line, first
-    line of SQL, outcome, time; a line number selects that statement in the editor; the failing statement's
-    error under it). Until one is picked, a finished script shows its last rows, a failed one the list.
-    Tested in the built app by restoring a `pg_dump --inserts` (533 statements: plpgsql trigger, `BEGIN
-    ATOMIC` function) and a `mariadb-dump --routines --triggers` (84 statements: `DELIMITER ;;` trigger and
-    procedure) into empty databases, and a SQLite trigger script. Not handled: psql meta-commands (`\connect`,
-    and the `\restrict` lines pg_dump 18 writes) go to the server and fail; pg_dump's default `COPY ... FROM
-    stdin` format needs psql.
+        Postgres dollar quoting, MySQL `DELIMITER`, trigger and procedure bodies), with Vitest as the test runner.
+        A result tab per statement that returns rows, a one-line summary for the rest, and an error that names
+        the failing statement and its line. Done: `splitStatements` in `src/shared/split.ts` with 54
+        Vitest cases; the results pane shows a tab per statement with rows and a Statements list (line, first
+        line of SQL, outcome, time; a line number selects that statement in the editor; the failing statement's
+        error under it). Until one is picked, a finished script shows its last rows, a failed one the list.
+        Tested in the built app by restoring a `pg_dump --inserts` (533 statements: plpgsql trigger, `BEGIN
+ATOMIC` function) and a `mariadb-dump --routines --triggers` (84 statements: `DELIMITER ;;` trigger and
+        procedure) into empty databases, and a SQLite trigger script. Not handled: psql meta-commands (`\connect`,
+        and the `\restrict` lines pg_dump 18 writes) go to the server and fail; pg_dump's default `COPY ... FROM
+stdin` format needs psql.
   - [x] **9c. Cancel** — first check that killing a utility process is immediate while it is inside a
-    long native SQLite call (the 10-second query test). Then SQLite in a `utilityProcess`, and
-    `api.db.cancel(connectionId)` for all three; Cancel also stops a script. Done. Measured first in a
-    bare Electron app: killing the process exited 5–14 ms after the kill, mid-query; a large insert
-    killed midway left the file passing `integrity_check` with the insert rolled back, in both rollback
-    and WAL journal modes. In the app, Run becomes Cancel while a run is going; closing a tab cancels
-    its query, and Postgres and MySQL `disconnect` cancel first. Tested in the built app: Postgres and
-    SQLite queries stop within milliseconds of Cancel and the connection keeps working (a SQLite temp
-    table is gone afterwards, as the message says); closing a tab mid-`pg_sleep` leaves nothing running on
-    the server; disconnecting or quitting during a long SQLite query takes about 0.2 s (it used to wait for
-    the query). MariaDB's `BENCHMARK()` stops early on `KILL QUERY` but returns a row, so a run Cancel was
-    asked for shows as cancelled even when its last statement returned. Not done: a keyboard shortcut for
-    Cancel.
+        long native SQLite call (the 10-second query test). Then SQLite in a `utilityProcess`, and
+        `api.db.cancel(connectionId)` for all three; Cancel also stops a script. Done. Measured first in a
+        bare Electron app: killing the process exited 5–14 ms after the kill, mid-query; a large insert
+        killed midway left the file passing `integrity_check` with the insert rolled back, in both rollback
+        and WAL journal modes. In the app, Run becomes Cancel while a run is going; closing a tab cancels
+        its query, and Postgres and MySQL `disconnect` cancel first. Tested in the built app: Postgres and
+        SQLite queries stop within milliseconds of Cancel and the connection keeps working (a SQLite temp
+        table is gone afterwards, as the message says); closing a tab mid-`pg_sleep` leaves nothing running on
+        the server; disconnecting or quitting during a long SQLite query takes about 0.2 s (it used to wait for
+        the query). MariaDB's `BENCHMARK()` stops early on `KILL QUERY` but returns a row, so a run Cancel was
+        asked for shows as cancelled even when its last statement returned. Not done: a keyboard shortcut for
+        Cancel.
   - [x] **9d. Row limit** — each statement keeps its first 10,000 rows (`ROW_LIMIT`), and the status says so:
-    "Stopped after 10,000 rows" for a Postgres or SQLite SELECT, which stops running at the limit (a function it
-    calls that changes data runs for only the first 10,001 rows: tested); "First 10,000 rows" for an
-    INSERT/UPDATE/DELETE ... RETURNING, which has made all its changes; "First 10,000 of 2,000,000 rows" on
-    MySQL, which reads every row anyway. A tooltip says which happened and why. Postgres reads through
-    `pg-cursor` (new dependency) and SQLite steps row by row, both stopping at the limit; MySQL streams and
-    drops the rest (see CLAUDE.md). Measured with a 2-million-row select through `window.api`: before, 47 s
-    until the renderer had the rows (1.4 s of it in the driver, the rest copying them over IPC), with peak
-    memory of 576 MB in the main process and 728 MB in the renderer; after, 0.16 s on Postgres and 0.8 s on
-    MariaDB, with no growth in the renderer and at most 13 MB in the main process. Tested in the built app
-    against Postgres 18, MariaDB 13 and SQLite (and `stopsAtLimit` in Vitest): exactly 10,000 rows isn't marked
-    as cut short, 10,001 is; a DELETE ... RETURNING of 25,000 rows (and a Postgres data-modifying CTE, and a
-    MariaDB and SQLite INSERT ... RETURNING) still changes all 25,000; types, params, transactions across calls,
-    VACUUM and CREATE INDEX CONCURRENTLY work through the cursor; Cancel works during a Postgres cursor read and
-    while MariaDB streams 100 million rows.
+        "Stopped after 10,000 rows" for a Postgres or SQLite SELECT, which stops running at the limit (a function it
+        calls that changes data runs for only the first 10,001 rows: tested); "First 10,000 rows" for an
+        INSERT/UPDATE/DELETE ... RETURNING, which has made all its changes; "First 10,000 of 2,000,000 rows" on
+        MySQL, which reads every row anyway. A tooltip says which happened and why. Postgres reads through
+        `pg-cursor` (new dependency) and SQLite steps row by row, both stopping at the limit; MySQL streams and
+        drops the rest (see CLAUDE.md). Measured with a 2-million-row select through `window.api`: before, 47 s
+        until the renderer had the rows (1.4 s of it in the driver, the rest copying them over IPC), with peak
+        memory of 576 MB in the main process and 728 MB in the renderer; after, 0.16 s on Postgres and 0.8 s on
+        MariaDB, with no growth in the renderer and at most 13 MB in the main process. Tested in the built app
+        against Postgres 18, MariaDB 13 and SQLite (and `stopsAtLimit` in Vitest): exactly 10,000 rows isn't marked
+        as cut short, 10,001 is; a DELETE ... RETURNING of 25,000 rows (and a Postgres data-modifying CTE, and a
+        MariaDB and SQLite INSERT ... RETURNING) still changes all 25,000; types, params, transactions across calls,
+        VACUUM and CREATE INDEX CONCURRENTLY work through the cursor; Cancel works during a Postgres cursor read and
+        while MariaDB streams 100 million rows.
 - [x] **10. Panes and sessions** — in five parts, each committed on its own (see "Decided").
   - [x] **10a. A session per query tab** — `api.db.openSession`/`closeSession`; `query` and `cancel` take a
-    session id (or a connection id, for the connection's own session). A query tab opens its session on its
-    first run and closes it with the tab, which stops a query still running there; disconnecting or closing
-    the window closes them all. The status says "Connecting…" while a tab's session opens; if it can't open,
-    "Couldn't connect" and the server's error, with nothing run (the next run tries again). Cancel while
-    connecting stops the run once the session is open. An in-memory SQLite database (`:memory:`) has only
-    the connection's session, which its tabs share. Tested in the built app against Postgres 18, MariaDB 13
-    and SQLite, checking the server's own list of sessions: one session after connecting, one more per query
-    tab that has run; a 1 s query in one tab finished in 1 s while another tab ran a 3 s one; Cancel in one
-    tab left the other tab's query running to the end; a row inserted in a tab's open transaction wasn't
-    seen by another tab until COMMIT; `SET`, MySQL `USE` and SQLite temp tables stayed in their tab, and a
-    temp table survived a SQLite Cancel in another tab; closing a tab mid-query ended its session and the
-    query on the server; reloading and disconnecting (also mid-query) closed every session; a role limited
-    to one connection showed "Couldn't connect: too many connections for role" in its tab while the sidebar
-    worked; a SQLite write behind another tab's open write transaction failed after 5.4 s with "database is
-    locked", and worked after that tab committed. The step 9 tests still pass, including both dump restores.
-    Not done: noticing a session that died (a server restart, a network drop, a serverless database scaling
-    to zero); the tab then showed the driver's error on each run until it was closed, as the connection's own
-    session did (since done: see "Decided").
+        session id (or a connection id, for the connection's own session). A query tab opens its session on its
+        first run and closes it with the tab, which stops a query still running there; disconnecting or closing
+        the window closes them all. The status says "Connecting…" while a tab's session opens; if it can't open,
+        "Couldn't connect" and the server's error, with nothing run (the next run tries again). Cancel while
+        connecting stops the run once the session is open. An in-memory SQLite database (`:memory:`) has only
+        the connection's session, which its tabs share. Tested in the built app against Postgres 18, MariaDB 13
+        and SQLite, checking the server's own list of sessions: one session after connecting, one more per query
+        tab that has run; a 1 s query in one tab finished in 1 s while another tab ran a 3 s one; Cancel in one
+        tab left the other tab's query running to the end; a row inserted in a tab's open transaction wasn't
+        seen by another tab until COMMIT; `SET`, MySQL `USE` and SQLite temp tables stayed in their tab, and a
+        temp table survived a SQLite Cancel in another tab; closing a tab mid-query ended its session and the
+        query on the server; reloading and disconnecting (also mid-query) closed every session; a role limited
+        to one connection showed "Couldn't connect: too many connections for role" in its tab while the sidebar
+        worked; a SQLite write behind another tab's open write transaction failed after 5.4 s with "database is
+        locked", and worked after that tab committed. The step 9 tests still pass, including both dump restores.
+        Not done: noticing a session that died (a server restart, a network drop, a serverless database scaling
+        to zero); the tab then showed the driver's error on each run until it was closed, as the connection's own
+        session did (since done: see "Decided").
   - [x] **10b. Split panes** — the tabs store holds a tree of panes (`store/panes.ts`), each with its tabs and
-    active tab; splits run side by side or one above another, nested, with draggable splitters (also moved
-    with the arrow keys; a pane isn't resized below 160 px wide or 100 px tall). One pane is focused (the
-    accent line on its active tab): New query and the sidebar act on it. As in VS Code, Split (the tab bar's
-    button, Alt-click for down, `Cmd+\`, or the tab's right-click menu) opens a copy of the tab in a new pane:
-    a query tab with the same SQL, or the same table; "Move to a new pane on the right / below" in the menu
-    moves it instead. New panes in a split of equal panes even them out, otherwise they take half the pane
-    split (VS Code's default). `Cmd+1` to `Cmd+9` focus a pane. Closing a pane's last tab removes the pane.
-    Opening a table already open in another pane goes to that pane. The editor's share of a query tab is now
-    per tab (new ones start with the last share set); `store/layout.ts` is gone. Tested in the built app
-    against Postgres: two queries in two panes ran at once (two 2 s queries done in 2.0 s); split, move,
-    the menu (moves disabled for a pane's only tab; Escape closes it), a query still running when its tab
-    moved to a new pane finished there, `Cmd+1`/`Cmd+3`/`Cmd+\`, dragging and arrow keys on a splitter,
-    closing a pane's only tab (its session closed too), and disconnecting back to one empty pane; the tree
-    functions have 11 unit tests. The 10a session tests and the 9a query tests still pass.
+        active tab; splits run side by side or one above another, nested, with draggable splitters (also moved
+        with the arrow keys; a pane isn't resized below 160 px wide or 100 px tall). One pane is focused (the
+        accent line on its active tab): New query and the sidebar act on it. As in VS Code, Split (the tab bar's
+        button, Alt-click for down, `Cmd+\`, or the tab's right-click menu) opens a copy of the tab in a new pane:
+        a query tab with the same SQL, or the same table; "Move to a new pane on the right / below" in the menu
+        moves it instead. New panes in a split of equal panes even them out, otherwise they take half the pane
+        split (VS Code's default). `Cmd+1` to `Cmd+9` focus a pane. Closing a pane's last tab removes the pane.
+        Opening a table already open in another pane goes to that pane. The editor's share of a query tab is now
+        per tab (new ones start with the last share set); `store/layout.ts` is gone. Tested in the built app
+        against Postgres: two queries in two panes ran at once (two 2 s queries done in 2.0 s); split, move,
+        the menu (moves disabled for a pane's only tab; Escape closes it), a query still running when its tab
+        moved to a new pane finished there, `Cmd+1`/`Cmd+3`/`Cmd+\`, dragging and arrow keys on a splitter,
+        closing a pane's only tab (its session closed too), and disconnecting back to one empty pane; the tree
+        functions have 11 unit tests. The 10a session tests and the 9a query tests still pass.
   - [x] **10c. Maximize a pane** — as in VS Code: a pane fills the tab area until restored (a tab bar button
-    shown when there are several panes, double-clicking a tab, or the tab menu). The other panes stay
-    mounted but hidden, so their editors and grids keep their state. Focusing another pane, splitting, or
-    closing the pane restores the layout. No keyboard shortcut yet (VS Code's is the chord Cmd+K Cmd+M).
-    Also fixes a 10b bug found while testing it: a pane whose place in the tree changed (the pane being
-    split, which moves into a new split) was remounted, losing its editor's undo history and cursor and its
-    grid's scroll. Panes are now one flat list keyed by id, absolutely positioned from the tree, so they
-    never remount. Tested in the built app: the maximized pane filled the tab area (752x728) with the others
-    hidden and no splitters; the grid kept its scroll and the editors their undo history (Cmd+Z after a
-    split and after maximizing undid an earlier edit); the button, double-click and menu item toggle it;
-    Cmd+3, splitting and closing the maximized pane's last tab restored the layout; with one pane the
-    button is hidden and the menu item disabled. The 10a, 10b and step 9 tests still pass.
+        shown when there are several panes, double-clicking a tab, or the tab menu). The other panes stay
+        mounted but hidden, so their editors and grids keep their state. Focusing another pane, splitting, or
+        closing the pane restores the layout. No keyboard shortcut yet (VS Code's is the chord Cmd+K Cmd+M).
+        Also fixes a 10b bug found while testing it: a pane whose place in the tree changed (the pane being
+        split, which moves into a new split) was remounted, losing its editor's undo history and cursor and its
+        grid's scroll. Panes are now one flat list keyed by id, absolutely positioned from the tree, so they
+        never remount. Tested in the built app: the maximized pane filled the tab area (752x728) with the others
+        hidden and no splitters; the grid kept its scroll and the editors their undo history (Cmd+Z after a
+        split and after maximizing undid an earlier edit); the button, double-click and menu item toggle it;
+        Cmd+3, splitting and closing the maximized pane's last tab restored the layout; with one pane the
+        button is hidden and the menu item disabled. The 10a, 10b and step 9 tests still pass.
   - [x] **Resizable side panels** (asked for after 10c) — the saved connections list, the tables list and the
-    row panel: drag the line at their inner edge, or focus it and use the arrow keys (16 px a press);
-    double-clicking it restores the default width. `components/SidePanel.tsx`; the widths are in
-    `store/layout.ts`, kept in localStorage between launches. Minimums: connections 180 px, tables 160 px,
-    row 200 px. The main area beside them keeps at least 400 px, so a drag stops there, and in a narrower
-    window the panels shrink first, down to their minimums. Also: the window's background now matches the
-    theme, so a quick resize of the window no longer shows white strips in dark mode. Tested in the built
-    app: drags, the minimums and the 400 px limit, keys, double-click, the widths surviving a reload and the
-    row panel being hidden and shown, the panels giving way at 960 px wide, and the tables list's edge
-    taking the pointer over the editor's gutter, which has its own z-index.
+        row panel: drag the line at their inner edge, or focus it and use the arrow keys (16 px a press);
+        double-clicking it restores the default width. `components/SidePanel.tsx`; the widths are in
+        `store/layout.ts`, kept in localStorage between launches. Minimums: connections 180 px, tables 160 px,
+        row 200 px. The main area beside them keeps at least 400 px, so a drag stops there, and in a narrower
+        window the panels shrink first, down to their minimums. Also: the window's background now matches the
+        theme, so a quick resize of the window no longer shows white strips in dark mode. Tested in the built
+        app: drags, the minimums and the 400 px limit, keys, double-click, the widths surviving a reload and the
+        row panel being hidden and shown, the panels giving way at 960 px wide, and the tables list's edge
+        taking the pointer over the editor's gutter, which has its own z-index.
   - [x] **Design review fixes** (from a review against design-engineering principles; the user chose fixes 1-5
-    together, then 6 on its own) —
+        together, then 6 on its own) —
     1. Disconnect asks for a second click ("Close 2 query tabs and disconnect") when a query tab has SQL or a
        running query; clicking elsewhere or Escape takes it back. Closing a query tab or the window still
        loses its SQL with no warning or undo.
@@ -322,45 +322,45 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
        driver's message beneath (`src/main/db/errors.ts`). Testing them found that pg pointed at a MySQL or
        MariaDB port threw inside its socket handler, uncatchable, which in the main process would have been
        an uncaught exception and a connect that never settled; a guarded socket now fails the connect.
-    Tested in the built app: refused, host not found, Postgres to the MariaDB port, MySQL to the Postgres
-    port (10 s timeout) and a bad password (unchanged); button, option and tab widths before and during
-    each state; 14 tabs and 30 result tabs scrolled to the selected one; no "Loading tables…" on reload;
-    Disconnect with real mouse clicks. The 10a-10c, 9a and 9c tests still pass.
+       Tested in the built app: refused, host not found, Postgres to the MariaDB port, MySQL to the Postgres
+       port (10 s timeout) and a bad password (unchanged); button, option and tab widths before and during
+       each state; 14 tabs and 30 result tabs scrolled to the selected one; no "Loading tables…" on reload;
+       Disconnect with real mouse clicks. The 10a-10c, 9a and 9c tests still pass.
   - [x] **Keyboard navigation** (design review fix 6) — a tab bar, a script's result tabs and the tables list
-    are each one Tab stop (`components/roving.ts`): the arrow keys, Home and End move within them. In a tab
-    bar the arrows move the focus and Enter opens the tab (opening one focuses its editor, which would end
-    the arrowing); Delete or Backspace closes the focused tab, since the close buttons aren't Tab stops; the
-    result tabs show the result as the arrows reach it. In the tables list Down and Up move, Up from the
-    first table returns to the filter, and in the filter Down enters the list and Enter opens the only
-    match (or, with several, goes to the first). A tab menu choice returns the focus to the tab before it
-    runs, and Split, Move and Close then focus the pane they leave active, as Cmd+\ does. Tested in the
-    built app with real key presses; the 10b, 10c and fixes 1-5 tests still pass.
+        are each one Tab stop (`components/roving.ts`): the arrow keys, Home and End move within them. In a tab
+        bar the arrows move the focus and Enter opens the tab (opening one focuses its editor, which would end
+        the arrowing); Delete or Backspace closes the focused tab, since the close buttons aren't Tab stops; the
+        result tabs show the result as the arrows reach it. In the tables list Down and Up move, Up from the
+        first table returns to the filter, and in the filter Down enters the list and Enter opens the only
+        match (or, with several, goes to the first). A tab menu choice returns the focus to the tab before it
+        runs, and Split, Move and Close then focus the pane they leave active, as Cmd+\ does. Tested in the
+        built app with real key presses; the 10b, 10c and fixes 1-5 tests still pass.
   - [x] **Title bar in the theme** (asked for after the design fixes) — macOS can't recolour its title bar, so
-    on macOS the window has none (`titleBarStyle: 'hidden'`) and the page's 40 px top band takes its place:
-    the workspace header (with "Susun" centred in it, as a window title is), or on the connect screen the
-    sidebar's name row and an empty band over the form.
-    The traffic lights sit at (14, 13) in its first 80 px; the band drags the window, and what's clickable
-    in it is marked no-drag. Windows and Linux keep their system title bar. Tested in the built app: no
-    title bar (content starts at the window's top), the bands' sizes and drag regions, the header's buttons
-    and the side panel's edge left clickable. Not checked by eye in the test, since the traffic lights
-    aren't in page screenshots. Not done: in macOS full screen the lights hide but the 80 px stays empty.
+        on macOS the window has none (`titleBarStyle: 'hidden'`) and the page's 40 px top band takes its place:
+        the workspace header (with "Susun" centred in it, as a window title is), or on the connect screen the
+        sidebar's name row and an empty band over the form.
+        The traffic lights sit at (14, 13) in its first 80 px; the band drags the window, and what's clickable
+        in it is marked no-drag. Windows and Linux keep their system title bar. Tested in the built app: no
+        title bar (content starts at the window's top), the bands' sizes and drag regions, the header's buttons
+        and the side panel's edge left clickable. Not checked by eye in the test, since the traffic lights
+        aren't in page screenshots. Not done: in macOS full screen the lights hide but the 80 px stays empty.
   - [x] **Run row** (asked for after the title bar) — the bar between editor and results was a full-width
-    strip with a fill and borders; the run status and the Run (or Cancel) button now sit along the editor's
-    foot in its own colour, status on the left and Run on the right, above a single line that drags to
-    resize (it was the strip's top edge). Tested in the built app: no fill or borders, Run 8 px from the
-    pane's edge, the line following a 100 px drag; the 9a, fixes and keyboard tests still pass.
+        strip with a fill and borders; the run status and the Run (or Cancel) button now sit along the editor's
+        foot in its own colour, status on the left and Run on the right, above a single line that drags to
+        resize (it was the strip's top edge). Tested in the built app: no fill or borders, Run 8 px from the
+        pane's edge, the line following a 100 px drag; the 9a, fixes and keyboard tests still pass.
   - [x] **10d. Drag tabs** — reorder within a tab bar, move to another pane, or drop on a pane's edge to split.
-    Tabs drag with HTML drag and drop (data type `application/x-susun-tab`; `store/drag.ts` says which tab
-    is being dragged). A tab bar shows an accent line where the tab would land (before the tab whose middle is
-    past the pointer, or after the last) and moves it there (`moveTab`, a reorder in its own pane). While a tab
-    is dragged, each pane's content gets a layer over its editor or grid (which would otherwise take the drag)
-    with drop zones: the outer quarter on each side splits the pane there (`moveTabToSide`), shading the half
-    the new pane would take; the middle moves the tab into the pane. A drop that would change nothing (a tab
-    onto its own pane's middle, or a pane's only tab onto its edge) shows no zone. A pane a tab leaves empty
-    is removed. Unit tests for both moves; tested in the built app with real drags (started with the mouse,
-    intercepted and delivered with `Input.dispatchDragEvent`): reordering both ways with the line showing,
-    splitting at an edge with the zone showing, moving onto another pane's tab bar and into another pane's
-    middle (removing the emptied pane), splitting downwards, and a pane's only tab over its own edge.
+        Tabs drag with HTML drag and drop (data type `application/x-susun-tab`; `store/drag.ts` says which tab
+        is being dragged). A tab bar shows an accent line where the tab would land (before the tab whose middle is
+        past the pointer, or after the last) and moves it there (`moveTab`, a reorder in its own pane). While a tab
+        is dragged, each pane's content gets a layer over its editor or grid (which would otherwise take the drag)
+        with drop zones: the outer quarter on each side splits the pane there (`moveTabToSide`), shading the half
+        the new pane would take; the middle moves the tab into the pane. A drop that would change nothing (a tab
+        onto its own pane's middle, or a pane's only tab onto its edge) shows no zone. A pane a tab leaves empty
+        is removed. Unit tests for both moves; tested in the built app with real drags (started with the mouse,
+        intercepted and delivered with `Input.dispatchDragEvent`): reordering both ways with the line showing,
+        splitting at an edge with the zone showing, moving onto another pane's tab bar and into another pane's
+        middle (removing the emptied pane), splitting downwards, and a pane's only tab over its own edge.
   - [x] **Save prompts, query files and Settings** (asked for after the Run row; see "Decided") —
     - An app menu (`menu.ts`): Settings… (Cmd+,); File: New Query (Cmd+T), Open… (Cmd+O), Save (Cmd+S), Save
       As… (Cmd+Shift+S), Close Tab (Cmd+W; with no tab, or in Settings, it closes the window), Close Window
@@ -379,15 +379,15 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - Settings: a `settings` table in susun.db (migration 2; `store.ts` now holds the migrations) and a
       Settings window with one setting, "Ask to save a query tab's SQL before closing it", which "Don't ask
       again" turns off and every window hears about at once.
-    Tested in the built app, with the main process's dialogs replaced by stubs from its inspector: each
-    prompt's text and buttons and each answer (Cancel, Save, Save with the Save dialog cancelled, Don't Save,
-    Save All stopping at a cancelled dialog, "Don't ask again"), Open, Cmd+S, Save As, the Settings window
-    showing and changing the setting, Cmd+W there, Disconnect, closing the window and quitting (cancelled,
-    then not; then a window closed after a cancelled quit closing only itself, which first quit the app: a
-    bug the test found), and quitting with nothing unsaved. The 9a, 9c, 10a-10c, fixes and keyboard tests
-    still pass with the prompt turned off. Not done: a running query on a tab whose SQL is saved closes with
-    no prompt (Disconnect's old confirmation asked about it), and a query tab's SQL still isn't kept when
-    the app quits without saving.
+      Tested in the built app, with the main process's dialogs replaced by stubs from its inspector: each
+      prompt's text and buttons and each answer (Cancel, Save, Save with the Save dialog cancelled, Don't Save,
+      Save All stopping at a cancelled dialog, "Don't ask again"), Open, Cmd+S, Save As, the Settings window
+      showing and changing the setting, Cmd+W there, Disconnect, closing the window and quitting (cancelled,
+      then not; then a window closed after a cancelled quit closing only itself, which first quit the app: a
+      bug the test found), and quitting with nothing unsaved. The 9a, 9c, 10a-10c, fixes and keyboard tests
+      still pass with the prompt turned off. Not done: a running query on a tab whose SQL is saved closes with
+      no prompt (Disconnect's old confirmation asked about it), and a query tab's SQL still isn't kept when
+      the app quits without saving.
   - [x] **Sidebar views and the connection bar** (asked for after the save prompts; see "Decided") —
     - An activity bar at the left of the sidebar picks Tables, Saved queries or Recent queries (kept in
       localStorage); arrow keys move between them. The views stay mounted while hidden.
@@ -404,155 +404,155 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - Main process: migration 3 (`connections.last_used`, `query_files`, `query_history`), `library.ts`,
       `api.history`, and `api.files.list/readSql/forget`; `api.db.connect` takes the saved connection's id.
     - The top bar keeps only the row panel button.
-    Tested in the built app (dialogs stubbed): history entries and their summaries, filtering, opening one;
-    Save and Open adding files, reopening from the list, a deleted file shown as missing, removing one; the
-    menu's position above the bar, the submenu on hover and from the keyboard, Escape closing the submenu
-    then the menu; switching with an unsaved tab (prompt, then a fresh workspace, a separate history, and
-    the recent order updated); switching to a server that's down; Edit connection; Disconnect. The 9a, 9c,
-    10a-10c, fixes, keyboard and save-prompt tests pass with their selectors updated (the sessions test
-    once stopped partway and didn't again in three reruns).
+      Tested in the built app (dialogs stubbed): history entries and their summaries, filtering, opening one;
+      Save and Open adding files, reopening from the list, a deleted file shown as missing, removing one; the
+      menu's position above the bar, the submenu on hover and from the keyboard, Escape closing the submenu
+      then the menu; switching with an unsaved tab (prompt, then a fresh workspace, a separate history, and
+      the recent order updated); switching to a server that's down; Edit connection; Disconnect. The 9a, 9c,
+      10a-10c, fixes, keyboard and save-prompt tests pass with their selectors updated (the sessions test
+      once stopped partway and didn't again in three reruns).
   - [x] **Lucide icons and shadcn/ui components** (asked for after the sidebar; see "Decided") — the 17 icons
-    are Lucide's (`lucide-react`), still named in `components/icons.tsx`. shadcn/ui (CLI 4.23, the `base-nova`
-    style on Base UI 1.9) replaces the hand-made menu: each tab's right-click menu is its ContextMenu, the
-    connection bar's menu its DropdownMenu (with a submenu for Switch connection); icon buttons, the
-    activity bar and Run/Cancel have its Tooltip (400 ms before the first, then at once); the Settings
-    checkbox is its Switch. The components are restyled to Susun's tokens and sizes, without animations.
-    `cn` (clsx, tailwind-merge) now lets a caller's classes override a component's. Kept as they were:
-    buttons, inputs, the segmented pickers, side panels and pane splits, tab bars. Tested in the built app:
-    tooltip timing and placement; the tab menu's items, disabled ones, Split right moving the focus to the
-    new pane, the keyboard (Down, Enter, Escape returning the focus); the connection menu above the bar,
-    its submenu on hover and with Right and Left, Escape a level at a time, Disconnect; the Settings switch.
-    All earlier tests pass. Once, choosing Maximize pane with Enter left the menu open on "Restore panes";
-    it didn't happen again in four reruns and three focused attempts.
+        are Lucide's (`lucide-react`), still named in `components/icons.tsx`. shadcn/ui (CLI 4.23, the `base-nova`
+        style on Base UI 1.9) replaces the hand-made menu: each tab's right-click menu is its ContextMenu, the
+        connection bar's menu its DropdownMenu (with a submenu for Switch connection); icon buttons, the
+        activity bar and Run/Cancel have its Tooltip (400 ms before the first, then at once); the Settings
+        checkbox is its Switch. The components are restyled to Susun's tokens and sizes, without animations.
+        `cn` (clsx, tailwind-merge) now lets a caller's classes override a component's. Kept as they were:
+        buttons, inputs, the segmented pickers, side panels and pane splits, tab bars. Tested in the built app:
+        tooltip timing and placement; the tab menu's items, disabled ones, Split right moving the focus to the
+        new pane, the keyboard (Down, Enter, Escape returning the focus); the connection menu above the bar,
+        its submenu on hover and with Right and Left, Escape a level at a time, Disconnect; the Settings switch.
+        All earlier tests pass. Once, choosing Maximize pane with Enter left the menu open on "Restore panes";
+        it didn't happen again in four reruns and three focused attempts.
   - [x] **Tables as a tree** (asked for after the hand cursor) — the Tables view has a header ("TABLES"
-    with the count, or "3/10" while filtering; Close all or Open all schemas; Reload) and a folder for each
-    Postgres schema, with its table count, which opens and closes; tables and views have their own icons.
-    Schemas start open and stay as the user leaves them; while filtering every match shows. MySQL and SQLite
-    tables have no schema, so they stay a flat list. It is an ARIA tree: Up and Down move, Right opens a
-    schema or steps into it, Left closes it or steps up to it, Enter opens a table or opens and closes a
-    schema; Down or Enter in the filter reaches the first row. Tested in the built app: the tree, closing
-    one schema and all of them, filtering into closed schemas, the keys, opening a table.
-    Later (asked for): a click or the arrow keys only select a table; double-clicking it or Enter opens it,
-    so looking through the list doesn't open tabs. The selection follows the focused pane's table again
-    once that changes.
+        with the count, or "3/10" while filtering; Close all or Open all schemas; Reload) and a folder for each
+        Postgres schema, with its table count, which opens and closes; tables and views have their own icons.
+        Schemas start open and stay as the user leaves them; while filtering every match shows. MySQL and SQLite
+        tables have no schema, so they stay a flat list. It is an ARIA tree: Up and Down move, Right opens a
+        schema or steps into it, Left closes it or steps up to it, Enter opens a table or opens and closes a
+        schema; Down or Enter in the filter reaches the first row. Tested in the built app: the tree, closing
+        one schema and all of them, filtering into closed schemas, the keys, opening a table.
+        Later (asked for): a click or the arrow keys only select a table; double-clicking it or Enter opens it,
+        so looking through the list doesn't open tabs. The selection follows the focused pane's table again
+        once that changes.
   - [x] **A table's right-click menu** (asked for after the tree; the basic items first) — View data (a query
-    tab running `select * … limit 100`, until the table tab shows data in step 11), View structure, Copy
-    name, SQL: Select top 100 (the same, not run), Truncate… (tables only; a DELETE on SQLite) and Drop
-    table… or Drop view…, each after a native confirmation whose default is Cancel; a failure shows in a
-    native error dialog; dropping closes the table's tabs and reloads the list. `src/shared/sql.ts` quotes
-    names per database (unit tests). A query tab opened with SQL (here, or from history) isn't unsaved until
-    edited. Tested in the built app on Postgres and SQLite, on scratch tables: each item, Cancel and confirm,
-    Postgres refusing to truncate a referenced table, closing untouched tabs without a prompt. Not yet:
-    Rename, Duplicate, Hide, SQL: Create, Export and Import.
+        tab running `select * … limit 100`, until the table tab shows data in step 11), View structure, Copy
+        name, SQL: Select top 100 (the same, not run), Truncate… (tables only; a DELETE on SQLite) and Drop
+        table… or Drop view…, each after a native confirmation whose default is Cancel; a failure shows in a
+        native error dialog; dropping closes the table's tabs and reloads the list. `src/shared/sql.ts` quotes
+        names per database (unit tests). A query tab opened with SQL (here, or from history) isn't unsaved until
+        edited. Tested in the built app on Postgres and SQLite, on scratch tables: each item, Cancel and confirm,
+        Postgres refusing to truncate a referenced table, closing untouched tabs without a prompt. Not yet:
+        Rename, Duplicate, Hide, SQL: Create, Export and Import.
   - [x] **10e. New Window** — opens another connect screen in a new window, from the File menu (the app menu
-    now exists). File > New Window (Cmd+N) opens a main window on the connect screen, cascading 24 px from
-    the window it was opened from. Each window has its own connection and sessions (they belong to the
-    window's page), tabs and layout; settings reach every window. Quitting with several windows now asks one
-    window at a time, as macOS apps do: Electron asks every window to close at once, so the first one asked
-    holds the quit and the others wait without asking; once it may close, quitting starts again for the
-    next; if its user cancels, the page says so (`api.app.cancelClose`) and the quit stops (before, every
-    window asked at once, and after Cancel in one the others still asked, as "closing the window"). Tested
-    in the built app: the menu item, the cascade, a Postgres window and a SQLite window each running on
-    its own connection, disconnecting one leaving the other connected, closing one leaving the other
-    working, quitting with unsaved SQL in both (Cancel: one prompt, both stay and work; Don't Save twice:
-    each asked in turn, then the app quits).
+        now exists). File > New Window (Cmd+N) opens a main window on the connect screen, cascading 24 px from
+        the window it was opened from. Each window has its own connection and sessions (they belong to the
+        window's page), tabs and layout; settings reach every window. Quitting with several windows now asks one
+        window at a time, as macOS apps do: Electron asks every window to close at once, so the first one asked
+        holds the quit and the others wait without asking; once it may close, quitting starts again for the
+        next; if its user cancels, the page says so (`api.app.cancelClose`) and the quit stops (before, every
+        window asked at once, and after Cancel in one the others still asked, as "closing the window"). Tested
+        in the built app: the menu item, the cascade, a Postgres window and a SQLite window each running on
+        its own connection, disconnecting one leaving the other connected, closing one leaving the other
+        working, quitting with unsaved SQL in both (Cancel: one prompt, both stay and work; Don't Save twice:
+        each asked in turn, then the app quits).
 - [x] **11. Table tab** — 100 rows per page via `LIMIT`/`OFFSET`. Grid sort/filter become `ORDER BY`/`WHERE` with
-  parameters and per-database identifier quoting (`"name"` Postgres/SQLite, `` `name` `` MySQL). Edits: collect
-  changed cells, apply one `UPDATE … WHERE <primary key> = ?` per row in a transaction; tables without a
-  primary key are read-only. Table tabs share the connection's own session, so a save's transaction must not
-  interleave with other table tabs' queries: give the save a session of its own, or queue the others. In
-  three parts, each committed on its own.
+      parameters and per-database identifier quoting (`"name"` Postgres/SQLite, `` `name` `` MySQL). Edits: collect
+      changed cells, apply one `UPDATE … WHERE <primary key> = ?` per row in a transaction; tables without a
+      primary key are read-only. Table tabs share the connection's own session, so a save's transaction must not
+      interleave with other table tabs' queries: give the save a session of its own, or queue the others. In
+      three parts, each committed on its own.
   - [x] **11a. Rows, pages and order** — the table tab opens on its rows (Data), with Structure (the columns)
-    a switch away; the tab keeps its view, page, order and filter in the store. A page is 100 rows, asked for
-    as 101 to know whether there's a next one (no count unless asked: "Count rows" runs `count(*)` with the
-    filter). Clicking a column header sorts in the database (back to page 1; the grid only shows the arrow);
-    without a sort, rows are in primary key order, so pages are stable. Rows load on the connection's own
-    session; a page being fetched keeps the last one showing. The SQL is built by `src/shared/sql.ts`
-    (`selectPageSql`, `countSql`; unit tests). The table menu's View data and View structure open the tab on
-    either view. Tested in the built app on Postgres, MySQL and SQLite with 250-row scratch tables: pages 1
-    to 3 and back, sorting by a column both ways (the whole table's order, not one page's) and its second
-    page, counting, a table without a primary key, the tab keeping its page and order, Structure and back.
+        a switch away; the tab keeps its view, page, order and filter in the store. A page is 100 rows, asked for
+        as 101 to know whether there's a next one (no count unless asked: "Count rows" runs `count(*)` with the
+        filter). Clicking a column header sorts in the database (back to page 1; the grid only shows the arrow);
+        without a sort, rows are in primary key order, so pages are stable. Rows load on the connection's own
+        session; a page being fetched keeps the last one showing. The SQL is built by `src/shared/sql.ts`
+        (`selectPageSql`, `countSql`; unit tests). The table menu's View data and View structure open the tab on
+        either view. Tested in the built app on Postgres, MySQL and SQLite with 250-row scratch tables: pages 1
+        to 3 and back, sorting by a column both ways (the whole table's order, not one page's) and its second
+        page, counting, a table without a primary key, the tab keeping its page and order, Structure and back.
   - [x] **11b. Filter** — a bar above the rows: a column, an operator (=, ≠, <, >, ≤, ≥, contains, starts with,
-    is null, is not null) and a value, applied with Enter or Apply (back to page 1), and Clear. The value is
-    a parameter; contains and starts with compare the column as text, case-insensitively (`ilike` on
-    Postgres), with `%` and `_` in the value matching literally (escaped with `!`, which every database
-    takes). Count rows counts with the filter. The column and operator pickers are shadcn's Select, opening
-    as a list below (not macOS-style over the trigger, which near the window's top pushed the first options
-    off screen). Tested in the built app on Postgres, MySQL and SQLite: each kind of operator, a filter over
-    two pages and sorted, `%_` matching only `50%_off`, case, NULLs, a quote-laden value matching nothing,
-    the no-rows message, Clear.
+        is null, is not null) and a value, applied with Enter or Apply (back to page 1), and Clear. The value is
+        a parameter; contains and starts with compare the column as text, case-insensitively (`ilike` on
+        Postgres), with `%` and `_` in the value matching literally (escaped with `!`, which every database
+        takes). Count rows counts with the filter. The column and operator pickers are shadcn's Select, opening
+        as a list below (not macOS-style over the trigger, which near the window's top pushed the first options
+        off screen). Tested in the built app on Postgres, MySQL and SQLite: each kind of operator, a filter over
+        two pages and sorted, `%_` matching only `50%_off`, case, NULLs, a quote-laden value matching nothing,
+        the no-rows message, Clear.
   - [x] **11c. Edits** — in a table with a primary key, a cell edits on double-click, Enter or typing; its
-    right-click menu copies it, sets it to NULL (not for a NOT NULL column) or undoes its change. Changes are
-    kept in the tab by row key (`edits`: the key as read and the new values), so they outlast paging,
-    sorting, filtering and switching tabs; changed cells are tinted, and an edit back to the value read is
-    no change. Save sends one parameterized `UPDATE … WHERE <key>` per row (`updateRowSql`) to
-    `api.db.applyChanges`, which runs them in one transaction on a session of its own (other tabs' queries on
-    the connection's own session can't interleave), each having to change exactly one row: a row changed or
-    deleted meanwhile, or a statement the database refuses, rolls all of it back, and the error dialog says
-    which row; the changes stay. Discard drops them. A tab with changes is unsaved like a query tab with
-    unsaved SQL: it shows the dot, and closing it, disconnecting or quitting asks, Save applying them.
-    Tables without a primary key, and views, are read-only and say so. Values are edited as text (JSON as
-    its text; bytes aren't editable) and sent as text for the database to convert. Tested in the built app on
-    Postgres, MySQL and SQLite: editing, an edit back to the original, Set to NULL, Undo, changes kept
-    across tabs, Save and the values in the database, a row deleted meanwhile, a CHECK violation rolling
-    back the row before it, Discard, a table without a key and a view, the close prompt's Save. Found and
-    fixed while testing: a save whose error dialog failed left the footer on "Saving…".
-    Not yet: editing a cell to an empty string when it was NULL (an untouched editor keeps NULL).
-    Adding and deleting rows (22 Dec 2026, the user's go-ahead): + and the bin at the bottom right, or
-    a cell's right-click menu, one row at a time. A new row's cells left alone get their default, and
-    one cleared goes back to it, so a new row can't be given an empty string. Nothing asks before a
-    delete is saved: marking the row and pressing Save are already two steps. Tested on PostgreSQL 18,
-    MySQL 8.4, MariaDB 13 and SQL Server 2022 (`applyChanges.conformance.test.ts`) and in the built app
-    on SQLite (`e2e/rows.spec.ts`). Found and fixed on the way: on SQL Server, saving a cell of a table
-    whose trigger writes other rows was refused, the trigger's rows being counted too.
+        right-click menu copies it, sets it to NULL (not for a NOT NULL column) or undoes its change. Changes are
+        kept in the tab by row key (`edits`: the key as read and the new values), so they outlast paging,
+        sorting, filtering and switching tabs; changed cells are tinted, and an edit back to the value read is
+        no change. Save sends one parameterized `UPDATE … WHERE <key>` per row (`updateRowSql`) to
+        `api.db.applyChanges`, which runs them in one transaction on a session of its own (other tabs' queries on
+        the connection's own session can't interleave), each having to change exactly one row: a row changed or
+        deleted meanwhile, or a statement the database refuses, rolls all of it back, and the error dialog says
+        which row; the changes stay. Discard drops them. A tab with changes is unsaved like a query tab with
+        unsaved SQL: it shows the dot, and closing it, disconnecting or quitting asks, Save applying them.
+        Tables without a primary key, and views, are read-only and say so. Values are edited as text (JSON as
+        its text; bytes aren't editable) and sent as text for the database to convert. Tested in the built app on
+        Postgres, MySQL and SQLite: editing, an edit back to the original, Set to NULL, Undo, changes kept
+        across tabs, Save and the values in the database, a row deleted meanwhile, a CHECK violation rolling
+        back the row before it, Discard, a table without a key and a view, the close prompt's Save. Found and
+        fixed while testing: a save whose error dialog failed left the footer on "Saving…".
+        Not yet: editing a cell to an empty string when it was NULL (an untouched editor keeps NULL).
+        Adding and deleting rows (22 Dec 2026, the user's go-ahead): + and the bin at the bottom right, or
+        a cell's right-click menu, one row at a time. A new row's cells left alone get their default, and
+        one cleared goes back to it, so a new row can't be given an empty string. Nothing asks before a
+        delete is saved: marking the row and pressing Save are already two steps. Tested on PostgreSQL 18,
+        MySQL 8.4, MariaDB 13 and SQL Server 2022 (`applyChanges.conformance.test.ts`) and in the built app
+        on SQLite (`e2e/rows.spec.ts`). Found and fixed on the way: on SQL Server, saving a cell of a table
+        whose trigger writes other rows was refused, the trigger's rows being counted too.
 - [x] **12. JSON viewer** — selected row as `JSON.stringify(row, null, 2)` in read-only CodeMirror with `json()`
-  (folding included), plus a key filter box. Build the row object from `columns` (suffix repeated names, e.g.
-  `id`, `id_2`). Convert first: `Uint8Array` → hex, Postgres `bigint` arrives as a
-  string, dates → ISO strings. Postgres/MySQL JSON columns arrive parsed and show as nested objects.
-  The Row panel shows the focused pane's active tab's selected row. A row is selected by its focused cell,
-  so clicks and the arrow keys both move it. It is kept on the tab, so each tab has its own, and it comes back
-  (highlighted and scrolled to) when the tab does. It goes with a new run or another result of a script, and
-  when the row leaves a table's page; a table's structure view shows none. Unsaved changes show in it. The
-  filter matches keys at any depth, ignoring case, keeping the objects around a match, and stays as the row
-  changes. Differences from the plan above: dates stay as the database formats them (the client contract,
-  which keeps microseconds), rather than ISO strings. The JSON is written out key by key, since an object
-  would move integer-like column names to the front and lose a column named `__proto__`. NaN and Infinity
-  show as strings, since JSON would print them as null, which reads as NULL. A binary value shows its first
-  1,024 bytes and its size. SQLite has no JSON type, so JSON text there shows as a string. Tested in the built
-  app on Postgres, MariaDB and SQLite (`row.test.ts` covers the JSON; `tabs.test.ts` when the selection goes):
-  selecting by click and arrows, edits, Undo, Save, Refresh, paging, sorting, the structure view, tabs and
-  splits each keeping their row, scripts, filtering, folding, read-only, the panel off and on, and 5 MB of
-  text (about 0.65 s to select, in one measurement). Found and fixed while testing: `sizeColumns` capped widths
-  right after asking for auto-size, which the grid may put off until its cells have rendered, so one long value
-  could leave a column 700,000 px wide and the others off screen; the cap now goes with the request.
+      (folding included), plus a key filter box. Build the row object from `columns` (suffix repeated names, e.g.
+      `id`, `id_2`). Convert first: `Uint8Array` → hex, Postgres `bigint` arrives as a
+      string, dates → ISO strings. Postgres/MySQL JSON columns arrive parsed and show as nested objects.
+      The Row panel shows the focused pane's active tab's selected row. A row is selected by its focused cell,
+      so clicks and the arrow keys both move it. It is kept on the tab, so each tab has its own, and it comes back
+      (highlighted and scrolled to) when the tab does. It goes with a new run or another result of a script, and
+      when the row leaves a table's page; a table's structure view shows none. Unsaved changes show in it. The
+      filter matches keys at any depth, ignoring case, keeping the objects around a match, and stays as the row
+      changes. Differences from the plan above: dates stay as the database formats them (the client contract,
+      which keeps microseconds), rather than ISO strings. The JSON is written out key by key, since an object
+      would move integer-like column names to the front and lose a column named `__proto__`. NaN and Infinity
+      show as strings, since JSON would print them as null, which reads as NULL. A binary value shows its first
+      1,024 bytes and its size. SQLite has no JSON type, so JSON text there shows as a string. Tested in the built
+      app on Postgres, MariaDB and SQLite (`row.test.ts` covers the JSON; `tabs.test.ts` when the selection goes):
+      selecting by click and arrows, edits, Undo, Save, Refresh, paging, sorting, the structure view, tabs and
+      splits each keeping their row, scripts, filtering, folding, read-only, the panel off and on, and 5 MB of
+      text (about 0.65 s to select, in one measurement). Found and fixed while testing: `sizeColumns` capped widths
+      right after asking for auto-size, which the grid may put off until its cells have rendered, so one long value
+      could leave a column 700,000 px wide and the others off screen; the cap now goes with the request.
 - [x] **ER diagram** (asked for after step 12) — "ER Diagram" in a table's right-click menu (not a view's)
-  opens a tab drawing the table, the tables its foreign keys refer to and those referring to it (Related), or
-  every table of its schema (Whole schema; on MySQL and SQLite, All tables), with each table's columns and
-  types, a key on the primary key, a link on foreign key columns (whose tooltip says what they refer to), and a
-  line per foreign key, from a crow's foot at the table with the key to a bar at the table it refers to. Drawn
-  on Susun's own canvas, built on UI SDK's canvas behaviours (11 Dec 2026; React Flow before that, whose badge
-  the user didn't want), laid out in groups of related tables, each by dagre, to the pane's shape (see
-  `CLAUDE.md`): scroll to pan, pinch or Cmd/Ctrl-scroll to zoom, fit, an overview for more than 8 tables; a
-  whole schema opens whole, as table names when too small to read; arrow keys walk between tables; a Lines
-  menu chooses right-angled lines that go around tables (the default) or curves straight across;
-  tables drag, and where they were left (and the pan and zoom) come back with the tab; Reset layout; Reload;
-  hovering or selecting a table lights its lines; double-clicking a table or Enter opens its data; Split
-  copies the tab (fitting its own pane); dropping a table closes its diagrams. New `api.db.listColumnsOf` and
-  `listForeignKeys`. Tested in the built app on Postgres (a scratch database: a self-reference, a composite
-  key, a key from another schema, a partitioned table), SQLite (a reference to the primary key without naming
-  it, a table name in another case, a composite key out of column order) and MariaDB (a scratch server: a key
-  into another database, a composite key), and on a local 76-table Postgres schema with 91 foreign keys (the
-  whole schema loads in about half a second). Found while testing: a schema where most tables refer to one
-  stacked them in a column too tall to read once fitted, so tall ranks now wrap, and a diagram that can't fit
-  readably opens at 80% on its own table rather than at 10-25%. `model.test.ts` covers the model.
+      opens a tab drawing the table, the tables its foreign keys refer to and those referring to it (Related), or
+      every table of its schema (Whole schema; on MySQL and SQLite, All tables), with each table's columns and
+      types, a key on the primary key, a link on foreign key columns (whose tooltip says what they refer to), and a
+      line per foreign key, from a crow's foot at the table with the key to a bar at the table it refers to. Drawn
+      on Susun's own canvas, built on UI SDK's canvas behaviours (11 Dec 2026; React Flow before that, whose badge
+      the user didn't want), laid out in groups of related tables, each by dagre, to the pane's shape (see
+      `CLAUDE.md`): scroll to pan, pinch or Cmd/Ctrl-scroll to zoom, fit, an overview for more than 8 tables; a
+      whole schema opens whole, as table names when too small to read; arrow keys walk between tables; a Lines
+      menu chooses right-angled lines that go around tables (the default) or curves straight across;
+      tables drag, and where they were left (and the pan and zoom) come back with the tab; Reset layout; Reload;
+      hovering or selecting a table lights its lines; double-clicking a table or Enter opens its data; Split
+      copies the tab (fitting its own pane); dropping a table closes its diagrams. New `api.db.listColumnsOf` and
+      `listForeignKeys`. Tested in the built app on Postgres (a scratch database: a self-reference, a composite
+      key, a key from another schema, a partitioned table), SQLite (a reference to the primary key without naming
+      it, a table name in another case, a composite key out of column order) and MariaDB (a scratch server: a key
+      into another database, a composite key), and on a local 76-table Postgres schema with 91 foreign keys (the
+      whole schema loads in about half a second). Found while testing: a schema where most tables refer to one
+      stacked them in a column too tall to read once fitted, so tall ranks now wrap, and a diagram that can't fit
+      readably opens at 80% on its own table rather than at 10-25%. `model.test.ts` covers the model.
 - [ ] **13. Packaging** — replace the template placeholders listed in `CLAUDE.md`; `pnpm build:mac` (or
-  `build:win`/`build:linux`) writes installers to `dist/`. Sharing on macOS without warnings needs an Apple
-  Developer account for signing and notarization. SQLite works in the packaged app (its utility process,
-  `sqlite.process.ts`, loads the native `better-sqlite3` from inside the asar): checked on 9 Nov 2026
-  in an unpacked arm64 build. macOS builds are signed and notarized (below). The app name is settled as Susun (renamed from Trowel on 9 Nov 2026):
-  the userData folder and the keychain entry (`<name> Safe Storage`) are both named after it, so another
-  rename would lose saved connections or list their passwords as empty.
-  Still to do, in this order:
+      `build:win`/`build:linux`) writes installers to `dist/`. Sharing on macOS without warnings needs an Apple
+      Developer account for signing and notarization. SQLite works in the packaged app (its utility process,
+      `sqlite.process.ts`, loads the native `better-sqlite3` from inside the asar): checked on 9 Nov 2026
+      in an unpacked arm64 build. macOS builds are signed and notarized (below). The app name is settled as Susun (renamed from Trowel on 9 Nov 2026):
+      the userData folder and the keychain entry (`<name> Safe Storage`) are both named after it, so another
+      rename would lose saved connections or list their passwords as empty.
+      Still to do, in this order:
   - Done (5 Dec 2026): the template's camera, microphone, Documents and Downloads usage strings
     (`mac.extendInfo`) are gone. Electron's own `Info.plist` still has generic camera, microphone,
     audio capture and Bluetooth strings; Susun never asks for those, so they are never shown.
@@ -590,6 +590,10 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     release with the seven installers and `SHA256SUMS.txt`, whose sums match the files. Still to
     do: publish it (the user, after the maintainer placeholder is replaced); nobody has run the
     Windows or Linux installers.
+  - Changed (22 Dec 2026, the user's choice): the Mac installers are built, signed and notarized on the
+    user's Mac (`pnpm release:mac`, then `pnpm release:mac:upload` adds them to the draft), since GitHub
+    can be slow to give a Mac. The workflow builds Windows and Linux only and no longer reads the five
+    secrets above. `ci.yml` runs the quick checks on every push.
   - Homebrew (the user's choice, 5 Dec 2026), once the macOS build is signed and notarized: a cask in
     the organization's own tap, `susun-tech/homebrew-tap` (`Casks/susun.rb`), installed with
     `brew install --cask susun-tech/tap/susun`. The release workflow updates its version and checksums
@@ -598,8 +602,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     The official `homebrew/cask` comes later, once Susun meets its notability rules (GitHub stars,
     forks, watchers).
 - [x] **14. Auto-updates, opt-in** — the user's choice (5 Dec 2026): users are asked before Susun ever
-  checks, and a badge shows when an update is ready. Needs step 13's signed macOS build (Squirrel.Mac
-  won't install an unsigned update) and its release workflow.
+      checks, and a badge shows when an update is ready. Needs step 13's signed macOS build (Squirrel.Mac
+      won't install an unsigned update) and its release workflow.
   - Updater: `electron-updater` (in `dependencies`, since the main process loads it) with the `github`
     provider on `susun-tech/susun`, a public repo, so releases are free to host. electron-builder then
     writes `latest*.yml` beside the installers, and macOS needs a `zip` target beside the `dmg` (the
@@ -654,8 +658,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - 0.1.0 has not been released, so the first release can already update itself. The draft
       release on GitHub was rebuilt with this step (7 Dec 2026).
 - [x] **15. Feedback** — the user's choice (7 Dec 2026): a form in the app that posts to the
-  website, so feedback is private and needs no GitHub account, and says which client and product
-  it is from.
+      website, so feedback is private and needs no GitHub account, and says which client and product
+      it is from.
   - App: Help > Send Feedback… opens a small window with a message, an optional email for a reply
     and a line saying what is sent with it. Send posts `product` (`susun`), `client` (`desktop`),
     `version`, `platform`, `message` and `email` to `https://susun.tech/api/feedback`
@@ -667,11 +671,11 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     test), not against the real endpoint, which was still being built. Try a real send once it is
     deployed. The 0.1.0 draft on GitHub was built before this step.
 - [ ] **16. AI access** — the user's choice (9 Dec 2026): AI apps work in Susun over MCP, and later a
-  chat sidebar in the app, with the user able to see what the AI does. One set of actions
-  (`src/shared/agent.ts`) serves both. Wanted before 0.1.0.
+      chat sidebar in the app, with the user able to see what the AI does. One set of actions
+      (`src/shared/agent.ts`) serves both. Wanted before 0.1.0.
   - [x] Part 1, read-only: the MCP server (off by default, this machine only, a token), the tools
-    (`get_state`, `list_tables`, `describe_table`, `run_query`, `open_table`, `open_diagram`,
-    `open_query`), read-only sessions, the “AI query” tab and the sidebar's AI activity view.
+        (`get_state`, `list_tables`, `describe_table`, `run_query`, `open_table`, `open_diagram`,
+        `open_query`), read-only sessions, the “AI query” tab and the sidebar's AI activity view.
     - The protocol is written in the app (`src/main/agent/mcp.ts`), not taken from the MCP SDK,
       which would bring a web framework with it. Checked with the official SDK's client (1.32.2):
       it connected, listed the tools and called them.
@@ -683,9 +687,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - Not tried with a real AI app (Claude Code, Cursor) yet: only the SDK's client and the tests.
     - An AI app whose only way in is a local command (stdio), not an address, can't connect yet.
   - [x] An account for the AI (the user's choice, 9 Dec 2026, after seeing that Susun's own checks
-    can't be complete and that Neon's MCP server leans on a pinned role the same way): a saved
-    connection names one of its accounts for AI access, the AI's queries log in as it, and the app
-    says which account that is and offers SQL to make a read-only one.
+        can't be complete and that Neon's MCP server leans on a pinned role the same way): a saved
+        connection names one of its accounts for AI access, the AI's queries log in as it, and the app
+        says which account that is and offers SQL to make a read-only one.
     - One list of statements a read-only session must refuse per database
       (`src/main/db/readonly.attacks.ts`), run against real servers and SQLite, so a database
       added later has to pass it. Passed on PostgreSQL 18 and MariaDB 13, as a read-only session
@@ -698,8 +702,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       alone; it says so, with the statement that ends it for all. Not tried on those versions.
     - Not done: a mode where the AI sees the schema but no rows.
   - [x] Off until the user chooses (9 Dec 2026, the user's choice): a PostgreSQL or MySQL
-    connection's “AI access uses” is Not allowed, an account of the connection, or the account
-    connected as. It starts as Not allowed and is always on the form.
+        connection's “AI access uses” is Not allowed, an account of the connection, or the account
+        connected as. It starts as Not allowed and is always on the form.
     - Not allowed, or a connection that isn't saved, refuses every tool but `get_state`, which
       then tells only the connection's name and type. SQLite is not affected.
     - The main process refuses to open the AI's session; the page refuses the tools that read
@@ -708,8 +712,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - Susun doesn't check that the chosen account can only read.
     - Tried on PostgreSQL 18 (`e2e/agent-account.spec.ts`). Not tried on MySQL.
   - [x] The user's tabs (9 Dec 2026): `get_state` numbers the tabs as the user sees them (through
-    the panes in reading order, along each tab bar) and marks the one in front; `read_tab` reads a
-    tab by number, or the one in front; `show_tab` brings one forward.
+        the panes in reading order, along each tab bar) and marks the one in front; `read_tab` reads a
+        tab by number, or the one in front; `show_tab` brings one forward.
     - The user's choice, following Neon's SQL editor: an AI app reads a tab's SQL, the selection
       and each statement's error or row count, never the rows the user's own run read. To see
       data it runs a query itself, as the AI's account.
@@ -719,19 +723,19 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       (`hidePasswords`, 19 Dec 2026, after three security reviews; best effort, since it reads
       the SQL's text).
   - [x] More to read, and previews (19 Dec 2026, the user's request for every feature MCP suits):
-    `list_objects` and `read_object` (views and routines), `list_saved_queries`,
-    `read_saved_query` and `list_history` (SQL and outcomes, never rows), and `preview_script`,
-    which asks the user every time and only then previews the script as their own account,
-    rolled back. Left out: server tools (the AI reads those catalogs with `run_query`, as its own
-    account), export, import and structure editing.
+        `list_objects` and `read_object` (views and routines), `list_saved_queries`,
+        `read_saved_query` and `list_history` (SQL and outcomes, never rows), and `preview_script`,
+        which asks the user every time and only then previews the script as their own account,
+        rolled back. Left out: server tools (the AI reads those catalogs with `run_query`, as its own
+        account), export, import and structure editing.
     - The user's direction the same day: the schema tools read through the AI's account (a
       read-only session of its own) rather than the user's, and the history and saved queries go
       to an AI app only when AI access uses the user's own account. Tried on PostgreSQL 18
       (`e2e/agent-account.spec.ts`); not tried on MySQL or SQL Server.
   - [ ] Part 2: writes with the user's approval in the app, statement by statement.
   - [x] Part 3 (9 Dec 2026): a chat panel in the app, with the user's own API key. The user chose a
-    panel on the right, opened from the top bar, and three providers: Claude, OpenAI, and a custom
-    address for anything that speaks OpenAI's chat completions format.
+        panel on the right, opened from the top bar, and three providers: Claude, OpenAI, and a custom
+        address for anything that speaks OpenAI's chat completions format.
     - The page keeps the conversation and carries out the tools (the same `carryOut` as MCP, so
       the same limits and the same activity view); the main process holds the keys and makes the
       requests, since the page's policy allows no remote connections.
@@ -747,11 +751,11 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     connection (with the user's approval), a stdio bridge, and the UI SDK's own agent tools
     (`createAgent`), which drive any of its components by name.
 - [ ] **17. What HeidiSQL has that Susun doesn't** — the user's direction (10 Dec 2026): Susun should be
-  able to stand in for HeidiSQL, including in a locked-down virtual desktop.
-  The list is from memory of HeidiSQL, not checked against its current release; check each part against
-  it before building. Don't read or copy its code (it is GPL). One part per commit, each with tests.
+      able to stand in for HeidiSQL, including in a locked-down virtual desktop.
+      The list is from memory of HeidiSQL, not checked against its current release; check each part against
+      it before building. Don't read or copy its code (it is GPL). One part per commit, each with tests.
   - [x] Export (10 Dec 2026): rows to CSV, JSON or SQL inserts, from a table's menu (every row), a
-    table tab (the rows passing its filter, in its order) and a query's result (the rows kept).
+        table tab (the rows passing its filter, in its order) and a query's result (the rows kept).
     - A table is read through a row stream on a connection of its own and written a batch at a time
       to a `.part` file renamed when complete, so its size doesn't matter, tabs keep working, and a
       failure or Cancel leaves no half-written file. The top band's pill shows progress and Cancel.
@@ -770,11 +774,11 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     - CSV cells that start with `=`, `+`, `-` or `@` are written as they are: Excel may read them as
       formulas. An option to guard them is worth adding with the others.
   - [x] Import a CSV file into a table (12 Dec 2026): Import from CSV… in a table's right-click
-    menu, after the Open dialog: the separator (guessed from the file's first lines), whether the
-    first row is column names, each column's field (matched by name, or by position without a
-    header; a column left out gets its default), and a preview of the first rows as they will go
-    in. Checked against HeidiSQL 12.23's help, which says little of its dialog beyond a file
-    format to describe; LOAD DATA was not used, so it works the same on every database.
+        menu, after the Open dialog: the separator (guessed from the file's first lines), whether the
+        first row is column names, each column's field (matched by name, or by position without a
+        header; a column left out gets its default), and a preview of the first rows as they will go
+        in. Checked against HeidiSQL 12.23's help, which says little of its dialog beyond a file
+        format to describe; LOAD DATA was not used, so it works the same on every database.
     - The file is parsed as it is read (`src/shared/csv.ts`, RFC 4180, the reverse of export: an
       empty field is NULL, `""` an empty string) and inserted 100 rows to a statement (fewer for a
       very wide table), all in one transaction on a connection of its own (`src/main/import.ts`).
@@ -792,9 +796,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       a new table from a file, Excel files, an import button in the table tab, and LOAD DATA or
       COPY (faster, but each database's own, and LOAD DATA LOCAL is often turned off).
   - [x] SSH tunnels (and client certificates for TLS): how a bank's databases are usually reached
-    (12 Dec 2026). Checked against HeidiSQL 12.23's help: it runs plink or ssh.exe with a host,
-    port, user, password or key file and a local port; Susun does it in the app with `ssh2`
-    (MIT, pinned), so nothing else needs installing and no local port is chosen by hand.
+        (12 Dec 2026). Checked against HeidiSQL 12.23's help: it runs plink or ssh.exe with a host,
+        port, user, password or key file and a local port; Susun does it in the app with `ssh2`
+        (MIT, pinned), so nothing else needs installing and no local port is chosen by hand.
     - Connect through an SSH server: host, port, user, and a password, a key file (OpenSSH format,
       with a passphrase; a PuTTY .ppk is refused with how to export it) or the SSH agent. A tunnel
       is one SSH connection per login and target, shared by every session and closed after the
@@ -816,9 +820,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       codes), reading `~/.ssh/config` or `known_hosts`, PuTTY keys, a TLS key with a passphrase,
       choosing ciphers.
   - [x] Structure editing (12 Dec 2026): create and alter tables, columns, indexes and foreign
-    keys in the Structure view, shown as the SQL it will run before it runs. HeidiSQL 12.23's help
-    says only that its table editor is "feature-rich"; this covers columns (name, type, not null,
-    default, numbered, comment), the primary key, indexes, foreign keys and the table's name.
+        keys in the Structure view, shown as the SQL it will run before it runs. HeidiSQL 12.23's help
+        says only that its table editor is "feature-rich"; this covers columns (name, type, not null,
+        default, numbered, comment), the primary key, indexes, foreign keys and the table's name.
     - `src/shared/ddl.ts` (pure, unit-tested): a table's definition, the CREATE statements, and
       the plan that changes one definition into another, per database. Postgres: ALTER TABLE a
       change at a time, in one transaction. MySQL: one ALTER with every clause (a changed column
@@ -866,9 +870,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       are typed with commas), renaming the table in other tabs that show it, a CREATE TABLE in
       an export's SQL.
   - [x] Views, procedures, functions, triggers and events: listed in the sidebar, their SQL opened,
-    edited and saved (12 Dec 2026). HeidiSQL 12.23 lists them in its database tree and edits each
-    in an editor of its own whose Save runs the DDL; Susun opens the SQL in a query tab instead,
-    as a script that replaces the object, so running the tab is the save.
+        edited and saved (12 Dec 2026). HeidiSQL 12.23 lists them in its database tree and edits each
+        in an editor of its own whose Save runs the DDL; Susun opens the SQL in a query tab instead,
+        as a script that replaces the object, so running the tab is the save.
     - A sidebar view, Views and routines, lists them by kind (`src/main/db/objects.ts` reads each
       catalog; `src/shared/objects.ts` makes the scripts, drops and templates). The script is
       CREATE OR REPLACE where the database has it (Postgres views and routines, MySQL views),
@@ -881,9 +885,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       Postgres sequences, types and extensions, MySQL's DEFINER changed on the way, a routine's
       body hidden from an account without SHOW CREATE ROUTINE (refused, saying why).
   - [x] Server tools (12 Dec 2026): the process list with Kill, server variables and status, table
-    maintenance (analyze, optimize, check, repair) and a user and privilege manager. Checked
-    against HeidiSQL 12.23's release notes (its help says nothing of them): it also shows
-    processes' memory and program, edits variables, and has a role manager for Postgres.
+        maintenance (analyze, optimize, check, repair) and a user and privilege manager. Checked
+        against HeidiSQL 12.23's release notes (its help says nothing of them): it also shows
+        processes' memory and program, edits variables, and has a role manager for Postgres.
     - A Server tab (connection menu, Server tools; `features/server/`, a tab type of its own, one
       per window): Processes (`pg_stat_activity`, MySQL's processlist) with Stop query and End
       connection after a confirmation, refreshed every 5 seconds if asked; Variables and Status
@@ -903,9 +907,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
       schema and database privileges, privileges other than the four, account locking and
       expiry, memory per process.
   - [x] SQL Server (12 Dec 2026), tried against SQL Server 2022 Developer edition in Docker (the
-    user allowed the download and accepted its terms). tedious 20.4.4 (MIT), pinned; it brings
-    Microsoft's Azure SDK packages, all MIT. HeidiSQL reaches SQL Server through FreeTDS or ODBC;
-    Susun's driver is JavaScript, so nothing else needs installing.
+        user allowed the download and accepted its terms). tedious 20.4.4 (MIT), pinned; it brings
+        Microsoft's Azure SDK packages, all MIT. HeidiSQL reaches SQL Server through FreeTDS or ODBC;
+        Susun's driver is JavaScript, so nothing else needs installing.
     - Everything item 17 added works on it: the table browser and editing, scripts split at `GO`
       into batches, export and CSV import, SSH and TLS, structure editing, views and routines
       (CREATE OR ALTER), server tools (End connection only: SQL Server can't stop another
@@ -940,39 +944,39 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     has been run at all, signed and installable per machine; a setting to turn hardware acceleration
     off; the MCP server's port not fixed per machine.
 - [ ] **18. Usage reports** — the user's choice (12 Dec 2026): PostHog, on its EU cloud, to see how
-  many people download and use Susun and from which countries. The user was advised to make the
-  app's part opt-in and agreed.
+      many people download and use Susun and from which countries. The user was advised to make the
+      app's part opt-in and agreed.
   - [x] App: one `app opened` event a start, only after a yes to the connect screen's question or
-    the switch in Settings: a random id for the copy, the version and the platform, no person
-    profile, the country from the request's address. `posthog-node` 6.9.0 in the main process
-    (`src/main/usage.ts`, `usageReports.ts`). Turning it off forgets the id. Tested against a
-    stand-in server (`e2e/usage.spec.ts`), never PostHog itself.
+        the switch in Settings: a random id for the copy, the version and the platform, no person
+        profile, the country from the request's address. `posthog-node` 6.9.0 in the main process
+        (`src/main/usage.ts`, `usageReports.ts`). Turning it off forgets the id. Tested against a
+        stand-in server (`e2e/usage.spec.ts`), never PostHog itself.
   - [x] The PostHog project's token is in `USAGE_TOKEN` (`src/main/usage.ts`); the project is on
-    EU Cloud. Not done: a release with it, and one real report seen arriving in PostHog.
+        EU Cloud. Not done: a release with it, and one real report seen arriving in PostHog.
   - [ ] In the PostHog project: turn on “Discard client IP data”, so the address is used for the
-    country and not kept. The README doesn't promise this until it is on.
+        country and not kept. The README doesn't promise this until it is on.
   - Website (its own repo): visits (cookieless) and downloads by country, and a privacy note.
   - Not done: anything beyond “opened” (which features are used), on purpose.
 - [x] **19. Reformat SQL and change previews** — the user's request (16 Dec 2026), after seeing
-  GitHub Next's Projections (a prototype that draws a pull request's schema change): "previews db
-  migrations". Of the ways in offered, the user chose SQL scripts and the Structure view's edits,
-  not ORM files.
+      GitHub Next's Projections (a prototype that draws a pull request's schema change): "previews db
+      migrations". Of the ways in offered, the user chose SQL scripts and the Structure view's edits,
+      not ORM files.
   - [x] Reformat (`features/query/format.ts`): `sql-formatter` 15.10.1 (MIT), a statement at a
-    time through Susun's own splitter, since given a whole script it broke MySQL's `DELIMITER`
-    lines. A statement it can't read is left alone and its line named.
+        time through Susun's own splitter, since given a whole script it broke MySQL's `DELIMITER`
+        lines. A statement it can't read is left alone and its line named.
   - [x] The comparison (`src/shared/schemaDiff.ts`, pure): two lists of `TableDef`s in, each
-    table's columns, indexes and foreign keys marked added, removed, changed or the same.
+        table's columns, indexes and foreign keys marked added, removed, changed or the same.
   - [x] The preview tab (`features/diagram/PreviewTab.tsx`): a diagram tab with a `preview`, drawn
-    by the ER diagram's canvas. Changes, Before and After; the layout is worked out once, from
-    the boxes at their tallest, so nothing moves between sides. Going from one side to another
-    takes 260 ms: rows open and close, tables fade and grow slightly, a new key's line draws
-    itself in from the table with the key, and other lines follow their rows. Reduced motion gets
-    only the fades.
+        by the ER diagram's canvas. Changes, Before and After; the layout is worked out once, from
+        the boxes at their tallest, so nothing moves between sides. Going from one side to another
+        takes 260 ms: rows open and close, tables fade and grow slightly, a new key's line draws
+        itself in from the table with the key, and other lines follow their rows. Reduced motion gets
+        only the fades.
   - [x] From the Structure view: both sides are already known, so nothing runs.
   - [x] From a query tab (`src/main/preview.ts`): the script runs in a transaction on a client of
-    its own, the tables are read, and it is rolled back. PostgreSQL, SQL Server and SQLite; MySQL
-    is refused, since its DDL commits. The tables looked at closely are those whose columns or
-    keys differ afterwards and those the script names.
+        its own, the tables are read, and it is rolled back. PostgreSQL, SQL Server and SQLite; MySQL
+        is refused, since its DDL commits. The tables looked at closely are those whose columns or
+        keys differ afterwards and those the script names.
   - Told the user "a script with COMMIT, ROLLBACK or BEGIN is refused"; built otherwise, since
     Django's `sqlmigrate` and Susun's own Open in a query tab both wrap a script in BEGIN and
     COMMIT: the script's own BEGIN and its matching COMMIT are left out, and a ROLLBACK, a COMMIT
@@ -994,7 +998,7 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     a ROLLBACK from dynamic SQL or a procedure is now refused, with nothing kept. A second
     reader of the code found two on SQLite, which it tried on the app's own SQLite build (not
     tried again here): a NUL in a comment made a plain ROLLBACK read as ROLLBACK TO, and `pragma
-    journal_mode = memory` left a cancelled preview's changes in the file. A statement with a NUL
+journal_mode = memory` left a cancelled preview's changes in the file. A statement with a NUL
     is now refused, SQLite runs only a short list of PRAGMAs, and after each statement the
     preview checks its transaction is still open.
   - Postgres then got the same kind of block as SQL Server (the user asked, 17 Dec 2026): each
@@ -1017,9 +1021,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     player; a menu item or shortcut for either button.
 
 - [x] **20. Command palette** — the user asked whether one would be useful (18 Dec 2026) and
-  then for it to be built. Its main use is going somewhere by typing a few letters, in a database
-  with hundreds of tables; its second is being the one place every command can be found, with
-  its shortcut (Reformat had to be put in the Edit menu by hand for that).
+      then for it to be built. Its main use is going somewhere by typing a few letters, in a database
+      with hundreds of tables; its second is being the one place every command can be found, with
+      its shortcut (Reformat had to be put in the Edit menu by hand for that).
   - First version: one search field (`Cmd+P`, and View > Command Palette…) over the
     connection's tables and views, its saved queries, the other open tabs, and the commands that
     already exist as functions (new query, open, save, close tab, run, preview, reformat, split

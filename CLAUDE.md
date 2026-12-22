@@ -25,7 +25,7 @@ pnpm format              # Prettier --write
 pnpm build               # typecheck, then electron-vite build into out/
 pnpm start               # run the built app from out/
 pnpm build:mac           # package with electron-builder into dist/ (also build:win, build:linux, build:unpack)
-APPLE_KEYCHAIN_PROFILE=susun-notary pnpm build:mac   # the same, notarized and stapled (about 15 minutes)
+pnpm release:mac         # a release's Mac installers: signed, notarized and checked (see Releases)
 pnpm icons               # remake the app icons and the disk image's background (scripts/icons.mts; needs rsvg-convert)
 ```
 
@@ -132,7 +132,17 @@ Two TypeScript projects: `tsconfig.node.json` (main, preload, shared, vite confi
 
 ## Releases
 
-`.github/workflows/release.yml` runs on a `v*` tag, which must match `package.json`'s version: macOS, Windows and Linux runners each lint, type-check, test and build their installers, and a last job puts them and `SHA256SUMS.txt` on a draft GitHub Release, published by hand. Run by hand from the Actions tab it only builds, leaving the installers as the run's artifacts. The Mac job signs and notarizes from the repo's secrets (`MAC_CERTIFICATE_P12_BASE64`, `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) and builds unsigned without them. Its actions are pinned to commit hashes, with the version in a comment: keep them that way when updating. Check a change to it with `actionlint`.
+Every push to `main` and every pull request runs `.github/workflows/ci.yml`: the formatting, lint, type and unit checks. The end-to-end tests need a Mac, which GitHub can be slow to give, so **run `pnpm test:e2e` before pushing a change to the app**.
+
+`.github/workflows/release.yml` runs on a `v*` tag, which must match `package.json`'s version: Windows and Linux runners each lint, type-check, test and build their installers, the tests that need real servers run, and a last job puts the installers and `SHA256SUMS.txt` on a draft GitHub Release titled "(Mac files missing)". Run by hand from the Actions tab it only builds, leaving the installers as the run's artifacts.
+
+The Mac installers are built, signed and notarized on the user's Mac (the user's choice, 22 Dec 2026), by `scripts/release-mac.mts`, with the checkout at the tag:
+
+1. `pnpm test:e2e`.
+2. `pnpm release:mac` empties `dist/`, builds both architectures (about 16 minutes), notarizes them with the `susun-notary` keychain profile, and checks the signatures and notarization of the apps and disk images. It can run while GitHub builds the others.
+3. `pnpm release:mac:upload`, once the draft exists, adds them, `latest-mac.yml` and their checksums to it and takes "(Mac files missing)" off its title.
+
+The user then publishes it by hand. Never publish it without the Mac files: Susun's updater on a Mac would find a release it can't read. The workflows' actions are pinned to commit hashes, with the version in a comment: keep them that way when updating. Check a change to one with `actionlint`.
 
 ## Template placeholders still to replace
 

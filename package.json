@@ -34,6 +34,8 @@
     "build:unpack": "pnpm run build && electron-builder --dir",
     "build:win": "pnpm run build && electron-builder --win --publish never",
     "build:mac": "electron-vite build && electron-builder --mac --publish never",
+    "release:mac": "node scripts/release-mac.mts build",
+    "release:mac:upload": "node scripts/release-mac.mts upload",
     "build:linux": "electron-vite build && electron-builder --linux --publish never"
   },
   "dependencies": {

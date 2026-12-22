@@ -38,6 +38,7 @@ import {
   TextAlignStart,
   Trash2,
   type LucideIcon,
+  Undo2,
   Unplug,
   UserRound,
   X
@@ -94,6 +95,8 @@ export const SwitchIcon = sized(ArrowLeftRight, NORMAL)
 export const AccountIcon = sized(UserRound, NORMAL)
 export const FolderOpenIcon = sized(FolderOpen, NORMAL)
 export const TrashIcon = sized(Trash2, NORMAL)
+// Takes back a row's being marked for deletion.
+export const RestoreRowIcon = sized(Undo2, NORMAL)
 export const ServerIcon = sized(Server, NORMAL)
 // A table's pages.
 export const PreviousIcon = sized(ChevronLeft, NORMAL)

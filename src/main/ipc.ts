@@ -53,6 +53,7 @@ import {
   type FeedbackDetails,
   type TableRef
 } from '@shared/types'
+import { applyChanges } from './applyChanges'
 import { agentReply, agentStatus, resetAgentToken } from './agent/server'
 import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
 import {
@@ -380,7 +381,7 @@ const db: Handlers<DbApi> = {
   },
   closeSession: (_event, sessionId) => closeSession(sessionId),
   hasSession: async (_event, sessionId) => openSessions.has(sessionId),
-  async applyChanges(_event, connectionId, statements) {
+  async applyChanges(_event, connectionId, changes) {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
     // An in-memory SQLite database exists only in the connection's own session.
@@ -388,23 +389,7 @@ const db: Handlers<DbApi> = {
     const client = shared ? open.client : createClient(open.config)
     if (!shared) await client.connect()
     try {
-      await client.query(beginSql(open.config.type))
-      for (const [i, { sql, params }] of statements.entries()) {
-        const { rowCount } = await client.query(sql, params).catch((err: Error) => {
-          throw new Error(`Row ${i + 1}: ${errorMessage(err)}`)
-        })
-        if (rowCount !== 1) {
-          throw new Error(
-            rowCount === 0
-              ? `Row ${i + 1} wasn’t found: it may have been changed or deleted since it was read.`
-              : `Row ${i + 1}: its key matched ${rowCount} rows.`
-          )
-        }
-      }
-      await client.query('commit')
-    } catch (err) {
-      await client.query('rollback').catch(() => {})
-      throw err
+      await applyChanges(client, open.config.type, changes)
     } finally {
       if (!shared) await client.disconnect().catch(() => {})
     }

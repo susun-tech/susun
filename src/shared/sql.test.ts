@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   beginSql,
   countSql,
+  deleteRowSql,
   dropSql,
+  insertRowSql,
   qualifiedName,
   quoteIdent,
   selectAllSql,
@@ -139,6 +141,43 @@ describe('table tab statements', () => {
         [{ column: 'id', value: 2 }]
       ).sql
     ).toBe('update `o` set `a` = ? where `id` = ?')
+  })
+})
+
+describe('adding and deleting a row', () => {
+  const orders = { schema: 'shop', name: 'orders' }
+
+  it('gives only the columns with values', () => {
+    const values = [
+      { column: 'note', value: 'gift' },
+      { column: 'total', value: null }
+    ]
+    expect(insertRowSql('postgres', orders, values)).toEqual({
+      sql: 'insert into "shop"."orders" ("note", "total") values ($1, $2)',
+      params: ['gift', null]
+    })
+    expect(insertRowSql('mssql', orders, values).sql).toBe(
+      'insert into [shop].[orders] ([note], [total]) values (@p1, @p2)'
+    )
+  })
+
+  it('makes a row of defaults in each database’s way', () => {
+    expect(insertRowSql('mysql', { name: 'o' }, []).sql).toBe('insert into `o` () values ()')
+    for (const type of ['postgres', 'sqlite'] as const) {
+      expect(insertRowSql(type, { name: 'o' }, []).sql).toBe('insert into "o" default values')
+    }
+    expect(insertRowSql('mssql', { name: 'o' }, []).sql).toBe('insert into [o] default values')
+  })
+
+  it('deletes by the whole primary key', () => {
+    const key = [
+      { column: 'id', value: 7 },
+      { column: 'line', value: '2' }
+    ]
+    expect(deleteRowSql('postgres', orders, key)).toEqual({
+      sql: 'delete from "shop"."orders" where "id" = $1 and "line" = $2',
+      params: [7, '2']
+    })
   })
 })
 

@@ -396,7 +396,7 @@ const TOOLS: Record<
     run: async (args) => {
       const table = await findTable(await allowed(), args)
       const view = args['view'] === 'structure' ? 'structure' : 'data'
-      useTabs.getState().openTable({ schema: table.schema, name: table.name }, view)
+      useTabs.getState().openTable(table, view)
       return { value: { opened: label(table), showing: view } }
     }
   },

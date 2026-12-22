@@ -31,7 +31,7 @@ import type { ScriptPreview } from './previewScript'
 import type { DbObject } from './objects'
 import type { CsvDelimiter, CsvFile, CsvImport, ImportProgress, ImportResult } from './csv'
 import type { ExportFormat, ExportProgress, ExportResult } from './export'
-import type { Filter, Order, Parameterized } from './sql'
+import type { Filter, Order, RowChange } from './sql'
 
 // What preload exposes as `window.api`. Each method is an `ipcMain.handle` channel named
 // `<group>:<method>`, so `api.db.query` is `db:query`. The exceptions are the `on...` methods of
@@ -132,10 +132,10 @@ export interface DbApi {
   // and the next reconnects. A statement running when the connection went rejects, and isn't sent
   // again.
   query(sessionId: string, sql: string, params?: unknown[]): Promise<QueryResult>
-  // Runs the UPDATEs in one transaction on a session of its own (so other tabs' queries on the
-  // connection's own session can't run inside it), each of which must change exactly one row;
-  // otherwise all of it is rolled back, and this rejects, saying which statement (from 1) failed.
-  applyChanges(connectionId: string, statements: Parameterized[]): Promise<void>
+  // Adds, changes and deletes rows in one transaction on a session of its own (so other tabs'
+  // queries on the connection's own session can't run inside it). Each statement must touch
+  // exactly one row; otherwise all of it is rolled back, and this rejects, naming the row.
+  applyChanges(connectionId: string, changes: RowChange[]): Promise<void>
   // Stops the query running in the session, which then rejects. Does nothing if none is running or
   // the session is closed. On SQLite this reopens the database, which loses the session's state
   // (an open transaction, temp tables, attached databases, settings).

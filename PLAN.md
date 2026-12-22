@@ -497,8 +497,14 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
     across tabs, Save and the values in the database, a row deleted meanwhile, a CHECK violation rolling
     back the row before it, Discard, a table without a key and a view, the close prompt's Save. Found and
     fixed while testing: a save whose error dialog failed left the footer on "Saving…".
-    Not yet: inserting and deleting rows; editing a cell to an empty string when it was NULL (an untouched
-    editor keeps NULL).
+    Not yet: editing a cell to an empty string when it was NULL (an untouched editor keeps NULL).
+    Adding and deleting rows (22 Dec 2026, the user's go-ahead): + and the bin at the bottom right, or
+    a cell's right-click menu, one row at a time. A new row's cells left alone get their default, and
+    one cleared goes back to it, so a new row can't be given an empty string. Nothing asks before a
+    delete is saved: marking the row and pressing Save are already two steps. Tested on PostgreSQL 18,
+    MySQL 8.4, MariaDB 13 and SQL Server 2022 (`applyChanges.conformance.test.ts`) and in the built app
+    on SQLite (`e2e/rows.spec.ts`). Found and fixed on the way: on SQL Server, saving a cell of a table
+    whose trigger writes other rows was refused, the trigger's rows being counted too.
 - [x] **12. JSON viewer** — selected row as `JSON.stringify(row, null, 2)` in read-only CodeMirror with `json()`
   (folding included), plus a key filter box. Build the row object from `columns` (suffix repeated names, e.g.
   `id`, `id_2`). Convert first: `Uint8Array` → hex, Postgres `bigint` arrives as a

@@ -113,7 +113,8 @@ test("a cell's menu sets it to NULL and undoes it", async () => {
   await expect(menu().getByRole('menuitem')).toHaveText([
     'Copy value',
     'Set to NULL',
-    'Undo change'
+    'Undo change',
+    'Delete row'
   ])
   await expect(item('Undo change')).toHaveAttribute('aria-disabled', 'true')
   await item('Set to NULL').click()

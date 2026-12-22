@@ -161,6 +161,23 @@
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
+/* Its rows added and marked to be deleted, not saved yet. The bar at the left tells them apart
+   from a selected row's tint, and a deleted row's text is struck through as well. */
+.ag-root-wrapper .ag-row.row-added .ag-cell {
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.ag-root-wrapper .ag-row.row-deleted .ag-cell {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.ag-root-wrapper .ag-row.row-added .ag-cell:first-child {
+  box-shadow: inset 3px 0 var(--ok);
+}
+.ag-root-wrapper .ag-row.row-deleted .ag-cell:first-child {
+  box-shadow: inset 3px 0 var(--danger);
+}
+
 /* On macOS the window has no title bar of its own (titleBarStyle 'hidden' in src/main/index.ts):
    the page's 40px top band takes its place, so it matches the theme, with the traffic lights in its
    first 80px. `frameless:` applies only then (main.tsx sets data-frameless on <html>). The band drags

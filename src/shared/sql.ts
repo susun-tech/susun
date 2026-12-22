@@ -168,6 +168,45 @@ export function countSql(type: DbType, table: TableRef, filter?: Filter): Parame
   return { sql: `select count(*) from ${qualifiedName(type, table)}${where}`, params }
 }
 
+// One statement of a table tab's Save, which adds, changes or deletes exactly one row. `row` is what
+// to call that row in an error: “New row 2”, “Row id = 7”.
+export interface RowChange extends Parameterized {
+  kind: 'insert' | 'update' | 'delete'
+  row: string
+}
+
+// Adds one row. Columns left out get their default; with none given, the row is all defaults.
+export function insertRowSql(
+  type: DbType,
+  table: TableRef,
+  values: { column: string; value: unknown }[]
+): Parameterized {
+  const into = `insert into ${qualifiedName(type, table)}`
+  if (values.length === 0) {
+    return { sql: `${into} ${type === 'mysql' ? '() values ()' : 'default values'}`, params: [] }
+  }
+  const next = placeholders(type)
+  const names = values.map((v) => quoteIdent(type, v.column)).join(', ')
+  return {
+    sql: `${into} (${names}) values (${values.map(() => next()).join(', ')})`,
+    params: values.map((v) => v.value)
+  }
+}
+
+// Deletes one row, found by its primary key.
+export function deleteRowSql(
+  type: DbType,
+  table: TableRef,
+  key: { column: string; value: unknown }[]
+): Parameterized {
+  const next = placeholders(type)
+  const where = key.map((k) => `${quoteIdent(type, k.column)} = ${next()}`)
+  return {
+    sql: `delete from ${qualifiedName(type, table)} where ${where.join(' and ')}`,
+    params: key.map((k) => k.value)
+  }
+}
+
 // Changes one row, found by its primary key.
 export function updateRowSql(
   type: DbType,

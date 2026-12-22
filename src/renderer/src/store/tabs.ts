@@ -5,7 +5,7 @@ import type { SchemaPreview } from '@shared/schemaDiff'
 import type { ServerView } from '@shared/server'
 import type { Statement } from '@shared/split'
 import type { Filter, Order } from '@shared/sql'
-import type { QueryResult, TableRef } from '@shared/types'
+import type { QueryResult, TableInfo, TableRef } from '@shared/types'
 import {
   findPane,
   insertPane,
@@ -97,6 +97,12 @@ export interface TableTabState {
   // Changed cells not saved yet, by row (the row's key values as JSON). They outlast paging,
   // sorting and filtering, since a row is found by its primary key, not its place.
   edits?: Record<string, RowEdit>
+  // Rows added and not saved yet, in the order they were. They show after every page's rows.
+  added?: AddedRow[]
+  // The changes are being saved, and can't change meanwhile.
+  saving?: true
+  // The table is a view, whose rows can only be read.
+  isView?: true
   // The Structure view's changes not run yet: the table as edited (features/table/structure).
   design?: EditedTable
   // A table not made yet (New table): only its Structure view shows, and `design` is all of it.
@@ -104,17 +110,29 @@ export interface TableTabState {
 }
 
 // A row's unsaved changes: its primary key as read, which the UPDATE finds it by, and the new values
-// by column (a string as typed, or null for NULL).
+// by column (a string as typed, or null for NULL). A row marked to be deleted keeps its new values,
+// for if it is restored.
 export interface RowEdit {
   key: { column: string; value: unknown }[]
   changes: Record<string, string | null>
+  deleted?: true
+}
+
+// A row not in the database yet: its id in the grid, and the values given, by column. The other
+// columns get their defaults.
+export interface AddedRow {
+  id: string
+  values: Record<string, string | null>
 }
 
 export type TableView = 'data' | 'structure'
 
 // What the table tab can change about itself.
 export type TableTabChanges = Partial<
-  Pick<TableTabState, 'view' | 'page' | 'order' | 'filter' | 'edits' | 'design'>
+  Pick<
+    TableTabState,
+    'view' | 'page' | 'order' | 'filter' | 'edits' | 'added' | 'saving' | 'design'
+  >
 >
 
 // An ER diagram: the tables around `table`, with their columns and the foreign keys between them.
@@ -202,7 +220,7 @@ export interface TabsState {
   setFile: (id: string, file: NonNullable<QueryTabState['file']>) => void
   // Activates the table's tab if it is open (the focused pane's, or else another pane's), showing
   // `view` if given.
-  openTable: (table: TableRef, view?: TableView) => void
+  openTable: (table: TableRef & { type?: TableInfo['type'] }, view?: TableView) => void
   updateTable: (id: string, changes: TableTabChanges) => void
   // Activates the Server tab, opening it in the focused pane if it isn't open, on `view` if given.
   openServer: (view?: ServerView) => void
@@ -435,7 +453,8 @@ export const useTabs = create<TabsState>()((set, get) => ({
         title: table.name,
         table: { schema: table.schema, name: table.name },
         view: view ?? 'data',
-        page: 0
+        page: 0,
+        ...(table.type === 'view' && { isView: true })
       }
       return { tabs: [...s.tabs, tab], ...addTab(s, targetPane(s).id, tab.id) }
     }),
@@ -604,6 +623,8 @@ export const useTabs = create<TabsState>()((set, get) => ({
                   ...tab,
                   id: crypto.randomUUID(),
                   edits: undefined,
+                  added: undefined,
+                  saving: undefined,
                   design: undefined
                 }
             : tab.type === 'diagram'

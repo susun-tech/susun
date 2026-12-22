@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CellContextMenuEvent,
   ColDef,
+  RowClassRules,
   RowDataUpdatedEvent,
   SelectionChangedEvent,
   SortChangedEvent
@@ -17,7 +18,14 @@ import {
   selectFocusedRow,
   sizeColumns
 } from '@renderer/components/grid'
-import { NextIcon, PreviousIcon, RefreshIcon } from '@renderer/components/icons'
+import {
+  NextIcon,
+  PlusIcon,
+  PreviousIcon,
+  RefreshIcon,
+  RestoreRowIcon,
+  TrashIcon
+} from '@renderer/components/icons'
 import {
   Menu,
   MenuContent,
@@ -29,7 +37,18 @@ import { Button, IconButton } from '@renderer/components/ui'
 import { FADE_IN } from '@renderer/lib/motion'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type RowEdit, type TableTabState } from '@renderer/store/tabs'
-import { editable, rowKey, saveEdits } from './edits'
+import {
+  addRow,
+  discardEdits,
+  editable,
+  editsSummary,
+  removeAdded,
+  rowKey,
+  saveEdits,
+  setAddedCell,
+  setCell,
+  setDeleted
+} from './edits'
 import { FilterBar } from './FilterBar'
 
 // Rows a page shows. One more is asked for, to tell whether there's a next page.
@@ -37,19 +56,27 @@ const PAGE_SIZE = 100
 
 // A page as it arrived, with the request it answers (so a newer request shows as loading) and
 // which login read it (the session's `accountSwitches` then): after a switch of account it is no
-// longer shown, since the new account may not be allowed to see those rows.
-type Page = { request: string; as: number } & (
+// longer shown, since the new account may not be allowed to see those rows. `data` is the
+// session's `dataChanges` then: once rows have been saved, it is out of date.
+type Page = { request: string; as: number; data: number } & (
   { columns: string[]; rows: unknown[][]; more: boolean } | { error: string }
 )
 
 // A row as the grid has it: its identity (primary key values as JSON, or its place in a table
-// without one), its values as read, its values with unsaved changes applied, and which columns
-// those changed.
+// without one), its primary key, its values as read, its values with unsaved changes applied, and
+// which columns those changed. An added row's values are those given (`changed`); `read` is empty.
 interface GridRow {
   id: string
+  key: RowEdit['key']
   read: unknown[]
   values: unknown[]
   changed: Set<string>
+  unsaved?: 'added' | 'deleted'
+}
+
+const ROW_CLASSES: RowClassRules<GridRow> = {
+  'row-added': (p) => p.data?.unsaved === 'added',
+  'row-deleted': (p) => p.data?.unsaved === 'deleted'
 }
 
 // The cell a right-click was on, for the cell menu.
@@ -59,32 +86,12 @@ interface MenuCell {
   index: number
 }
 
-// Records a cell's new value in the tab's changes (or with `value` undefined, undoes its change; a
-// value back to what was read is no change). Reads the changes as they are when called, since the
-// grid calls this from callbacks made when its columns were.
-function setCell(
-  tabId: string,
-  keyColumns: string[],
-  names: string[],
-  row: GridRow,
-  column: string,
-  value: string | null | undefined
-): void {
-  const { tabs, updateTable } = useTabs.getState()
-  const tab = tabs.find((t) => t.id === tabId)
-  if (tab?.type !== 'table') return
-  const edits: Record<string, RowEdit> = { ...tab.edits }
-  const current = edits[row.id] ?? {
-    key: keyColumns.map((c) => ({ column: c, value: row.read[names.indexOf(c)] })),
-    changes: {}
-  }
-  const changes = { ...current.changes }
-  if (value === undefined || value === editable(row.read[names.indexOf(column)])) {
-    delete changes[column]
-  } else changes[column] = value
-  if (Object.keys(changes).length) edits[row.id] = { ...current, changes }
-  else delete edits[row.id]
-  updateTable(tabId, { edits: Object.keys(edits).length ? edits : undefined })
+// What a new row's cell shows until it is given a value: what the database will put there, where
+// that is known. A cell left blank is one it fills itself (an auto-increment id), or requires.
+function unsetText(column: ColumnInfo | undefined): string {
+  if (!column) return ''
+  if (column.defaultValue !== null) return 'DEFAULT'
+  return column.nullable && !column.primaryKey ? 'NULL' : ''
 }
 
 // The table tab's rows: a page at a time, in the order and with the filter the tab keeps, run on
@@ -92,10 +99,11 @@ function setCell(
 // page); without one, rows are in primary key order. `columns` is the table's columns, or null
 // while they load (the primary key decides the order, so the first page waits for them).
 //
-// A table with a primary key can be edited: double-click a cell, or press Enter or start typing.
-// Changes stay in the tab (by row key, so through paging, sorting and filtering) until Save, which
-// applies them in one transaction, or Discard. A right-click on a cell can copy it, set it to
-// NULL, or undo its change.
+// A table with a primary key can be edited: double-click a cell, or press Enter or start typing. Its
+// rows can be deleted, which marks them, and any table can be given new rows, which come after
+// the page's. Changes stay in the tab (by row key, so through paging, sorting and filtering) until
+// Save, which applies them in one transaction, or Discard. A right-click on a cell can copy it,
+// set it to NULL, undo its change, or delete its row.
 export function TableData({
   tab,
   connectionId,
@@ -114,9 +122,11 @@ export function TableData({
   const [count, setCount] = useState<{
     request: string
     as: number
+    data: number
     value: number | string
   } | null>(null)
-  const [saving, setSaving] = useState(false)
+  // The row just added, whose first cell is to be edited once the grid has it.
+  const justAdded = useRef<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuCell, setMenuCell] = useState<MenuCell | null>(null)
 
@@ -157,12 +167,14 @@ export function TableData({
         setPage({
           request,
           as: account,
+          data: dataChanges,
           columns: result.columns,
           rows: result.rows.slice(0, PAGE_SIZE),
           more: result.rows.length > PAGE_SIZE
         })
       },
-      (err: Error) => current && setPage({ request, as: account, error: err.message })
+      (err: Error) =>
+        current && setPage({ request, as: account, data: dataChanges, error: err.message })
     )
     return () => {
       current = false
@@ -171,7 +183,7 @@ export function TableData({
 
   const countRows = (): void => {
     const { sql, params } = JSON.parse(countRequest) as { sql: string; params: unknown[] }
-    const counted = { request: countRequest, as: account }
+    const counted = { request: countRequest, as: account, data: dataChanges }
     setCount({ ...counted, value: '…' })
     window.api.db.query(connectionId, sql, params).then(
       (result) => setCount({ ...counted, value: Number(result.rows[0]?.[0]) }),
@@ -179,7 +191,8 @@ export function TableData({
     )
   }
 
-  const loading = page === null || page.request !== request || page.as !== account
+  const loading =
+    page === null || page.request !== request || page.as !== account || page.data !== dataChanges
   // Rows the last account read are gone at once, not when the new page arrives.
   const shown = page && 'rows' in page && page.as === account ? page : null
   const first = tab.page * PAGE_SIZE
@@ -189,22 +202,35 @@ export function TableData({
   const canEdit = keyIndexes.length > 0 && keyIndexes.every((i) => i >= 0)
   const keyIndexesJson = JSON.stringify(keyIndexes)
 
+  // Any table can be given rows, once its columns are known.
+  const canAdd = shown !== null && columns !== null && columns.length > 0 && !tab.isView
+
   const rows = useMemo((): GridRow[] => {
     const indexes = JSON.parse(keyIndexesJson) as number[]
-    return (shown?.rows ?? []).map((read, i) => {
+    const added = shown ? (tab.added ?? []) : []
+    const read = (shown?.rows ?? []).map((read, i): GridRow => {
       const id = canEdit ? rowKey(indexes.map((k) => read[k])) : String(first + i)
-      const changes = tab.edits?.[id]?.changes ?? {}
+      const edit = tab.edits?.[id]
+      const changes = edit?.changes ?? {}
       const changed = new Set(Object.keys(changes))
       const values = changed.size
         ? read.map((v, c) => (changed.has(names[c]) ? changes[names[c]] : v))
         : read
-      return { id, read, values, changed }
+      const key = canEdit ? indexes.map((k) => ({ column: names[k], value: read[k] })) : []
+      return { id, key, read, values, changed, ...(edit?.deleted && { unsaved: 'deleted' }) }
     })
-  }, [shown, canEdit, keyIndexesJson, first, tab.edits, names])
-
-  const changeCell = (row: GridRow, column: string, value: string | null | undefined): void => {
-    if (keyColumns) setCell(tab.id, keyColumns, names, row, column, value)
-  }
+    return [
+      ...read,
+      ...added.map((row): GridRow => ({
+        id: row.id,
+        key: [],
+        read: [],
+        values: names.map((name) => row.values[name]),
+        changed: new Set(Object.keys(row.values)),
+        unsaved: 'added'
+      }))
+    ]
+  }, [shown, canEdit, keyIndexesJson, first, tab.edits, tab.added, names])
 
   const columnDefs = useMemo(
     () =>
@@ -221,15 +247,23 @@ export function TableData({
             const value = p.data?.values[i]
             return value instanceof Uint8Array ? value : editable(value)
           },
-          valueFormatter: (p) => formatCell(p.value),
+          valueFormatter: (p) =>
+            p.data?.unsaved === 'added' && !p.data.changed.has(name)
+              ? unsetText(info)
+              : formatCell(p.value),
           cellClassRules: {
             'cell-null': (p) => p.value === null || p.value === undefined,
-            'cell-changed': (p) => p.data?.changed.has(name) ?? false
+            'cell-changed': (p) => !p.data?.unsaved && (p.data?.changed.has(name) ?? false)
           },
-          editable: (p) => canEdit && !(p.data?.read[i] instanceof Uint8Array),
+          editable: (p) =>
+            p.data?.unsaved === 'added' ||
+            (canEdit && p.data?.unsaved !== 'deleted' && !(p.data?.read[i] instanceof Uint8Array)),
           valueSetter: (p) => {
             const value = (p.newValue as string | null) ?? null
-            if (p.data && keyColumns) setCell(tab.id, keyColumns, names, p.data, name, value)
+            if (p.data?.unsaved === 'added') {
+              // An editor left empty leaves a new row's cell to its default; the menu sets NULL.
+              if (value !== null) setAddedCell(tab.id, p.data.id, name, value || undefined)
+            } else if (p.data) setCell(tab.id, p.data, name, value, p.data.read[i])
             return false
           },
           // The database sorts; the grid only shows which column and which way.
@@ -237,7 +271,7 @@ export function TableData({
           sort: tab.order?.column === name ? tab.order.direction : null
         }
       }),
-    [names, columns, tab.order, canEdit, keyColumns, tab.id]
+    [names, columns, tab.order, canEdit, tab.id]
   )
 
   const onSortChanged = (e: SortChangedEvent): void => {
@@ -253,9 +287,14 @@ export function TableData({
     if (e.data) setMenuCell({ row: e.data, column: names[index], index })
   }
 
-  // The Row panel shows the row with its unsaved changes.
-  const showRow = (row: GridRow | undefined): void =>
-    selectRow(tab.id, row && { id: row.id, columns: names, values: row.values })
+  // The Row panel shows the row with its unsaved changes; of a new row, the values given.
+  const showRow = (row: GridRow | undefined): void => {
+    if (row?.unsaved === 'added') {
+      const given = names.filter((name) => row.changed.has(name))
+      const values = given.map((name) => row.values[names.indexOf(name)])
+      selectRow(tab.id, { id: row.id, columns: given, values })
+    } else selectRow(tab.id, row && { id: row.id, columns: names, values: row.values })
+  }
 
   const onSelectionChanged = (e: SelectionChangedEvent<GridRow>): void =>
     showRow(e.api.getSelectedRows()[0])
@@ -264,6 +303,18 @@ export function TableData({
   // selected by its id. A tab that comes back gets a new grid: it selects the same row again and
   // shows it. Without the row (it isn't on the page any more) there's nothing to show.
   const onRowDataUpdated = (e: RowDataUpdatedEvent<GridRow>): void => {
+    const added = justAdded.current === null ? undefined : e.api.getRowNode(justAdded.current)
+    if (added && typeof added.rowIndex === 'number') {
+      justAdded.current = null
+      // Its first cell outside the primary key, which the database often fills in. Focusing the
+      // cell selects the row.
+      const start = names.findIndex((name) => !keyColumns?.includes(name))
+      const cell = { rowIndex: added.rowIndex, colKey: String(Math.max(0, start)) }
+      e.api.ensureIndexVisible(cell.rowIndex)
+      e.api.setFocusedCell(cell.rowIndex, cell.colKey)
+      e.api.startEditingCell(cell)
+      return
+    }
     const id = tab.selectedRow?.id
     if (loading || id === undefined) return
     const node = e.api.getRowNode(id)
@@ -274,22 +325,38 @@ export function TableData({
     showRow(node?.data)
   }
 
-  const save = async (): Promise<void> => {
-    setSaving(true)
-    try {
-      if (await saveEdits(tab.id)) setReloads((n) => n + 1)
-    } finally {
-      setSaving(false)
-    }
+  const canDelete = (row: GridRow): boolean => canEdit || row.unsaved === 'added'
+  const toggleDeleted = (row: GridRow): void => {
+    if (row.unsaved === 'added') removeAdded(tab.id, row.id)
+    else setDeleted(tab.id, row, row.unsaved !== 'deleted')
   }
 
-  const total = count?.request === countRequest && count.as === account ? count.value : null
-  const changedRows = Object.keys(tab.edits ?? {}).length
+  const saving = tab.saving ?? false
+  const total =
+    count?.request === countRequest && count.as === account && count.data === dataChanges
+      ? count.value
+      : null
+  const unsaved = editsSummary(tab)
+  const selected = rows.find((row) => row.id === tab.selectedRow?.id)
+  const restores = selected?.unsaved === 'deleted'
   const filterColumns = columns?.length ? columns.map((c) => c.name) : names
   const menuColumn = menuCell && columns?.find((c) => c.name === menuCell.column)
   const menuValue = menuCell?.row.values[menuCell.index]
+  const menuAdded = menuCell?.row.unsaved === 'added'
+  const menuChanged = !!menuCell?.row.changed.has(menuCell.column)
   const menuEditable =
-    !!menuCell && canEdit && !(menuCell.row.read[menuCell.index] instanceof Uint8Array)
+    menuAdded ||
+    (!!menuCell &&
+      canEdit &&
+      menuCell.row.unsaved !== 'deleted' &&
+      !(menuCell.row.read[menuCell.index] instanceof Uint8Array))
+  // Sets the menu's cell, or with undefined undoes its change.
+  const setMenuValue = (value: null | undefined): void => {
+    if (!menuCell) return
+    const { row, column, index } = menuCell
+    if (menuAdded) setAddedCell(tab.id, row.id, column, value)
+    else setCell(tab.id, row, column, value, row.read[index])
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -318,6 +385,7 @@ export function TableData({
                 defaultColDef={DEFAULT_COL_DEF}
                 loading={loading}
                 rowSelection={ROW_SELECTION}
+                rowClassRules={ROW_CLASSES}
                 onCellFocused={selectFocusedRow}
                 onSelectionChanged={onSelectionChanged}
                 onRowDataUpdated={onRowDataUpdated}
@@ -349,84 +417,129 @@ export function TableData({
                 </MenuItem>
                 <MenuSeparator />
                 <MenuItem
-                  disabled={!menuEditable || menuValue === null || menuColumn?.nullable === false}
-                  onSelect={() => changeCell(menuCell.row, menuCell.column, null)}
+                  disabled={
+                    !menuEditable ||
+                    // A new row's cell that isn't NULL yet may be on its way to a default.
+                    (menuValue === null && (!menuAdded || menuChanged)) ||
+                    menuColumn?.nullable === false
+                  }
+                  onSelect={() => setMenuValue(null)}
                 >
                   Set to NULL
                 </MenuItem>
                 <MenuItem
-                  disabled={!menuCell.row.changed.has(menuCell.column)}
-                  onSelect={() => changeCell(menuCell.row, menuCell.column, undefined)}
+                  disabled={!menuEditable || !menuChanged}
+                  onSelect={() => setMenuValue(undefined)}
                 >
-                  Undo change
+                  {menuAdded ? 'Clear value' : 'Undo change'}
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem
+                  destructive={menuCell.row.unsaved !== 'deleted'}
+                  disabled={!canDelete(menuCell.row)}
+                  onSelect={() => toggleDeleted(menuCell.row)}
+                >
+                  {menuCell.row.unsaved === 'deleted' ? 'Restore row' : 'Delete row'}
                 </MenuItem>
               </MenuContent>
             )}
           </Menu>
         )}
       </div>
-      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-line bg-sunken pr-1 pl-3 text-[12px] text-muted select-none">
-        <span role="status" className="tabular-nums">
-          {loading
-            ? 'Loading…'
-            : !shown || shown.rows.length === 0
-              ? tab.page > 0
-                ? 'No rows on this page'
-                : 'No rows'
-              : `Rows ${(first + 1).toLocaleString()}–${(first + shown.rows.length).toLocaleString()}`}
-          {typeof total === 'number' && ` of ${total.toLocaleString()}`}
-          {typeof total === 'string' && ` (${total})`}
-        </span>
-        {total === null && (
-          <button
-            type="button"
-            onClick={countRows}
-            className="focus-ring rounded-[3px] text-accent hover:underline"
-          >
-            Count rows
-          </button>
-        )}
-        {keyColumns && !canEdit && shown && (
-          <span title="Rows can be changed only in a table with a primary key, which finds them">
-            · Read-only: no primary key
+      {/* In a narrow pane the unsaved changes go on a line of their own. */}
+      <div className="@container shrink-0 border-t border-line bg-sunken text-[12px] text-muted select-none">
+        <div className="flex min-h-9 flex-wrap items-center gap-x-2 pr-1 pl-3 whitespace-nowrap @min-[640px]:flex-nowrap">
+          <span role="status" className="tabular-nums">
+            {loading
+              ? 'Loading…'
+              : !shown || shown.rows.length === 0
+                ? tab.page > 0
+                  ? 'No rows on this page'
+                  : 'No rows'
+                : `Rows ${(first + 1).toLocaleString()}–${(first + shown.rows.length).toLocaleString()}`}
+            {typeof total === 'number' && ` of ${total.toLocaleString()}`}
+            {typeof total === 'string' && ` (${total})`}
           </span>
-        )}
-        {changedRows > 0 && (
-          <span className={`ml-2 flex items-center gap-2 text-ink ${FADE_IN}`}>
-            {saving ? 'Saving…' : `${changedRows} ${changedRows === 1 ? 'row' : 'rows'} changed`}
-            <Button
-              disabled={saving}
-              onClick={() => updateTable(tab.id, { edits: undefined })}
-              className="h-6"
+          {total === null && (
+            <button
+              type="button"
+              onClick={countRows}
+              className="focus-ring rounded-[3px] text-accent hover:underline"
             >
-              Discard
-            </Button>
-            <Button variant="primary" disabled={saving} onClick={() => void save()} className="h-6">
-              Save
-            </Button>
-          </span>
-        )}
-        <div className="ml-auto flex items-center">
-          <IconButton
-            label="Previous page"
-            disabled={tab.page === 0 || loading}
-            onClick={() => updateTable(tab.id, { page: tab.page - 1 })}
-          >
-            <PreviousIcon />
-          </IconButton>
-          <span className="min-w-12 text-center tabular-nums" aria-label={`Page ${tab.page + 1}`}>
-            {tab.page + 1}
-          </span>
-          <IconButton
-            label="Next page"
-            disabled={!shown?.more || loading}
-            onClick={() => updateTable(tab.id, { page: tab.page + 1 })}
-          >
-            <NextIcon />
-          </IconButton>
-          <IconButton label="Refresh" disabled={loading} onClick={() => setReloads((n) => n + 1)}>
-            <RefreshIcon />
-          </IconButton>
+              Count rows
+            </button>
+          )}
+          {keyColumns && !canEdit && shown && (
+            <span
+              className="min-w-0 flex-1 truncate"
+              title="Rows can be changed or deleted only in a table with a primary key, which finds them"
+            >
+              {canAdd ? '· No primary key: rows can only be added' : '· Read-only: no primary key'}
+            </span>
+          )}
+          {unsaved && (
+            <span
+              className={`flex min-w-0 items-center gap-2 text-ink @max-[640px]:order-last @max-[640px]:w-full @max-[640px]:pb-1.5 @min-[640px]:ml-2 ${FADE_IN}`}
+            >
+              <span className="min-w-0 truncate" title={unsaved}>
+                {saving ? 'Saving…' : unsaved}
+              </span>
+              <Button disabled={saving} onClick={() => discardEdits(tab.id)} className="h-6">
+                Discard
+              </Button>
+              <Button
+                variant="primary"
+                disabled={saving}
+                onClick={() => void saveEdits(tab.id)}
+                className="h-6"
+              >
+                Save
+              </Button>
+            </span>
+          )}
+          <div className="ml-auto flex items-center">
+            {!tab.isView && (
+              <>
+                <IconButton
+                  label="Add row"
+                  disabled={!canAdd || loading || saving}
+                  onClick={() => {
+                    justAdded.current = addRow(tab.id)
+                  }}
+                >
+                  <PlusIcon />
+                </IconButton>
+                <IconButton
+                  label={restores ? 'Restore row' : 'Delete row'}
+                  disabled={!selected || !canDelete(selected) || loading || saving}
+                  onClick={() => selected && toggleDeleted(selected)}
+                >
+                  {restores ? <RestoreRowIcon /> : <TrashIcon />}
+                </IconButton>
+                <span aria-hidden className="mx-1 h-4 w-px bg-line" />
+              </>
+            )}
+            <IconButton
+              label="Previous page"
+              disabled={tab.page === 0 || loading}
+              onClick={() => updateTable(tab.id, { page: tab.page - 1 })}
+            >
+              <PreviousIcon />
+            </IconButton>
+            <span className="min-w-12 text-center tabular-nums" aria-label={`Page ${tab.page + 1}`}>
+              {tab.page + 1}
+            </span>
+            <IconButton
+              label="Next page"
+              disabled={!shown?.more || loading}
+              onClick={() => updateTable(tab.id, { page: tab.page + 1 })}
+            >
+              <NextIcon />
+            </IconButton>
+            <IconButton label="Refresh" disabled={loading} onClick={() => setReloads((n) => n + 1)}>
+              <RefreshIcon />
+            </IconButton>
+          </div>
         </div>
       </div>
     </div>

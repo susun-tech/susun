@@ -191,7 +191,12 @@ export function ConnectScreen(): React.JSX.Element {
 
   return (
     <div className="flex h-full">
-      <SidePanel id="connections" side="left" resizeLabel="Resize the saved connections list">
+      <SidePanel
+        id="connections"
+        side="left"
+        resizeLabel="Resize the saved connections list"
+        inBand
+      >
         {/* On macOS the logo shares the window's top band with the traffic lights (frameless). */}
         <h1
           className={

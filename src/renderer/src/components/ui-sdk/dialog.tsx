@@ -17,6 +17,9 @@ function Dialog(props: ComponentProps<typeof DialogRoot>): React.JSX.Element {
 
 // The content and the shade behind it. A popup inside (a select's list) must render into the
 // content, not the page, or the dialog would make it inert: give it `container`.
+// The browser puts a backdrop the size of the window behind the content, which would take after its
+// app-no-drag and stop the top band from dragging the window for as long as the dialog is open
+// (`initial` clears it; Chromium takes `none` to mean the element's own).
 function DialogContent({
   className,
   ...props
@@ -26,7 +29,7 @@ function DialogContent({
       <DialogBackdrop className="fixed inset-0 bg-black/30" />
       <DialogContentPart
         className={cn(
-          'fixed top-1/2 left-1/2 max-h-[85vh] w-[min(720px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 rounded-[8px] border-0 bg-surface p-0 text-[13px] text-ink shadow-xl ring-1 ring-line outline-none app-no-drag',
+          'fixed top-1/2 left-1/2 max-h-[85vh] w-[min(720px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 rounded-[8px] border-0 bg-surface p-0 text-[13px] text-ink shadow-xl ring-1 ring-line outline-none app-no-drag backdrop:[-webkit-app-region:initial]',
           className
         )}
         {...props}

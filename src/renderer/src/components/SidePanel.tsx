@@ -38,6 +38,7 @@ export function SidePanel({
   side,
   label,
   resizeLabel,
+  inBand = false,
   className = '',
   children
 }: {
@@ -47,6 +48,9 @@ export function SidePanel({
   label?: string
   // The edge's accessible name, e.g. "Resize the tables list".
   resizeLabel: string
+  // Whether the panel reaches up into the window's top band, which its edge then stays out of: on
+  // macOS the band drags the window, all the way across.
+  inBand?: boolean
   className?: string
   children: ReactNode
 }): React.JSX.Element {
@@ -113,7 +117,7 @@ export function SidePanel({
         // A strip 7px wide over the panel's border, reaching 3px past it on either side.
         className={`focus-ring absolute inset-y-0 z-10 w-[7px] cursor-col-resize app-no-drag ${
           side === 'left' ? '-right-[4px]' : '-left-[4px]'
-        }`}
+        } ${inBand ? 'frameless:top-10' : ''}`}
       />
     </aside>
   )

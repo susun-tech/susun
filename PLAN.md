@@ -1096,3 +1096,10 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     draws it a moment later, and an editor asked for before then opens without the focus. The row
     is now drawn before its editor is asked for (`flushSync` in `TableData.tsx`). A test in
     `e2e/rows.spec.ts` fails every time without it.
+  - The user met dead spots when moving the window on macOS (23 Dec 2026), it isn't known where. Two
+    turned up in the top band, and are fixed: the whole band stopped dragging the window while a
+    dialog or the command palette was open (the popup's backdrop, as big as the window, was no-drag
+    as the popup is), and on the connect screen the edge that resizes the saved connections list cut
+    a 4px strip out of it. Checked with `ELECTRON_DEBUG_DRAGGABLE_REGIONS=1` and
+    `ELECTRON_ENABLE_LOGGING=1`, with which Electron logs and paints the areas it uses
+    (`e2e/band.spec.ts` covers both). Not tried with a real mouse.

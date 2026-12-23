@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type {
   CellContextMenuEvent,
   ColDef,
@@ -312,7 +313,9 @@ export function TableData({
       // cell selects the row.
       const start = names.findIndex((name) => !keyColumns?.includes(name))
       const cell = { rowIndex: added.rowIndex, colKey: String(Math.max(0, start)) }
-      e.api.ensureIndexVisible(cell.rowIndex)
+      // Drawn before going on: React would draw a row far from those showing a moment later, and
+      // the grid then opens its editor without giving it the focus.
+      flushSync(() => e.api.ensureIndexVisible(cell.rowIndex))
       e.api.setFocusedCell(cell.rowIndex, cell.colKey)
       e.api.startEditingCell(cell)
       return

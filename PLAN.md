@@ -1090,5 +1090,9 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     already has the focus alone. The test no longer waits for each editor and passed 64 of 64 runs
     with four copies at once; another holds the page's timers back, and fails every time on the
     grid's editor.
-  - Not fixed, and there before: in a table too long for its pane, Add row can open the new row's
-    editor without giving it the focus, which stays on the button (seen with 100 rows).
+  - Also there before, and fixed (23 Dec 2026): in a table of 100 rows, the first Add row opened
+    the new row's editor but left the focus on the button, so typing went nowhere, and Tab then
+    Enter could press Delete row and take the new row away. The grid scrolls to the row, but React
+    draws it a moment later, and an editor asked for before then opens without the focus. The row
+    is now drawn before its editor is asked for (`flushSync` in `TableData.tsx`). A test in
+    `e2e/rows.spec.ts` fails every time without it.

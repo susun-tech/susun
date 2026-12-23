@@ -17,7 +17,10 @@ test.beforeAll(async () => {
        insert into tags (name, note) values ('red', 'warm'), ('blue', 'cool'), ('green', null);
        create table log (line text, at text default 'now');
        insert into log (line) values ('first');
-       create table empty (id integer primary key, name text);`
+       create table empty (id integer primary key, name text);
+       create table days (id integer primary key, name text);
+       insert into days (name) with recursive n(i) as (select 1 union all select i + 1 from n where i < 100)
+         select 'day ' || i from n;`
     )
   )
 })
@@ -193,6 +196,17 @@ test('a table without a primary key, or without rows, takes new ones', async () 
   await page.keyboard.press('Escape')
   await button('Save').click()
   await expect(status()).toHaveText(/Rows 1–1/)
+})
+
+test('a new row far below the rows showing is scrolled to and takes the typing', async () => {
+  await open('days')
+  await expect(cell('day 1')).toBeInViewport()
+  await expect(cell('day 100')).toHaveCount(0)
+  await add('someday')
+  await page.keyboard.press('Enter')
+  await expect(row('someday')).toBeInViewport()
+  await expect(page.getByText('1 row added')).toBeVisible()
+  await button('Discard').click()
 })
 
 test('a view takes none', async () => {

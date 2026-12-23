@@ -1102,8 +1102,10 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     the user logs out. A bare Electron window failed the same way with real drags, while an ordinary
     title bar moved. The signs are "Window move completed without beginning" from the app and "no
     client initiated window drag trait gesture to activate for mouse" from WindowServer in the system
-    log. Other apps have it too (warpdotdev/warp#16508, microsoft/vscode#350518). Susun has no
-    workaround: moving the window from the page would lose tiling and dragging to another Space.
+    log. Other apps have it too (warpdotdev/warp#16508, microsoft/vscode#350518). Restarting
+    the Mac cleared it (24 Dec 2026): the same build then moved every time, with no refusals logged.
+    So Susun has no workaround: moving the window from the page would lose tiling and dragging to
+    another Space. Think again if it comes back often.
   - Before that was known, more of the window was made to move it, since nothing shows where the band
     ends: the blank rest of the tab row (in the panes along the top), the Row and AI chat headings,
     and the blank space around the connect form and under the saved connections. Clicking that part
@@ -1112,4 +1114,5 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     command palette was open (the popup's backdrop, as big as the window, was no-drag as the popup
     is), and a 4px strip on the connect screen, from the edge that resizes the list. Checked with
     `ELECTRON_DEBUG_DRAGGABLE_REGIONS=1` and `ELECTRON_ENABLE_LOGGING=1`, with which Electron logs
-    and paints the areas it uses, and by `e2e/band.spec.ts`. Not tried with a real mouse on a Mac that allows drags.
+    and paints the areas it uses, and by `e2e/band.spec.ts`. By hand,
+    only the top strip has been tried since macOS allowed drags again.

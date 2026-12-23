@@ -111,13 +111,14 @@ export function Panes(props: Props): React.JSX.Element {
     <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       {panes.map((pane) => {
         const hidden = maximizedId !== null && pane.id !== maximizedId
+        const rect = pane.id === maximizedId ? FULL : (rects.get(pane.id) ?? FULL)
         return (
           <div
             key={pane.id}
             className={`absolute ${hidden ? 'hidden' : 'flex'}`}
-            style={place(pane.id === maximizedId ? FULL : (rects.get(pane.id) ?? FULL))}
+            style={place(rect)}
           >
-            <PaneView pane={pane} {...props} />
+            <PaneView pane={pane} atTop={rect.y <= EPSILON} {...props} />
           </div>
         )
       })}
@@ -204,7 +205,12 @@ function BoundaryLine({
   )
 }
 
-function PaneView({ pane, connectionId, dbType }: Props & { pane: Pane }): React.JSX.Element {
+function PaneView({
+  pane,
+  atTop,
+  connectionId,
+  dbType
+}: Props & { pane: Pane; atTop: boolean }): React.JSX.Element {
   const focused = useTabs((s) => s.focusedPaneId === pane.id)
   // Its number in reading order, or null when it is the only pane.
   const number = useTabs((s) =>
@@ -228,6 +234,7 @@ function PaneView({ pane, connectionId, dbType }: Props & { pane: Pane }): React
       <TabBar
         pane={pane}
         focused={focused}
+        atTop={atTop}
         label={number ? `Tabs in pane ${number}` : 'Open tabs'}
       />
       <div className="relative min-h-0 flex-1">

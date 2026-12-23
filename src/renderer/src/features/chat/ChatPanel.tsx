@@ -143,7 +143,7 @@ export function ChatPanel(): React.JSX.Element {
   return (
     <SidePanel id="chat" side="right" label="AI chat" resizeLabel="Resize the AI chat">
       <div className="flex items-center justify-between gap-2 py-1.5 pr-1.5 pl-3">
-        <h2 className="min-w-0 truncate text-[12px] font-semibold">
+        <h2 className="min-w-0 flex-1 truncate text-[12px] font-semibold frameless:app-drag">
           AI chat
           {ready && <span className="ml-1.5 font-normal text-muted">{model}</span>}
         </h2>

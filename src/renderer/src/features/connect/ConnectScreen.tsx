@@ -207,8 +207,10 @@ export function ConnectScreen(): React.JSX.Element {
         >
           <Logo />
         </h1>
-        <h2 className="px-4 pb-1.5 text-[12px] text-muted frameless:pt-2">Saved connections</h2>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <h2 className="px-4 pb-1.5 text-[12px] text-muted frameless:app-drag frameless:pt-2">
+          Saved connections
+        </h2>
+        <div className="min-h-0 overflow-y-auto">
           {listError && <p className="px-4 text-[12px] text-danger">{listError}</p>}
           {saved?.length === 0 && (
             <p className="px-4 text-[12px] text-muted">
@@ -255,6 +257,7 @@ export function ConnectScreen(): React.JSX.Element {
             })}
           </ul>
         </div>
+        <div className="flex-1 frameless:app-drag" />
         <div className="border-t border-line p-3">
           <Button className="flex w-full" onClick={() => edit(emptyDraft())}>
             New connection
@@ -263,8 +266,17 @@ export function ConnectScreen(): React.JSX.Element {
       </SidePanel>
 
       <MainArea className="relative flex flex-col bg-surface">
-        {/* The rest of the top band, which drags the window like a title bar. */}
-        {FRAMELESS && <div className="h-10 shrink-0 app-drag" />}
+        {/* The rest of the top band, which drags the window like a title bar. Nothing shows where it
+            ends, so the blank space around the form does too: beside it (over the form's scroller,
+            which still gets the wheel, but for its scroll bar), and its heading. What scrolls must
+            not be marked no-drag here: Electron counts the part scrolled out of sight as well, and
+            the band would stop dragging where it is behind it. */}
+        {FRAMELESS && (
+          <>
+            <div className="h-10 shrink-0 app-drag" />
+            <div className="pointer-events-none absolute top-10 right-4 bottom-0 left-[560px] app-drag" />
+          </>
+        )}
         {/* Over the band's right end, where the workspace has it too. */}
         <div className="absolute top-2 right-3 z-10 app-no-drag">
           <UpdateBadge />
@@ -275,13 +287,13 @@ export function ConnectScreen(): React.JSX.Element {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <form
             data-db={draft.type}
-            className="flex max-w-[560px] flex-col gap-6 px-10 py-8 frameless:pt-2"
+            className="flex max-w-[560px] flex-col gap-6 px-10 py-8 frameless:pt-0"
             onSubmit={(e) => {
               e.preventDefault()
               void run('connect', () => connect(configOrThrow(), name, draftTarget()))
             }}
           >
-            <h2 className="truncate text-[15px] font-semibold">
+            <h2 className="truncate text-[15px] font-semibold frameless:-mx-10 frameless:px-10 frameless:pt-2 frameless:app-drag">
               {draft.id ? draft.name || name : 'New connection'}
             </h2>
 

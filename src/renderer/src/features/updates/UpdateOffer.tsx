@@ -10,7 +10,7 @@ export function UpdateOffer(): React.JSX.Element | null {
   return (
     <section
       aria-labelledby="update-offer"
-      className={`absolute right-4 bottom-4 z-10 w-72 rounded-[6px] bg-surface p-3 shadow-md ring-1 ring-line ${APPEAR}`}
+      className={`absolute right-4 bottom-4 z-10 w-72 rounded-[6px] bg-surface p-3 shadow-md ring-1 ring-line app-no-drag ${APPEAR}`}
     >
       <h2 id="update-offer" className="font-semibold">
         Susun {state.version} is available

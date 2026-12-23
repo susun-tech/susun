@@ -51,14 +51,17 @@ function tabTitle(tab: Tab): string {
 }
 
 // A pane's tabs. `focused` marks the pane that New query and the sidebar act on, shown on its
-// active tab when there are several panes.
+// active tab when there are several panes. `atTop` says the pane is at the top of the tab area, just
+// under the window's top band.
 export function TabBar({
   pane,
   focused,
+  atTop,
   label
 }: {
   pane: Pane
   focused: boolean
+  atTop: boolean
   label: string
 }): React.JSX.Element {
   const allTabs = useTabs((s) => s.tabs)
@@ -303,6 +306,9 @@ export function TabBar({
       <IconButton label="New query" onClick={() => openQuery(pane.id)} className="m-1">
         <PlusIcon />
       </IconButton>
+      {/* The blank rest of the row. Along the top of the window it moves the window on macOS, as the
+          band above does, except while a tab is dragged, which can be dropped here. */}
+      <div className={`min-w-0 flex-1 ${atTop && !dragging ? 'frameless:app-drag' : ''}`} />
       {several && (
         <IconButton
           label={maximized ? 'Restore panes' : 'Maximize pane'}
@@ -313,7 +319,7 @@ export function TabBar({
           }
           aria-pressed={maximized}
           onClick={() => toggleMaximize(pane.id)}
-          className="my-1 ml-auto"
+          className="my-1"
         >
           {maximized ? <RestoreIcon /> : <MaximizeIcon />}
         </IconButton>
@@ -327,7 +333,7 @@ export function TabBar({
           split(active.id, e.altKey ? 'down' : 'right')
           focusFocusedPane()
         }}
-        className={`my-1 mr-1 ${several ? '' : 'ml-auto'}`}
+        className="my-1 mr-1"
       >
         <SplitRightIcon />
       </IconButton>

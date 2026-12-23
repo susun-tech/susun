@@ -42,7 +42,7 @@ export function UsageQuestion(): React.JSX.Element | null {
   return (
     <section
       aria-labelledby="usage-question"
-      className={`absolute right-4 bottom-4 z-10 w-72 rounded-[6px] bg-surface p-3 shadow-md ring-1 ring-line ${APPEAR}`}
+      className={`absolute right-4 bottom-4 z-10 w-72 rounded-[6px] bg-surface p-3 shadow-md ring-1 ring-line app-no-drag ${APPEAR}`}
     >
       <h2 id="usage-question" className="font-semibold">
         Share anonymous usage reports?

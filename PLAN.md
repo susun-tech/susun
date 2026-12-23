@@ -1096,13 +1096,20 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     draws it a moment later, and an editor asked for before then opens without the focus. The row
     is now drawn before its editor is asked for (`flushSync` in `TableData.tsx`). A test in
     `e2e/rows.spec.ts` fails every time without it.
-  - The user found places that wouldn't move the window on macOS (23 Dec 2026): it was below the top
-    band, whose end nothing shows on the connect screen. The blank rest of the tab row (in the panes
-    along the top), the Row and AI chat headings, and the blank space around the connect form and
-    under the saved connections now move it too. Clicking that part of a pane's tab row no longer
-    makes it the focused pane, since the window takes the click.
+  - The user couldn't move the window on macOS by pressing and moving at once (23 Dec 2026). The cause
+    is macOS 27.2, not Susun: its window server can get into a state where it refuses every window
+    drag an app asks for (`performWindowDragWithEvent:`, which Electron's `app-drag` areas use), until
+    the user logs out. A bare Electron window failed the same way with real drags, while an ordinary
+    title bar moved. The signs are "Window move completed without beginning" from the app and "no
+    client initiated window drag trait gesture to activate for mouse" from WindowServer in the system
+    log. Other apps have it too (warpdotdev/warp#16508, microsoft/vscode#350518). Susun has no
+    workaround: moving the window from the page would lose tiling and dragging to another Space.
+  - Before that was known, more of the window was made to move it, since nothing shows where the band
+    ends: the blank rest of the tab row (in the panes along the top), the Row and AI chat headings,
+    and the blank space around the connect form and under the saved connections. Clicking that part
+    of a pane's tab row no longer makes it the focused pane, since the window takes the click.
   - Two dead spots in the band itself turned up while looking: all of it while a dialog or the
     command palette was open (the popup's backdrop, as big as the window, was no-drag as the popup
     is), and a 4px strip on the connect screen, from the edge that resizes the list. Checked with
     `ELECTRON_DEBUG_DRAGGABLE_REGIONS=1` and `ELECTRON_ENABLE_LOGGING=1`, with which Electron logs
-    and paints the areas it uses, and by `e2e/band.spec.ts`. Not tried with a real mouse.
+    and paints the areas it uses, and by `e2e/band.spec.ts`. Not tried with a real mouse on a Mac that allows drags.

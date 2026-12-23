@@ -85,6 +85,10 @@ const api: Api = {
     add: (connectionId, entry) => invoke('history:add', connectionId, entry),
     clear: (connectionId) => invoke('history:clear', connectionId)
   },
+  tabs: {
+    take: (connectionId) => invoke('tabs:take', connectionId),
+    keep: (connectionId, layout) => invoke('tabs:keep', connectionId, layout)
+  },
   settings: {
     get: () => invoke('settings:get'),
     set: (changes) => invoke('settings:set', changes)

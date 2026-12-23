@@ -23,7 +23,8 @@ export async function saveTab(tabId: string, as = false): Promise<boolean> {
   if (tab?.type !== 'query') return false
   // What is written, which the tab may move on from while the Save dialog is open.
   const sql = tab.sql
-  const name = tab.file ? fileName(tab.file.path) : `${tab.title}.sql`
+  // A tab that came back without its file (`withFiles` in keptTabs.ts) still has the file's name.
+  const name = tab.file ? fileName(tab.file.path) : `${tab.title.replace(/\.sql$/i, '')}.sql`
   const path = as ? null : (tab.file?.path ?? null)
   try {
     const saved = await window.api.files.saveSql(sql, path, name, connectionId())

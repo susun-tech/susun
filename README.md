@@ -37,8 +37,8 @@ Or download an installer from the [latest release](https://github.com/susun-tech
 
 The Mac app is signed and notarized by Apple. However you install it, Susun can
 [update itself](#updates), and `brew upgrade` updates a copy Homebrew installed too. To remove that
-copy, run `brew uninstall --cask susun`. Adding `--zap` also deletes your saved connections, query
-history and settings.
+copy, run `brew uninstall --cask susun`. Adding `--zap` also deletes your saved connections, open
+tabs, query history and settings.
 
 ## Features
 
@@ -64,7 +64,11 @@ history and settings.
 - Values arrive exactly as stored: 64-bit integers aren't rounded, and dates and times appear as the
   database formats them, microseconds included, without time-zone shifts.
 - Results show up to 10,000 rows, and say so when a query returned more.
-- Open and save `.sql` files (**⌘O**, **⌘S**). Susun asks before closing unsaved work.
+- Your tabs come back when you connect to a database again, after a restart too: their panes, a
+  table's filter and order, and SQL you haven't saved. They are kept on your computer, without
+  results or rows, and nothing runs until you run it. You can turn this off in **Settings**.
+- Open and save `.sql` files (**⌘O**, **⌘S**). Susun asks before closing a tab with unsaved SQL, and
+  before leaving a table with unsaved changes.
 - **Saved queries** lists the `.sql` files you've saved or opened while connected to a database, and
   **Recent queries** keeps its last 1,000 runs.
 

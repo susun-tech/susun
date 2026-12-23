@@ -4,6 +4,7 @@ import { tabAction } from './features/query/editors'
 import { openQueryFile, saveTab } from './features/query/files'
 import { closeTab, settleUnsaved } from './features/workspace/closing'
 import { focusPaneContent } from './features/workspace/shortcuts'
+import { keepTabs } from './store/kept'
 import { useSession } from './store/session'
 import { focusedTab, useTabs } from './store/tabs'
 
@@ -21,7 +22,11 @@ export async function runCommand(command: AppCommand): Promise<void> {
       return
     case 'close-tab':
       // With no tab to close, the window closes, as in a browser.
-      if (!session || !tab) return window.api.app.closeWindow()
+      if (!session || !tab) {
+        // That there are no tabs left is kept too.
+        if (session) await keepTabs(session)
+        return window.api.app.closeWindow()
+      }
       if (await closeTab(session.connectionId, tab.id)) {
         focusPaneContent(useTabs.getState().focusedPaneId)
       }

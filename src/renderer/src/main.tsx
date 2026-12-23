@@ -12,6 +12,8 @@ import { listenForImports } from './features/import/imports'
 import { FeedbackWindow } from './features/feedback/FeedbackWindow'
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { FRAMELESS } from './platform'
+import { followTabs } from './store/kept'
+import { useSession } from './store/session'
 import { followUpdates } from './store/updates'
 
 ModuleRegistry.registerModules([AllCommunityModule])
@@ -31,6 +33,7 @@ if (!page) {
   listenForChat()
   listenForExports()
   listenForImports()
+  followTabs(() => useSession.getState().session)
 }
 followUpdates()
 

@@ -14,7 +14,7 @@ export const TITLES: Record<SectionId, string> = {
 }
 
 export type ItemId =
-  'askToSave' | 'capitals' | 'autoUpdate' | 'version' | 'usage' | 'aiAccess' | 'chat'
+  'keepTabs' | 'askToSave' | 'capitals' | 'autoUpdate' | 'version' | 'usage' | 'aiAccess' | 'chat'
 
 interface Item {
   id: ItemId
@@ -24,6 +24,12 @@ interface Item {
 }
 
 export const ITEMS: readonly Item[] = [
+  {
+    id: 'keepTabs',
+    section: 'queries',
+    title: 'Bring tabs back when you connect again',
+    words: 'restore reopen keep remember session restart quit relaunch unsaved panes'
+  },
   {
     id: 'askToSave',
     section: 'queries',

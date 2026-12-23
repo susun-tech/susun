@@ -17,10 +17,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 
 - The rest of a table's right-click menu: Rename (the Structure view can), Duplicate, Hide. (Export,
   CSV import and SQL: Create table are done: step 17.)
-- A query still running on a tab whose SQL is saved closes with no prompt (the save prompt only asks about
-  unsaved SQL; Disconnect's old confirmation asked about running queries too).
-- Unsaved SQL is lost on quit when the user chooses Don't Save (keeping query tabs between launches would
-  remove the need to choose).
+- Disconnecting or quitting while a query runs, or with a transaction open, stops it with no prompt (since
+  step 21 there's none about unsaved SQL either, which used to come up first; Disconnect's old
+  confirmation asked about running queries too).
 - In macOS full screen the traffic lights hide, but the 80 px left for them in the top band stays empty.
 
 ## Decided
@@ -1059,3 +1058,27 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     from it, a sidebar view. With 3,000 tables a keystroke stays within a frame or two. Not
     tried: the real `Cmd+P` key press (a test can't press a menu's shortcut), a saved query
     chosen in the app (unit-tested only), a server connection, dark mode, Windows or Linux.
+
+- [x] **21. Tabs that come back** — the user's choice (23 Dec 2026) from a list of what Susun could do
+      next: the tabs open on a connection come back when it is next connected to, after a restart
+      too, so quitting no longer means choosing between saving SQL to a file and losing it.
+  - Each connection keeps its own: the panes and their sizes, the tabs in them and which show; a
+    query tab's SQL; a table tab's view, order and filter; a diagram's scope and dragged tables;
+    the Server tab. Susun still opens on the connect screen: it connects to nothing by itself.
+  - Not kept, on purpose: results and rows; changed rows and structure edits, which are still
+    asked about, since the table may have changed by then; the AI's query tab; previews.
+  - Leaving a connection asks nothing about SQL now, only closing a tab does. If the tabs can't be
+    kept, or the setting (on by default) is off, it asks as before.
+  - Two windows on one connection keep a set each. A later window takes over every set no window
+    has: the newest as it was, and the others' SQL.
+  - A tab on a file has what the file has now. With unsaved changes of its own it keeps them, and
+    if the file changed or went meanwhile it comes back on no file, so saving can't write over it.
+  - Tried in the built app on SQLite (`e2e/tabs.spec.ts`): quitting, a killed app, disconnecting,
+    two windows, files changed on both sides, the setting. The other tests also ran against
+    PostgreSQL 18. Not tried: MySQL or SQL Server, a query file on a network drive that is gone,
+    the packaged app, Windows or Linux.
+  - Not done: opening the last connection at launch, the maximized pane, a table's page, a
+    question when a query is running (see Later).
+  - Found on the way, and there before: under load, `e2e/rows.spec.ts` sometimes loses the first
+    keys typed after Tab into a new row's cell (4 of 46 runs of the version before this step, 8 of
+    46 with it). Whether a fast typist can lose them too isn't known.

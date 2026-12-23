@@ -187,9 +187,13 @@ export function isSettingsSection(value: unknown): value is SettingsSection {
 
 // The app's settings, kept in susun.db and changed in the Settings window.
 export interface Settings {
-  // Before a query tab with unsaved SQL closes (on its own, or when disconnecting, closing the
-  // window or quitting), ask whether to save it. The prompt's "Don't ask again" turns this off.
+  // Before a query tab with unsaved SQL closes, ask whether to save it: closed on its own, or, where
+  // its SQL isn't kept (`keepTabs`), by disconnecting, closing the window or quitting. The prompt's
+  // "Don't ask again" turns this off.
   askToSaveQueries: boolean
+  // Keep each connection's open tabs, with their unsaved SQL (src/main/kept.ts), so that they come
+  // back when it is next connected to. Turning it off forgets those kept.
+  keepTabs: boolean
   // Keywords the query editor completes come in capitals (SELECT rather than select). What the user
   // types is never changed.
   capitalizeKeywords: boolean
@@ -216,6 +220,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   askToSaveQueries: true,
+  keepTabs: true,
   capitalizeKeywords: true,
   checkForUpdates: null,
   usageReports: null,

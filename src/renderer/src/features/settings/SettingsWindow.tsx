@@ -114,14 +114,35 @@ export function SettingsWindow(): React.JSX.Element {
         <main className="min-w-0 flex-1 overflow-y-auto px-6 pt-1 pb-6">
           <TabsPanel value="queries" className="flex flex-col gap-3">
             <h2 className="font-semibold">{TITLES['queries']}</h2>
+            {shows('keepTabs') && (
+              <>
+                <label className="flex items-start justify-between gap-6">
+                  <span>
+                    Bring tabs back when you connect again
+                    <span className="mt-0.5 block text-[12px] text-muted">
+                      Susun keeps each connection’s open tabs on this computer, with any SQL you
+                      haven’t saved, but no results or rows. Turning this off forgets the tabs it
+                      has kept.
+                    </span>
+                  </span>
+                  <Switch
+                    checked={settings?.keepTabs ?? false}
+                    disabled={!settings}
+                    onCheckedChange={(checked) => change({ keepTabs: checked })}
+                    className="mt-0.5"
+                  />
+                </label>
+              </>
+            )}
             {shows('askToSave') && (
               <>
                 <label className="flex items-start justify-between gap-6">
                   <span>
                     Ask to save a query tab’s SQL before closing it
                     <span className="mt-0.5 block text-[12px] text-muted">
-                      Also when disconnecting, closing the window or quitting. When this is off, SQL
-                      that isn’t saved to a file is discarded without asking.
+                      {settings?.keepTabs === false
+                        ? 'Also when disconnecting, closing the window or quitting. When this is off, SQL that isn’t saved to a file is discarded without asking.'
+                        : 'Disconnecting, closing the window or quitting doesn’t ask, since the tabs come back. When this is off, closing a tab discards SQL that isn’t saved to a file.'}
                     </span>
                   </span>
                   <Switch

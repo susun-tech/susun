@@ -89,7 +89,7 @@ export async function switchConnection(
     await useSession.getState().close({ connection: target, error: (err as Error).message })
     return
   }
-  useSession.getState().open({
+  await useSession.getState().open({
     connectionId,
     name: target.name,
     type: target.config.type,

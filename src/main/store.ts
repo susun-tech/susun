@@ -1,5 +1,6 @@
 // susun.db in the app's userData folder: saved connections (connections.ts), settings
-// (settings.ts), and each connection's query files and history (library.ts). better-sqlite3 is synchronous, which is fine for tables this small.
+// (settings.ts), and each connection's query files and history (library.ts) and open tabs (kept.ts).
+// better-sqlite3 is synchronous, which is fine for tables this small.
 import { join } from 'path'
 import Database from 'better-sqlite3'
 import { app } from 'electron'
@@ -65,7 +66,14 @@ const MIGRATIONS = [
     port integer not null,
     fingerprint text not null, -- SHA256:..., as OpenSSH prints it
     primary key (host, port)
-  )`
+  )`,
+  `create table kept_tabs ( -- the tabs left open on a connection, a row per window (kept.ts)
+    id text primary key,
+    connection text not null, -- connectionKey() in library.ts
+    tabs text not null, -- KeptLayout as JSON (src/shared/keptTabs.ts)
+    saved_at integer not null
+  );
+  create index kept_tabs_by_connection on kept_tabs (connection, saved_at);`
 ]
 
 let db: Database.Database | undefined

@@ -1,0 +1,272 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { Api } from '@shared/api'
+import { chooseMenu, connectSqlite, launch, makeDatabase, type TestApp } from './app'
+
+// The tabs left open on a connection come back when it is next connected to. Each test starts with
+// a copy of the app connected to a fresh database, on data of its own.
+let t: TestApp
+let page: Page
+let database: string
+
+test.beforeEach(async () => {
+  t = await launch()
+  page = t.page
+  database = makeDatabase(t.dir)
+  await watchDialogs()
+  await connectSqlite(page, database)
+})
+test.afterEach(async () => {
+  await t.close()
+})
+
+// From now on, message boxes are answered with the button `answer` names (else the first), and
+// kept for `asked`.
+async function watchDialogs(answer = 'Don’t Save'): Promise<void> {
+  await t.app.evaluate(({ dialog }, answer) => {
+    const global = globalThis as unknown as { asked: string[] }
+    global.asked = []
+    dialog.showMessageBox = ((...args: unknown[]) => {
+      const { message, buttons = [] } = args.at(-1) as { message: string; buttons?: string[] }
+      global.asked.push(message)
+      return Promise.resolve({
+        response: Math.max(0, buttons.indexOf(answer)),
+        checkboxChecked: false
+      })
+    }) as unknown as typeof dialog.showMessageBox
+  }, answer)
+}
+const asked = (): Promise<string[]> =>
+  t.app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)
+
+// Starts the app again on the same data and connects to the same database, once this copy is gone.
+async function startAgain(): Promise<void> {
+  t = await launch({}, t.dir)
+  page = t.page
+  await watchDialogs()
+  await connectSqlite(page, database)
+}
+
+const api = (page: Page, set: Parameters<Api['settings']['set']>[0]): Promise<unknown> =>
+  page.evaluate((set) => (window as unknown as { api: Api }).api.settings.set(set), set)
+
+const tab = (name: string | RegExp, on = page): Locator =>
+  on.getByRole('main').getByRole('tab', { name })
+const editor = (on = page): Locator => on.locator('.cm-content[contenteditable=true]:visible')
+
+async function newQuery(sql: string, on = page): Promise<void> {
+  await on
+    .getByRole('button', { name: /^New query/ })
+    .first()
+    .click()
+  await editor(on).last().click()
+  await on.keyboard.type(sql)
+}
+
+async function disconnect(): Promise<void> {
+  await page.getByRole('button', { name: /^Connection: / }).click()
+  await page.getByRole('menuitem', { name: 'Disconnect' }).click()
+  await expect(page.getByRole('combobox', { name: 'Type' })).toBeVisible()
+}
+
+test('quitting asks nothing, and the tabs come back in their panes with their SQL', async () => {
+  await newQuery('select 6 * 7 as answer')
+  await page.getByRole('button', { name: /^Run/ }).click()
+  await expect(page.getByRole('gridcell', { name: '42' })).toBeVisible()
+
+  await page.getByRole('treeitem', { name: /^books/ }).dblclick()
+  await page.getByLabel('Filter value').fill('2')
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Rows 1–1/)
+  await tab(/books/).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /^Move to a new pane on the right/ }).click()
+  await expect(editor()).toHaveText('select 6 * 7 as answer')
+
+  let quit: string[] = []
+  // Read just before the process goes: a question would have been the last thing it did.
+  await t.app.evaluate(({ app }) => {
+    app.on('will-quit', () => {
+      const { asked } = globalThis as unknown as { asked: string[] }
+      console.log(`asked:${JSON.stringify(asked)}`)
+    })
+  })
+  t.app.process().stdout?.on('data', (chunk: Buffer) => {
+    const line = /asked:(.*)/.exec(chunk.toString())
+    if (line) quit = [...quit, line[1]]
+  })
+  await t.app.close()
+  expect(quit).toEqual(['[]'])
+
+  await startAgain()
+  await expect(tab('Query 1')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(/books/)).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('main').getByRole('tablist')).toHaveCount(2)
+  await expect(editor()).toHaveText('select 6 * 7 as answer')
+  // The table's filter is on, and its row read again; the query's results aren't kept, or run for.
+  await expect(page.getByLabel('Filter value')).toHaveValue('2')
+  await expect(page.getByRole('gridcell', { name: 'Kindred' })).toBeVisible()
+  await expect(page.getByRole('gridcell', { name: 'The Dispossessed' })).toHaveCount(0)
+  await expect(page.getByRole('gridcell', { name: '42' })).toHaveCount(0)
+
+  // The SQL runs as it is, in a session of its own.
+  await editor().click()
+  await page.getByRole('button', { name: /^Run/ }).click()
+  await expect(page.getByRole('gridcell', { name: '42' })).toBeVisible()
+})
+
+test('disconnecting asks nothing, and closing a tab still asks and forgets it', async () => {
+  await newQuery('select 1')
+  await newQuery('select 2')
+  await disconnect()
+  expect(await asked()).toEqual([])
+
+  await connectSqlite(page, database)
+  await expect(editor()).toHaveText('select 2')
+  await tab('Query 2').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Close', exact: false }).first().click()
+  await expect(tab('Query 2')).toHaveCount(0)
+  expect(await asked()).toEqual(['Do you want to save the changes to “Query 2”?'])
+
+  await disconnect()
+  await connectSqlite(page, database)
+  await expect(editor()).toHaveText('select 1')
+  await expect(tab('Query 2')).toHaveCount(0)
+})
+
+test('tabs come back after the app is killed', async () => {
+  await newQuery('select 1 as survivor')
+  // They are kept about a second after a change.
+  await expect
+    .poll(() => {
+      const kept = readFileSync(join(t.dir, 'user-data', 'susun.db'))
+      return kept.includes('select 1 as survivor')
+    })
+    .toBe(true)
+  const gone = new Promise((resolve) => t.app.process().once('exit', resolve))
+  t.app.process().kill('SIGKILL')
+  await gone
+  await startAgain()
+  await expect(editor()).toHaveText('select 1 as survivor')
+})
+
+test('changed rows aren’t kept, so leaving still asks about them', async () => {
+  await newQuery('select 1')
+  await page.getByRole('treeitem', { name: /^books/ }).dblclick()
+  await page.getByRole('gridcell', { name: 'Kindred' }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Set to NULL' }).click()
+  await expect(page.getByText('1 row changed')).toBeVisible()
+  await disconnect()
+  expect(await asked()).toEqual([
+    'Do you want to save the changes to “books” before disconnecting?'
+  ])
+
+  await connectSqlite(page, database)
+  await expect(tab('Query 1')).toBeVisible()
+  await expect(page.getByRole('gridcell', { name: 'Kindred' })).toBeVisible()
+  await expect(page.getByText('1 row changed')).toHaveCount(0)
+})
+
+test('with the setting off, leaving asks about SQL and nothing comes back', async () => {
+  await newQuery('select 1 as secret')
+  await disconnect()
+  await connectSqlite(page, database)
+  await expect(editor()).toHaveText('select 1 as secret')
+
+  await api(page, { keepTabs: false })
+  await disconnect()
+  expect(await asked()).toEqual([
+    'Do you want to save the changes to “Query 1” before disconnecting?'
+  ])
+  await connectSqlite(page, database)
+  await expect(tab('Query 1')).toHaveCount(0)
+  // What had been kept was forgotten, so turning it on again brings nothing back either.
+  await api(page, { keepTabs: true })
+  await disconnect()
+  await connectSqlite(page, database)
+  await expect(tab('Query 1')).toHaveCount(0)
+})
+
+test('a tab on a file has what the file has now, or its own unsaved changes', async () => {
+  const file = join(t.dir, 'report.sql')
+  writeFileSync(file, 'select 1')
+  const open = async (): Promise<void> => {
+    await t.app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = (async () => ({
+        canceled: false,
+        filePaths: [file]
+      })) as unknown as typeof dialog.showOpenDialog
+      dialog.showSaveDialog = (async (...args: unknown[]) => {
+        const { defaultPath } = args.at(-1) as { defaultPath: string }
+        ;(globalThis as unknown as { asked: string[] }).asked.push(`save as ${defaultPath}`)
+        return { canceled: true, filePath: '' }
+      }) as unknown as typeof dialog.showSaveDialog
+    }, file)
+  }
+  await open()
+  await chooseMenu(t.app, 'Open…')
+  await expect(editor()).toHaveText('select 1')
+
+  // Unchanged here: the file's new text shows.
+  await disconnect()
+  writeFileSync(file, 'select 2')
+  await connectSqlite(page, database)
+  await expect(editor()).toHaveText('select 2')
+
+  // Changed here only: the change is still there, unsaved, and saves to the file.
+  await editor().click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' + 1')
+  await disconnect()
+  await connectSqlite(page, database)
+  await expect(editor()).toHaveText('select 2 + 1')
+  expect(readFileSync(file, 'utf8')).toBe('select 2')
+  await chooseMenu(t.app, 'Save')
+  await expect.poll(() => readFileSync(file, 'utf8')).toBe('select 2 + 1')
+
+  // Changed on both sides: the tab keeps its SQL, and Save asks where to rather than write over
+  // the file.
+  await editor().click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' + 1')
+  await disconnect()
+  writeFileSync(file, 'select 3')
+  await connectSqlite(page, database)
+  await expect(editor()).toHaveText('select 2 + 1 + 1')
+  await expect(tab(/report\.sql/)).toBeVisible()
+  await chooseMenu(t.app, 'Save')
+  await expect.poll(asked).toEqual(['save as report.sql'])
+  expect(readFileSync(file, 'utf8')).toBe('select 3')
+})
+
+test('two windows on one connection keep their own tabs, which one window then has', async () => {
+  await newQuery('select 1 as first')
+  const opened = t.app.waitForEvent('window')
+  await chooseMenu(t.app, 'New Window')
+  const second = await opened
+  await connectSqlite(second, database)
+  // The first window's tabs are its own.
+  await expect(tab('Query 1', second)).toHaveCount(0)
+  await newQuery('select 2 as second', second)
+  await t.app.close()
+
+  await startAgain()
+  await expect(tab(/^Query/)).toHaveText([/Query 1/, /Query 2/])
+  const texts: string[] = []
+  for (const name of ['Query 1', 'Query 2']) {
+    await tab(name).click()
+    await expect(tab(name)).toHaveAttribute('aria-selected', 'true')
+    texts.push(await editor().innerText())
+  }
+  expect(texts.sort()).toEqual(['select 1 as first', 'select 2 as second'])
+})
+
+test('tabs left on a connection before it was saved come back once it is', async () => {
+  await newQuery('select 1 as early')
+  await page.getByRole('button', { name: /^Connection: / }).click()
+  await page.getByRole('menuitem', { name: 'Edit connection' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(/^Saved “/)).toBeVisible()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(editor()).toHaveText('select 1 as early')
+})

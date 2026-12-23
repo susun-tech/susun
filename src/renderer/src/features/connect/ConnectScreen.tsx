@@ -40,12 +40,13 @@ const BUSY_TEXT: Record<Busy, string> = {
 }
 
 interface Status {
-  kind: 'busy' | 'ok' | 'error'
+  kind: 'busy' | 'note' | 'ok' | 'error'
   text: string
 }
 
 const STATUS_COLOURS: Record<Status['kind'], string> = {
   busy: 'text-muted',
+  note: 'text-muted',
   ok: 'text-ok',
   error: 'text-danger'
 }
@@ -124,7 +125,7 @@ export function ConnectScreen(): React.JSX.Element {
     saved: SavedTarget | undefined
   ): Promise<void> => {
     const connectionId = await window.api.db.connect(config, saved?.id, saved?.accountId)
-    openSession({
+    await openSession({
       connectionId,
       name: connectionName,
       type: config.type,
@@ -173,6 +174,10 @@ export function ConnectScreen(): React.JSX.Element {
     if (!id) return
     if (!confirmingDelete) {
       setConfirmingDelete(true)
+      setStatus({
+        kind: 'note',
+        text: 'Its open tabs, with any SQL not saved to a file, and its query history go too.'
+      })
       return
     }
     void run('delete', async () => {

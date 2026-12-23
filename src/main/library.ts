@@ -81,9 +81,10 @@ export function clearHistory(key: string): void {
   store().prepare('delete from query_history where connection = ?').run(key)
 }
 
-// A saved connection was deleted: its files list and history go too.
+// A saved connection was deleted: its files list, history and kept tabs go too.
 export function forgetSavedConnection(id: string): void {
   const key = `saved:${id}`
   store().prepare('delete from query_files where connection = ?').run(key)
+  store().prepare('delete from kept_tabs where connection = ?').run(key)
   store().prepare('delete from query_history where connection = ?').run(key)
 }

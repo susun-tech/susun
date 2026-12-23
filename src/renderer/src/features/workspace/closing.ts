@@ -2,6 +2,8 @@ import type { CloseReason } from '@shared/api'
 import { isDirty, saveTab } from '@renderer/features/query/files'
 import { endSession } from '@renderer/features/query/run'
 import { hasEdits, saveEdits } from '@renderer/features/table/edits'
+import { keepTabs } from '@renderer/store/kept'
+import { useSession } from '@renderer/store/session'
 import { useTabs, type Tab } from '@renderer/store/tabs'
 
 // Whether closing the tab would lose something: a query tab's unsaved SQL, or a table tab's
@@ -87,8 +89,19 @@ export function closeTabs(connectionId: string, tabIds: string[]): Promise<boole
   })
 }
 
-// Before every tab closes (disconnecting, switching, or the window closing): asks once about all
-// the tabs with unsaved changes. Resolves to whether the tabs may close.
+// Before every tab closes (disconnecting, switching, or the window closing): keeps the tabs, which
+// come back the next time the connection is connected to, and asks once about all those with
+// unsaved changes that don't. Query tabs come back with their SQL, so they are asked about only
+// when the tabs couldn't be kept or the setting is off; changes to a table's rows or structure
+// don't, since the table may have changed by then. Resolves to whether the tabs may close.
 export function settleUnsaved(reason: Exclude<CloseReason, 'close-tab'>): Promise<boolean> {
-  return oneAtATime(() => settle(useTabs.getState().tabs, reason))
+  return oneAtATime(async () => {
+    const { session } = useSession.getState()
+    const kept = session !== null && (await keepTabs(session))
+    const { tabs } = useTabs.getState()
+    if (!(await settle(kept ? tabs.filter((t) => t.type !== 'query') : tabs, reason))) return false
+    // As they are after the question, which may have been up for a while.
+    if (kept) await keepTabs(session)
+    return true
+  })
 }

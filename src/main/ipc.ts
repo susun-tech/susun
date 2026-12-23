@@ -32,6 +32,7 @@ import type {
   SaveChoice,
   SettingsApi,
   SqlFile,
+  TabsApi,
   UpdatesApi
 } from '@shared/api'
 import {
@@ -41,6 +42,7 @@ import {
   type ExportResult
 } from '@shared/export'
 import type { CsvFile, ImportProgress } from '@shared/csv'
+import { keptFiles, withFiles } from '@shared/keptTabs'
 import { editScript } from '@shared/objects'
 import { AI_PREVIEW_REFUSAL, OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
 import { planPreview } from '@shared/previewScript'
@@ -58,6 +60,7 @@ import { agentReply, agentStatus, resetAgentToken } from './agent/server'
 import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
 import {
   aiAccessOf,
+  isSaved,
   listConnections,
   markUsed,
   removeConnection,
@@ -79,6 +82,7 @@ import { rowsSource, writeExport } from './export'
 import { previewScript, type PreviewJob } from './preview'
 import { sendFeedback } from './feedback'
 import { ImportCancelled, importCsv, previewCsv, readCsvFile } from './import'
+import { keepTabs, takeTabs } from './kept'
 import {
   addHistory,
   clearHistory,
@@ -116,8 +120,10 @@ interface OpenConnection {
   config: ConnectionConfig
   // The saved connection it is, if any.
   savedId?: string
-  // What its query files and history are filed under (library.ts).
+  // What its query files, history and tabs are filed under (library.ts).
   key: string
+  // Its window's set of kept tabs, once it has one (kept.ts).
+  keptId?: string
   client: ReconnectingClient
   owner: WebContents
   sessions: Set<string>
@@ -699,6 +705,48 @@ const history: Handlers<HistoryApi> = {
   clear: async (_event, connectionId) => clearHistory(keyOf(connectionId))
 }
 
+// How long to wait for a query file as its tab comes back: a file on a network drive that is gone
+// may never answer, and connecting waits for this.
+const FILE_WAIT_MS = 3000
+
+// A query file's text, letting the window save to it, or null if it can't be read.
+async function readKeptFile(event: IpcMainInvokeEvent, path: string): Promise<string | null> {
+  const read = async (): Promise<string | null> => {
+    if ((await stat(path)).size > MAX_SQL_BYTES) return null
+    return readFile(path, 'utf8')
+  }
+  const late = new Promise<null>((resolve) => setTimeout(resolve, FILE_WAIT_MS, null))
+  const text = await Promise.race([read().catch(() => null), late])
+  if (text !== null) pick(event.sender, path)
+  return text
+}
+
+const tabs: Handlers<TabsApi> = {
+  async take(event, connectionId) {
+    const open = openConnections.get(connectionId)
+    if (!open) throw new Error('Connection is closed')
+    if (!getSettings().keepTabs) return null
+    const held = new Set([...openConnections.values()].flatMap((o) => o.keptId ?? []))
+    const { id, layout } = takeTabs(open.key, connectionKey(open.config), held)
+    open.keptId = id
+    return layout && withFiles(layout, (path) => readKeptFile(event, path))
+  },
+  async keep(event, connectionId, layout) {
+    const open = openConnections.get(connectionId)
+    if (!open || !getSettings().keepTabs) return false
+    // Deleted since, from another window's connect screen: nothing would connect to it again.
+    if (open.savedId && !isSaved(open.savedId)) return false
+    // Taking the tabs back lets a window write to their files, so only those it may already.
+    const picked = pickedFiles.get(event.sender)
+    if (layout && !keptFiles(layout).every((path) => picked?.has(path))) {
+      throw new Error('That file wasn’t opened or saved in this window')
+    }
+    open.keptId ??= randomUUID()
+    keepTabs(open.key, open.keptId, layout)
+    return true
+  }
+}
+
 const settings: Handlers<SettingsApi> = {
   get: async () => getSettings(),
   set: async (_event, changes) => setSettings(changes)
@@ -763,7 +811,7 @@ const appHandlers: Handlers<AppHandlersApi> = {
   async confirmSave(event, titles, reason) {
     if (!getSettings().askToSaveQueries) return 'discard'
     const one = titles.length === 1
-    const what = one ? `“${titles[0]}”` : `${titles.length} query tabs`
+    const what = one ? `“${titles[0]}”` : `${titles.length} tabs`
     const when =
       reason === 'disconnect'
         ? ' before disconnecting'
@@ -1049,6 +1097,7 @@ export function registerIpc(): void {
   handle<ExportApi>('export', exportHandlers)
   handle<ImportApi>('import', importHandlers)
   handle<HistoryApi>('history', history)
+  handle<TabsApi>('tabs', tabs)
   handle<SettingsApi>('settings', settings)
   handle<UpdatesApi>('updates', updates)
   handle<FeedbackApi>('feedback', feedback)

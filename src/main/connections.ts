@@ -142,6 +142,10 @@ export async function removeConnection(id: string): Promise<void> {
   forgetSavedConnection(id)
 }
 
+export function isSaved(id: string): boolean {
+  return !!store().prepare('select 1 from connections where id = ?').get(id)
+}
+
 // Whether AI apps may read a saved connection's database, with the login their queries use when
 // it keeps an account for them. A connection that is gone allows nothing.
 export async function aiAccessOf(

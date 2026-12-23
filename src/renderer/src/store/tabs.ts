@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { SqlFile } from '@shared/api'
 import type { EditedTable } from '@shared/ddl'
+import { freeQueryTitle } from '@shared/keptTabs'
 import type { SchemaPreview } from '@shared/schemaDiff'
 import type { ServerView } from '@shared/server'
 import type { Statement } from '@shared/split'
@@ -339,20 +340,11 @@ function removeTab(s: TabsState, tabId: string): Layout {
   return { root: removePane(root, pane.id), focusedPaneId }
 }
 
-// A new query tab's title: "Query" and the lowest number no open tab's title has, as VS Code
-// numbers its untitled files. With every query tab closed, the next is Query 1 again.
-export function nextQueryTitle(tabs: Tab[]): string {
-  const used = new Set(tabs.map((t) => t.title))
-  let n = 1
-  while (used.has(`Query ${n}`)) n++
-  return `Query ${n}`
-}
-
 function newQueryTab(s: TabsState, sql = '', editorFraction = s.editorFraction): QueryTabState {
   return {
     id: crypto.randomUUID(),
     type: 'query',
-    title: nextQueryTitle(s.tabs),
+    title: freeQueryTitle(new Set(s.tabs.map((t) => t.title))),
     sql,
     editorFraction
   }

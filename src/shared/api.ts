@@ -27,6 +27,7 @@ import type {
   UpdateState
 } from './types'
 import type { DdlPlan, TableDef } from './ddl'
+import type { KeptLayout } from './keptTabs'
 import type { ScriptPreview } from './previewScript'
 import type { DbObject } from './objects'
 import type { CsvDelimiter, CsvFile, CsvImport, ImportProgress, ImportResult } from './csv'
@@ -44,6 +45,7 @@ export interface Api {
   export: ExportApi
   import: ImportApi
   history: HistoryApi
+  tabs: TabsApi
   settings: SettingsApi
   updates: UpdatesApi
   feedback: FeedbackApi
@@ -255,6 +257,18 @@ export interface HistoryApi {
   clear(connectionId: string): Promise<void>
 }
 
+// The tabs a window has open on a connection, kept until it is next connected to (src/main/kept.ts)
+// while the `keepTabs` setting is on.
+export interface TabsApi {
+  // Those left open when it was last connected to, for this window to have; null if there are none.
+  // The query files they are on are read again, and this window may save to them. Tabs another
+  // window has open on the connection are that window's, and aren't among them.
+  take(connectionId: string): Promise<KeptLayout | null>
+  // Keeps the tabs as they are now; null when none is open. Resolves to whether they will come
+  // back: not when the setting is off or the connection is closed, or was saved and is deleted.
+  keep(connectionId: string, layout: KeptLayout | null): Promise<boolean>
+}
+
 export interface SettingsApi {
   get(): Promise<Settings>
   // Changes some settings and tells every window (`AppApi.onSettingsChanged`).
@@ -315,7 +329,7 @@ export interface AgentApi {
   reply(id: string, result: AgentResult): Promise<void>
 }
 
-// Why query tabs with unsaved SQL are about to close.
+// Why tabs with unsaved changes are about to close.
 export type CloseReason = 'close-tab' | 'disconnect' | 'switch' | 'close-window'
 
 // The answer to the save prompt. When the user has turned the prompt off, it is 'discard'.
@@ -361,7 +375,7 @@ export interface AppEvents {
 }
 
 export interface AppApi {
-  // Asks whether to save the query tabs with these titles before they close, in a native dialog
+  // Asks whether to save the tabs with these titles before they close, in a native dialog
   // with Save, Don't Save and Cancel, and a "Don't ask again" checkbox that turns the setting off.
   // Resolves to 'discard' without asking if the setting is off.
   confirmSave(titles: string[], reason: CloseReason): Promise<SaveChoice>

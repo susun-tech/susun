@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ConnectionConfig, DbType, SavedAccount, SavedConnection } from '@shared/types'
+import { keepTabs, reopened } from './kept'
 import { useTabs } from './tabs'
 
 // The open connection. App shows the connect screen while there is none.
@@ -47,7 +48,8 @@ interface SessionState {
   // and table tabs read it again.
   schemaChanges: number
   schemaChanged: () => void
-  open: (session: Session) => void
+  // Shows the connection's workspace, with the tabs left open on it last time.
+  open: (session: Session) => Promise<void>
   close: (returnTo?: ReturnTo) => Promise<void>
   // The connection now logs in as `account` (`api.db.switchAccount`).
   accountSwitched: (account: SavedAccount) => void
@@ -66,14 +68,23 @@ export const useSession = create<SessionState>()((set, get) => ({
   schemaChanges: 0,
   schemaChanged: () => set((s) => ({ schemaChanges: s.schemaChanges + 1 })),
 
-  open: (session) => {
+  open: async (session) => {
+    const kept = await window.api.tabs.take(session.connectionId).catch((err: Error) => {
+      console.error('opening the kept tabs failed:', err.message)
+      return null
+    })
+    // The connection this one replaces keeps its tabs, as they are by now.
+    const { session: previous } = get()
+    if (previous) void keepTabs(previous)
     useTabs.getState().reset()
+    if (kept) useTabs.setState(reopened(kept))
     set({ session, returnTo: null, lost: false })
   },
 
   close: async (returnTo) => {
     const { session } = get()
     if (!session) return
+    void keepTabs(session)
     set({ session: null, returnTo: returnTo ?? null, lost: false })
     useTabs.getState().reset()
     try {

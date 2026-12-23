@@ -3,6 +3,7 @@ import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { startAgent } from './agent/server'
 import { setHostKeyCheck } from './db/ssh'
 import { registerIpc } from './ipc'
+import { followKeepTabs } from './kept'
 import { askToTrustHost, sshHostKeys } from './sshHosts'
 import { setAppMenu } from './menu'
 import icon from '../../resources/icon.png?asset'
@@ -29,6 +30,7 @@ void app.whenReady().then(() => {
   })
 
   registerIpc()
+  followKeepTabs()
   setHostKeyCheck(sshHostKeys, askToTrustHost)
   setAppMenu()
 

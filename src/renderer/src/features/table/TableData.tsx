@@ -37,6 +37,7 @@ import { Button, IconButton } from '@renderer/components/ui'
 import { FADE_IN } from '@renderer/lib/motion'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type RowEdit, type TableTabState } from '@renderer/store/tabs'
+import { CellEditor } from './CellEditor'
 import {
   addRow,
   discardEdits,
@@ -258,6 +259,7 @@ export function TableData({
           editable: (p) =>
             p.data?.unsaved === 'added' ||
             (canEdit && p.data?.unsaved !== 'deleted' && !(p.data?.read[i] instanceof Uint8Array)),
+          cellEditor: CellEditor,
           valueSetter: (p) => {
             const value = (p.newValue as string | null) ?? null
             if (p.data?.unsaved === 'added') {

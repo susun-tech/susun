@@ -1079,6 +1079,16 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     the packaged app, Windows or Linux.
   - Not done: opening the last connection at launch, the maximized pane, a table's page, a
     question when a query is running (see Later).
-  - Found on the way, and there before: under load, `e2e/rows.spec.ts` sometimes loses the first
+  - Found on the way, and there before: under load, `e2e/rows.spec.ts` sometimes lost the first
     keys typed after Tab into a new row's cell (4 of 46 runs of the version before this step, 8 of
-    46 with it). Whether a fast typist can lose them too isn't known.
+    46 with it). It was the app, in any cell opened with Tab, and is fixed (23 Dec 2026): AG
+    Grid's React wrapper has an editor select its text a second time, from a timer after it has
+    opened, so what was typed by then was replaced by the next key. A person could hit it: with the
+    page busy for 120 ms after Tab, typing a key every 100 ms lost the first letter every time. AG
+    Grid 37.0.0 has the same code (read, not tried), so table cells have an editor of Susun's own
+    (`features/table/CellEditor.ts`), which looks and works like the grid's but leaves a field that
+    already has the focus alone. The test no longer waits for each editor and passed 64 of 64 runs
+    with four copies at once; another holds the page's timers back, and fails every time on the
+    grid's editor.
+  - Not fixed, and there before: in a table too long for its pane, Add row can open the new row's
+    editor without giving it the focus, which stays on the button (seen with 100 rows).

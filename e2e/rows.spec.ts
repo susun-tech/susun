@@ -63,13 +63,8 @@ test('a new row is filled in, and nothing is saved until Save', async () => {
   // The first cell outside the primary key is being edited; Tab goes on to the next.
   await add('yellow')
   await expect(page.getByText('1 row added')).toBeVisible()
-  // Each cell's editor opens some milliseconds after Tab, and keys sent sooner are lost.
-  const editor = (column: number): Locator =>
-    row('yellow').getByRole('gridcell').nth(column).getByRole('textbox')
   await page.keyboard.press('Tab')
-  await expect(editor(2)).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(editor(3)).toBeFocused()
   await page.keyboard.type('bright')
   await page.keyboard.press('Enter')
   await expect(row('yellow')).toContainText('DEFAULT')
@@ -84,6 +79,32 @@ test('a new row is filled in, and nothing is saved until Save', async () => {
   await expect(status()).toHaveText(/Rows 1–4/)
   await expect(row('yellow')).toContainText('4')
   await expect(row('yellow')).toContainText('plain')
+})
+
+test('keys typed while the page is busy opening a cell are all kept', async () => {
+  await open('tags')
+  await add('grey')
+  // As on a busy page, what is put off until later waits: the grid once selected the text then,
+  // so the next key replaced what had been typed.
+  const later = await page.evaluateHandle(() => {
+    const real = window.setTimeout
+    const waiting: (() => void)[] = []
+    window.setTimeout = ((run: () => void, ms?: number) =>
+      ms ? real(run, ms) : waiting.push(run)) as typeof window.setTimeout
+    return (): number => {
+      window.setTimeout = real
+      waiting.forEach((run) => run())
+      return waiting.length
+    }
+  })
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('br')
+  expect(await later.evaluate((run) => run())).toBeGreaterThan(0)
+  await page.keyboard.type('ight')
+  await page.keyboard.press('Enter')
+  await expect(row('grey')).toContainText('bright')
+  await button('Discard').click()
+  await expect(row('grey')).toHaveCount(0)
 })
 
 test('a deleted row is marked, can be restored, and goes on Save', async () => {

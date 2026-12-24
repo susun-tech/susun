@@ -148,8 +148,19 @@ function readBody(request: IncomingMessage): Promise<string | null> {
   })
 }
 
-function send(response: ServerResponse, { status, headers, body }: HttpResponse): void {
-  response.writeHead(status, headers).end(body)
+async function send(
+  response: ServerResponse,
+  { status, headers, body, rest }: HttpResponse
+): Promise<void> {
+  response.writeHead(status, headers)
+  if (rest) {
+    // Without this the headers would wait for the first piece, and so would the client.
+    response.flushHeaders()
+    await rest((text) => {
+      if (!response.destroyed) response.write(text)
+    })
+  }
+  response.end(body)
 }
 
 async function listen(): Promise<void> {
@@ -163,7 +174,7 @@ async function listen(): Promise<void> {
   })
   const made = createServer((request, response) => {
     void (async () => {
-      if (request.url?.split('?')[0] !== '/mcp') return send(response, notFound())
+      if (request.url?.split('?')[0] !== '/mcp') return await send(response, notFound())
       const body = await readBody(request)
       if (body === null) return response.writeHead(413).end()
       const headers: Record<string, string | undefined> = {}
@@ -175,7 +186,7 @@ async function listen(): Promise<void> {
       response.once('close', () => {
         if (!response.writableFinished) gone.abort()
       })
-      send(
+      await send(
         response,
         await handle({ method: request.method ?? '', headers, body, gone: gone.signal })
       )

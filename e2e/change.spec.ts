@@ -144,6 +144,36 @@ test('a change runs once the user presses Run, and what they see is what runs', 
   })
 })
 
+// An AI app stops waiting for an answer that hasn't begun after a minute or so (Claude Code does
+// after 60 seconds), long before the five minutes the user has.
+test('the AI app’s answer begins at once, while the user is still being asked', async () => {
+  const sql = "update books set title = 'Kindred (2003)' where id = 2"
+  const opened = t.app.waitForEvent('window')
+  const response = await fetch(status.url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: `Bearer ${status.token}`
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'streamed',
+      method: 'tools/call',
+      params: { name: 'run_change', arguments: { sql } }
+    })
+  })
+  // The headers are here, and no one has answered yet.
+  expect(response.headers.get('content-type')).toBe('text/event-stream')
+  const question = await opened
+  expect(inFile('select title from books where id = 2')).toBe('Kindred (1979)')
+  await press(question, 'Run')
+  const events = await response.text()
+  expect(events).toMatch(/^event: message\ndata: \{.*"id":"streamed".*\}\n\n$/)
+  expect(events).toContain('rowsChanged')
+  expect(inFile('select title from books where id = 2')).toBe('Kindred (2003)')
+})
+
 test('a no, in any of its ways, runs nothing', async () => {
   const no: [string, (question: Page) => Promise<unknown>][] = [
     ['Don’t Run', (question) => press(question, 'Don’t Run')],

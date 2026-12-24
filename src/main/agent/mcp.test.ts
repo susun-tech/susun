@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentResult, AgentTool } from '@shared/agent'
-import { createMcp, type HttpResponse } from './mcp'
+import { createMcp, SIGN_OF_LIFE_MS, type HttpResponse } from './mcp'
 
 const TOOLS: AgentTool[] = [
   {
@@ -171,5 +171,110 @@ describe('the protocol', () => {
       rpc('tools/list', undefined, 2)
     ])
     expect((JSON.parse(response.body) as { id: number }[]).map((a) => a.id)).toEqual([1, 2])
+  })
+})
+
+// What keeps an AI app waiting for a slow query, or for the user to answer about a change.
+describe('a tool call’s answer as a stream', () => {
+  const STREAMS = { accept: 'application/json, text/event-stream' }
+  const echo = (id: number, _meta?: unknown): unknown =>
+    rpc('tools/call', { name: 'echo', arguments: { id }, _meta }, id)
+
+  // Reads the stream: what has come so far, and its end.
+  function read(response: HttpResponse): { sent: string[]; ended: Promise<void> } {
+    const sent: string[] = []
+    if (!response.rest) throw new Error('not a stream')
+    return { sent, ended: response.rest((text) => sent.push(text)) }
+  }
+  const message = (sent: string): unknown => {
+    const data = /^event: message\ndata: (.*)\n\n$/.exec(sent)?.[1]
+    if (!data) throw new Error(`not an event: ${sent}`)
+    return JSON.parse(data)
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('begins before the tool is done, and shows it is alive until then', async () => {
+    vi.useFakeTimers()
+    let finish: (result: AgentResult) => void = () => undefined
+    const { post } = server(() => new Promise((resolve) => (finish = resolve)))
+    const response = await post(echo(7), STREAMS)
+    expect(response).toMatchObject({
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+      body: ''
+    })
+    const { sent, ended } = read(response)
+    await vi.advanceTimersByTimeAsync(SIGN_OF_LIFE_MS * 2)
+    // Comments, which a client reads past.
+    expect(sent).toEqual([': still working\n\n', ': still working\n\n'])
+
+    finish({ ok: true, value: 'done' })
+    await ended
+    expect(sent).toHaveLength(3)
+    expect(message(sent[2])).toEqual({
+      jsonrpc: '2.0',
+      id: 7,
+      result: { content: [{ type: 'text', text: '"done"' }] }
+    })
+    await vi.advanceTimersByTimeAsync(SIGN_OF_LIFE_MS * 2)
+    expect(sent).toHaveLength(3)
+  })
+
+  it('tells a client that asked of its progress, by the token it gave', async () => {
+    vi.useFakeTimers()
+    let finish: (result: AgentResult) => void = () => undefined
+    const { post } = server(() => new Promise((resolve) => (finish = resolve)))
+    const { sent, ended } = read(await post(echo(1, { progressToken: 0 }), STREAMS))
+    await vi.advanceTimersByTimeAsync(SIGN_OF_LIFE_MS * 2)
+    expect(sent.map(message)).toEqual(
+      [1, 2].map((progress) => ({
+        jsonrpc: '2.0',
+        method: 'notifications/progress',
+        params: { progressToken: 0, progress }
+      }))
+    )
+    finish({ ok: true, value: null })
+    await ended
+  })
+
+  it('withdraws a call whose client hung up, and stops there if the call fails', async () => {
+    let gone: AbortSignal | undefined
+    const client = new AbortController()
+    const { post } = server(async (_tool, _args, signal) => {
+      gone = signal
+      await new Promise((resolve) => signal.addEventListener('abort', resolve))
+      throw new Error('gone')
+    })
+    const { sent, ended } = read(await post(echo(1), STREAMS, client.signal))
+    client.abort()
+    await expect(ended).rejects.toThrow('gone')
+    expect(gone?.aborted).toBe(true)
+    expect(sent).toEqual([])
+  })
+
+  it('answers each message of a batch in an event of its own', async () => {
+    const { post } = server()
+    const { sent, ended } = read(
+      await post(
+        [echo(1), { jsonrpc: '2.0', method: 'notifications/initialized' }, echo(2)],
+        STREAMS
+      )
+    )
+    await ended
+    expect(new Set(sent.map((s) => (message(s) as { id: number }).id))).toEqual(new Set([1, 2]))
+    expect(sent).toHaveLength(2)
+  })
+
+  it('is plain JSON for a client that takes no stream, and for any other request', async () => {
+    const { post } = server()
+    const plain = await post(echo(1), { accept: 'application/json' })
+    expect(plain.rest).toBeUndefined()
+    expect(result(plain)).toHaveProperty('content')
+    const listed = await post(rpc('tools/list'), STREAMS)
+    expect(listed.rest).toBeUndefined()
+    expect(result(listed)).toEqual({ tools: TOOLS })
   })
 })

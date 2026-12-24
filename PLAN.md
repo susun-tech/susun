@@ -750,10 +750,16 @@ stdin` format needs psql.
       for changes that must all be kept or none, the AI puts the script in a tab.
     - Tried for real: the whole thing in the built app on SQLite, on PostgreSQL 18 with an account
       of the AI's own, and from the chat with a stand-in provider; the running of a change on
-      PostgreSQL 18, MySQL 8.4, MariaDB 13 and SQL Server 2022. Not tried: a real AI app (Claude
-      Code, Cursor), some of which may give up on a tool call sooner than five minutes, which
-      withdraws the question; the window on MySQL, MariaDB and SQL Server; an SSH tunnel; Windows
-      or Linux; the Dock's or the taskbar's notice while another app is in front.
+      PostgreSQL 18, MySQL 8.4, MariaDB 13 and SQL Server 2022.
+    - Tried with the real Claude Code (2.1, run with `-p`; 24 Dec 2026) on all five databases, with
+      an account of the AI's own on the servers: changes approved, refused, denied by the database
+      and with asking turned off. It found two things, both fixed the same day. Claude Code gave up
+      after 60 seconds, since the answer didn't begin until the user had answered, so a tool call's
+      answer is now a stream that begins at once and shows it is alive. And `describe_table` didn't
+      say which columns the database numbers itself, so on PostgreSQL the AI chose the new row's
+      number, which the next row the database numbers can clash with; it now says (`autoIncrement`).
+    - Not tried: Cursor and other AI apps, Claude Code's interactive window, an SSH tunnel, Windows
+      or Linux, the Dock's or the taskbar's notice while another app is in front.
     - Not done: a system notification, showing how many rows a statement would change before it
       runs, a script approved as a whole and run in one transaction.
   - [x] Part 3 (9 Dec 2026): a chat panel in the app, with the user's own API key. The user chose a

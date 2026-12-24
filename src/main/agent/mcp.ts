@@ -1,8 +1,8 @@
 // The Model Context Protocol, as much of it as serving tools takes: JSON-RPC 2.0 over HTTP POST
-// ("Streamable HTTP" with plain JSON answers and no session), so any AI app that speaks MCP can
-// call Susun's tools. No Electron or sockets here: a request comes in as its method, headers and
-// body and its answer goes out the same way, so it can be unit-tested. The HTTP server is in
-// server.ts.
+// ("Streamable HTTP" with no session: a tool call's answer comes as a stream of events, any other
+// as plain JSON), so any AI app that speaks MCP can call Susun's tools. No Electron or sockets
+// here: a request comes in as its method, headers and body and its answer goes out the same way,
+// so it can be unit-tested. The HTTP server is in server.ts.
 import { timingSafeEqual } from 'crypto'
 import type { AgentResult, AgentTool } from '@shared/agent'
 
@@ -10,6 +10,11 @@ import type { AgentResult, AgentTool } from '@shared/agent'
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 // A tool call's arguments are small; nothing legitimate is near this.
 export const MAX_BODY_BYTES = 1_000_000
+
+// How often a call still being carried out gives a sign of life. An AI app stops waiting for an
+// answer that hasn't begun (Claude Code after 60 seconds) or that tells it of no progress (after
+// 5 minutes), and a query, or the user reading a change they are asked about, can take as long.
+export const SIGN_OF_LIFE_MS = 15_000
 
 const INSTRUCTIONS =
   'Susun is a desktop database client. These tools act in its front window, where the user ' +
@@ -33,6 +38,9 @@ export interface HttpResponse {
   status: number
   headers: Record<string, string>
   body: string
+  // What follows `body`, a piece at a time: the answer is complete once this resolves. It is
+  // called once the headers are on their way.
+  rest?: (send: (text: string) => void) => Promise<void>
 }
 
 export interface McpOptions {
@@ -68,6 +76,11 @@ function refuse(status: number, message: string, headers?: Record<string, string
   return json(status, { jsonrpc: '2.0', id: null, error: { code: -32000, message } }, headers)
 }
 
+// A message in a stream of events.
+function event(message: unknown): string {
+  return `event: message\ndata: ${JSON.stringify(message)}\n\n`
+}
+
 function sameToken(given: string, token: string): boolean {
   const a = Buffer.from(given)
   const b = Buffer.from(token)
@@ -76,6 +89,16 @@ function sameToken(given: string, token: string): boolean {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const isCall = (message: unknown): message is RpcMessage =>
+  isObject(message) && message['method'] === 'tools/call' && message['id'] !== undefined
+
+// What the client tells a call's progress by, if it asked to hear of it.
+function progressToken({ params }: RpcMessage): string | number | undefined {
+  const meta = isObject(params) ? params['_meta'] : undefined
+  const token = isObject(meta) ? meta['progressToken'] : undefined
+  return typeof token === 'string' || typeof token === 'number' ? token : undefined
 }
 
 // What a tool call answers with: its value as JSON text, or its error for the model to read.
@@ -160,6 +183,40 @@ export function createMcp(options: McpOptions): (request: HttpRequest) => Promis
     }
   }
 
+  // The answers as a stream of events, each sent once it is there.
+  function stream(messages: unknown[], gone?: AbortSignal): HttpResponse {
+    const send = async (message: unknown, write: (text: string) => void): Promise<void> => {
+      const token = isCall(message) ? progressToken(message) : undefined
+      let progress = 0
+      const alive = setInterval(() => {
+        progress += 1
+        write(
+          token === undefined
+            ? ': still working\n\n'
+            : event({
+                jsonrpc: '2.0',
+                method: 'notifications/progress',
+                params: { progressToken: token, progress }
+              })
+        )
+      }, SIGN_OF_LIFE_MS)
+      try {
+        const answered = await answer(message, gone)
+        if (answered) write(event(answered))
+      } finally {
+        clearInterval(alive)
+      }
+    }
+    return {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
+      body: '',
+      rest: async (write) => {
+        await Promise.all(messages.map((message) => send(message, write)))
+      }
+    }
+  }
+
   return async (request) => {
     // A web page's request carries an Origin; an AI app's doesn't. With the Host check, this
     // keeps a page in the user's browser from reaching the server, token or not.
@@ -182,6 +239,11 @@ export function createMcp(options: McpOptions): (request: HttpRequest) => Promis
         id: null,
         error: { code: -32700, message: 'Parse error' }
       })
+    }
+    const messages: unknown[] = Array.isArray(message) ? message : [message]
+    // A client says it takes a stream, as the protocol has every one do.
+    if (messages.some(isCall) && request.headers['accept']?.includes('text/event-stream')) {
+      return stream(messages, request.gone)
     }
     if (Array.isArray(message)) {
       const answers = (await Promise.all(message.map((m) => answer(m, request.gone)))).filter(

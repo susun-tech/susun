@@ -191,6 +191,8 @@ export class PostgresClient implements DbClient, RowStream {
   // The end of the last query asked for, which the next waits for (exclusive).
   private turn: Promise<unknown> = Promise.resolve()
   private lostListener?: (reason: string) => void
+  // The connection has ended, whoever ended it.
+  private ended = false
 
   // `route`: an SSH tunnel's, which every connection it makes goes through (ssh.ts).
   constructor(
@@ -204,7 +206,10 @@ export class PostgresClient implements DbClient, RowStream {
     const client = await connected(this.config, this.route)
     this.client = client
     client.on('error', (err) => this.lost(client, err.message))
-    client.on('end', () => this.lost(client, 'Connection terminated'))
+    client.on('end', () => {
+      this.ended = true
+      this.lost(client, 'Connection terminated')
+    })
     const { rows } = await client.query<{ pid: number }>('select pg_backend_pid() as pid')
     this.pid = rows[0].pid
   }
@@ -319,10 +324,10 @@ export class PostgresClient implements DbClient, RowStream {
       )
       this.running++
       try {
-        const { rows, result } = await read(cursor, ROW_LIMIT + 1)
+        const { rows, result } = await this.orEnded(client, read(cursor, ROW_LIMIT + 1))
         const truncated = rows.length > ROW_LIMIT
         // Ends the statement if it has more rows; otherwise the cursor has already closed.
-        await cursor.close()
+        await this.orEnded(client, cursor.close())
         const durationMs = performance.now() - start
         return {
           columns: result.fields.map((f) => f.name),
@@ -360,7 +365,7 @@ export class PostgresClient implements DbClient, RowStream {
       let total = 0
       try {
         for (;;) {
-          const { rows, result } = await read(cursor, STREAM_BATCH)
+          const { rows, result } = await this.orEnded(client, read(cursor, STREAM_BATCH))
           columns ??= result.fields.map((f) => f.name)
           if (total === 0 || rows.length > 0) await onBatch(columns, rows)
           total += rows.length
@@ -373,7 +378,7 @@ export class PostgresClient implements DbClient, RowStream {
       } finally {
         this.running--
         // Fails on a connection that has gone, which the error above already says.
-        await cursor.close().catch(() => undefined)
+        await this.orEnded(client, cursor.close()).catch(() => undefined)
       }
     })
   }
@@ -398,6 +403,21 @@ export class PostgresClient implements DbClient, RowStream {
     const result = this.turn.then(work, work)
     this.turn = result.catch(() => undefined)
     return result
+  }
+
+  // What a cursor answers, or an error once the connection has ended. pg-cursor doesn't always give
+  // one: between a statement's end and the server being ready for the next, and for a close after an
+  // error, it waits for a message that can no longer come, and the call would never settle.
+  private orEnded<T>(client: Client, work: Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      // A turn of the event loop later, so that whatever the cursor does say comes first.
+      const onEnd = (): void => {
+        setImmediate(() => reject(new Error('Connection terminated')))
+      }
+      if (this.ended) onEnd()
+      else client.once('end', onEnd)
+      void work.then(resolve, reject).finally(() => client.removeListener('end', onEnd))
+    })
   }
 
   private connection(): Client {

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import type { Client } from 'pg'
 import type { ServerConnectionConfig } from '@shared/types'
 import { PostgresClient } from './postgres'
 
@@ -69,5 +70,32 @@ describe.skipIf(!url)('Postgres client', () => {
     const next = client.query('select 3 as n')
     await expect(failed).rejects.toThrow(/no_such_table/)
     expect((await next).rows).toEqual([[3]])
+  })
+
+  // Without an answer the call would never settle: an AI's query, say, whose session closes as it
+  // ends (a switch of account, a disconnect).
+  it('fails a query whose connection closes between its end and the server being ready', async () => {
+    const other = new PostgresClient(postgresConfig(url ?? ''))
+    await other.connect()
+    const { client: pg } = other as unknown as {
+      client: Client & { connection: NodeJS.EventEmitter }
+    }
+    pg.connection.once('commandComplete', () => void pg.end())
+    await expect(other.query('select 1')).rejects.toThrow('Connection terminated')
+    await expect(other.query('select 1')).rejects.toThrow()
+    await other.disconnect()
+  })
+
+  it('fails a stream whose connection the server drops part way', async () => {
+    const other = new PostgresClient(postgresConfig(url ?? ''))
+    await other.connect()
+    const pid = (await other.query('select pg_backend_pid()')).rows[0][0]
+    let batches = 0
+    const streamed = other.stream('select * from generate_series(1, 100000)', [], async () => {
+      if (batches++ === 0) await client.query('select pg_terminate_backend($1)', [pid])
+    })
+    await expect(streamed).rejects.toThrow(/terminat/)
+    expect(batches).toBeLessThan(100)
+    await other.disconnect()
   })
 })

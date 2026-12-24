@@ -45,9 +45,14 @@ async function asAdmin(sql: string): Promise<unknown[][]> {
   }
 }
 
+// The policy goes first, since it holds on to its table and function.
+const DROP_SECURED = `drop security policy if exists susun_e2e_policy;
+  drop view if exists susun_e2e_seen; drop table if exists susun_e2e_secured; drop function if exists dbo.susun_e2e_rule`
+
 test.skip(!URL_, 'needs SUSUN_TEST_MSSQL')
 
 test.beforeAll(async () => {
+  await asAdmin(DROP_SECURED)
   await asAdmin(`drop view if exists susun_e2e_names; drop table if exists susun_e2e_people;
     create table susun_e2e_people (id int identity primary key, name nvarchar(40) not null, born date);
     insert into susun_e2e_people (name, born)
@@ -75,6 +80,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(async () => {
   await t?.close()
+  await asAdmin(DROP_SECURED).catch(() => {})
   await asAdmin('drop view if exists susun_e2e_names; drop table if exists susun_e2e_people').catch(
     () => {}
   )
@@ -139,6 +145,37 @@ test('changes a table’s structure after showing the SQL', async () => {
       "select count(*) from sys.columns where object_id = object_id('susun_e2e_people') and name = 'city'"
     )
   ).toEqual([[1]])
+})
+
+test('marks a table with a security policy, and lists its rules', async () => {
+  await asAdmin(`create table susun_e2e_secured (id int primary key, owner sysname);
+    exec('create view dbo.susun_e2e_seen with schemabinding
+      as select id, owner from dbo.susun_e2e_secured');
+    exec('create function dbo.susun_e2e_rule(@owner sysname) returns table with schemabinding
+      as return select 1 as ok where @owner = user_name()');
+    exec('create security policy susun_e2e_policy
+      add filter predicate dbo.susun_e2e_rule(owner) on dbo.susun_e2e_secured,
+      add filter predicate dbo.susun_e2e_rule(owner) on dbo.susun_e2e_seen with (state = on)')`)
+  await page.getByRole('button', { name: 'Reload tables' }).click()
+  await expect(table('susun_e2e_secured')).toHaveText('susun_e2e_securedRLS')
+  await expect(table('susun_e2e_people')).toHaveText('susun_e2e_people')
+  await expect(table('susun_e2e_seen')).toHaveText('susun_e2e_seenview · RLS')
+  await table('susun_e2e_secured').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'View structure' }).click()
+  await expect(
+    page.getByRole('table', { name: 'Policies' }).getByRole('row').nth(1).getByRole('cell')
+  ).toHaveText(['dbo.susun_e2e_policy', 'filter', 'on', '([dbo].[susun_e2e_rule]([owner]))'])
+  await table('susun_e2e_secured').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'SQL: Create table' }).click()
+  await expect(page.locator('.cm-content:visible').last()).toContainText(
+    '-- Not in this script: the security policies on this table, [dbo].[susun_e2e_policy].'
+  )
+  // Though it begins with a comment, a run that makes a table is seen: the list reads again.
+  await asAdmin(DROP_SECURED)
+  await expect(table('susun_e2e_secured')).toHaveText('susun_e2e_securedRLS')
+  await page.getByRole('button', { name: /^Run/ }).click()
+  await expect(table('susun_e2e_secured')).toHaveText('susun_e2e_secured')
+  await expect(table('susun_e2e_seen')).toHaveCount(0)
 })
 
 test('lists views and routines, and opens one as CREATE OR ALTER', async () => {

@@ -325,7 +325,7 @@ function TableRow({
         aria-level={nested ? 2 : 1}
         aria-selected={selected}
         tabIndex={tabStop ? 0 : -1}
-        title={`${table.schema ? `${table.schema}.${table.name}` : table.name}${view ? ' (view)' : ''}`}
+        title={`${table.schema ? `${table.schema}.${table.name}` : table.name}${view ? ' (view)' : ''}${table.rowSecurity ? ' (row-level security is on)' : ''}`}
         onFocus={onSelect}
         onClick={onSelect}
         onDoubleClick={onOpen}
@@ -340,7 +340,11 @@ function TableRow({
       >
         <span className="text-muted">{view ? <ViewIcon /> : <TableIcon />}</span>
         <span className="truncate">{table.name}</span>
-        {view && <span className="ml-auto shrink-0 text-[11px] text-muted">view</span>}
+        {(view || table.rowSecurity) && (
+          <span className="ml-auto shrink-0 text-[11px] text-muted">
+            {[view && 'view', table.rowSecurity && 'RLS'].filter(Boolean).join(' · ')}
+          </span>
+        )}
       </MenuContextTrigger>
       {menu}
     </Menu>

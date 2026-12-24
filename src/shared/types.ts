@@ -135,6 +135,9 @@ export interface TableRef {
 
 export interface TableInfo extends TableRef {
   type: 'table' | 'view'
+  // Row-level security is on: an account may see only some of the rows. Postgres's tables, and SQL
+  // Server's tables and views, where it is told only to an account that may see the policy.
+  rowSecurity?: true
 }
 
 export interface ColumnInfo {

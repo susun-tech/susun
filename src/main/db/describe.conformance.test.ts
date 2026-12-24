@@ -6,13 +6,14 @@ import {
   planScript,
   renameColumn,
   startEditing,
+  tableSql,
   type DdlPlan,
   type EditedTable,
   type TableDef
 } from '@shared/ddl'
 import { splitStatements } from '@shared/split'
 import { beginSql } from '@shared/sql'
-import type { ConnectionConfig, DbType, QueryResult } from '@shared/types'
+import type { ConnectionConfig, DbType, QueryResult, TableInfo } from '@shared/types'
 import { describeTable } from './describe'
 import { MssqlClient } from './mssql'
 import { MysqlClient } from './mysql'
@@ -22,7 +23,11 @@ import { PostgresClient } from './postgres'
 // changes, and reading it again shows the change. Postgres and MySQL run when their variables name
 // a server (as in readonly.conformance.test.ts); SQLite always, on Node's own SQLite (the app's
 // better-sqlite3 is built for Electron), which reads and runs the same SQL.
-type Queries = { query(sql: string, params?: unknown[]): Promise<QueryResult> }
+type Queries = {
+  query(sql: string, params?: unknown[]): Promise<QueryResult>
+  // A server's list of tables; SQLite's is its own process's.
+  tables?(): Promise<TableInfo[]>
+}
 
 interface Target {
   name: string
@@ -59,7 +64,11 @@ function server(name: string, env: string, type: 'postgres' | 'mysql' | 'mssql')
             ? new MssqlClient(config)
             : new MysqlClient(config as never)
       await client.connect()
-      return { query: (sql, params) => client.query(sql, params), close: () => client.disconnect() }
+      return {
+        query: (sql, params) => client.query(sql, params),
+        tables: () => client.listTables(),
+        close: () => client.disconnect()
+      }
     }
   }
 }
@@ -139,6 +148,13 @@ for (const target of TARGETS) {
 
     async function drop(): Promise<void> {
       await db.query(`drop view if exists ${t('titles')}`).catch(() => {})
+      // A security policy holds on to its tables and function.
+      if (type === 'mssql') {
+        await db.query(`drop security policy if exists ${t('policy')}`)
+        await db.query(`drop security policy if exists ${t('view_policy')}`)
+        await db.query(`drop view if exists ${t('seen')}`)
+        await db.query(`drop function if exists dbo.${t('rule')}`)
+      }
       for (const name of [
         'books',
         'books_copy',
@@ -147,7 +163,9 @@ for (const target of TARGETS) {
         'gen',
         'gen_copy',
         'keyed',
-        'batches'
+        'batches',
+        'secured',
+        'open'
       ]) {
         await db.query(`drop table if exists ${t(name)}`).catch(() => {})
       }
@@ -434,6 +452,146 @@ for (const target of TARGETS) {
         expect(Number(rows[0][0])).toBe(42)
       }
     )
+
+    const listed = async (name: string): Promise<TableInfo | undefined> =>
+      (await db.tables?.())?.find((table) => table.name === t(name))
+
+    it.skipIf(type !== 'postgres')('reads and makes again a table’s policies', async () => {
+      const secured = t('secured')
+      await db.query(`create table ${secured} (id int primary key, owner text, "In Print" bool)`)
+      expect((await read('secured')).rowSecurity).toEqual({ enabled: false, policies: [] })
+      expect(await listed('secured')).toMatchObject({ type: 'table' })
+      expect(await listed('secured')).not.toHaveProperty('rowSecurity')
+
+      for (const sql of [
+        `alter table ${secured} enable row level security`,
+        `alter table ${secured} force row level security`,
+        `create policy "Own rows" on ${secured} using (owner = current_user)`,
+        `create policy adds on ${secured} as restrictive for insert to pg_monitor, pg_read_all_data
+           with check (id > 0 and "In Print")`,
+        `create policy edits on ${secured} for update using (true) with check (owner is not null)`,
+        `create policy listed on ${secured} for select
+           using (exists (select 1 from ${t('authors')} a where a.id = ${secured}.id))`,
+        `create policy removes on ${secured} for delete using (false)`
+      ]) {
+        await db.query(sql)
+      }
+      const def = await read('secured')
+      expect(def.rowSecurity).toMatchObject({ enabled: true, forced: true })
+      const policies = new Map(def.rowSecurity?.policies.map((p) => [p.name, p]))
+      expect([...policies.keys()].sort()).toEqual([
+        'Own rows',
+        'adds',
+        'edits',
+        'listed',
+        'removes'
+      ])
+      expect(policies.get('Own rows')).toEqual({
+        name: 'Own rows',
+        applies: 'all',
+        enabled: true,
+        roles: ['public'],
+        using: '(owner = CURRENT_USER)',
+        check: null
+      })
+      expect(policies.get('adds')).toEqual({
+        name: 'adds',
+        applies: 'insert',
+        enabled: true,
+        roles: ['pg_monitor', 'pg_read_all_data'],
+        restrictive: true,
+        using: null,
+        check: '((id > 0) AND "In Print")'
+      })
+      expect(policies.get('edits')).toMatchObject({
+        applies: 'update',
+        using: 'true',
+        check: '(owner IS NOT NULL)'
+      })
+      expect(policies.get('listed')).toMatchObject({
+        applies: 'select',
+        using: expect.stringContaining('EXISTS')
+      })
+      expect(policies.get('removes')).toMatchObject({ applies: 'delete', using: 'false' })
+      expect(await listed('secured')).toMatchObject({ type: 'table', rowSecurity: true })
+
+      // SQL: Create table, as the query tab runs it, once the table is gone.
+      const script = `${tableSql(type, def).join(';\n\n')};\n`
+      await db.query(`drop table ${secured}`)
+      for (const { sql } of splitStatements(script, type)) await db.query(sql)
+      expect(await read('secured')).toEqual(def)
+      // A view has none to show.
+      expect(await read('titles')).not.toHaveProperty('rowSecurity')
+    })
+
+    it.skipIf(type !== 'mssql')('reads the security policies on a table', async () => {
+      const [secured, open, rule] = [t('secured'), t('open'), `dbo.${t('rule')}`]
+      await db.query(`create table ${secured} (id int primary key, owner sysname not null)`)
+      await db.query(`create table ${open} (id int primary key, owner sysname not null)`)
+      expect((await read('secured')).rowSecurity).toEqual({ enabled: false, policies: [] })
+      await db.query(
+        `create function ${rule}(@owner sysname) returns table with schemabinding
+         as return select 1 as ok where @owner = user_name()`
+      )
+      await db.query(
+        `create security policy ${t('policy')}
+         add filter predicate ${rule}(owner) on dbo.${secured},
+         add block predicate ${rule}(owner) on dbo.${secured} after insert
+         with (state = on)`
+      )
+      const policy = {
+        schema: 'dbo',
+        name: t('policy'),
+        using: `([dbo].[${t('rule')}]([owner]))`,
+        check: null
+      }
+      const def = await read('secured')
+      expect(def.rowSecurity).toEqual({
+        enabled: true,
+        policies: [
+          { ...policy, applies: 'filter', enabled: true },
+          { ...policy, applies: 'block after insert', enabled: true }
+        ]
+      })
+      expect(await listed('secured')).toMatchObject({ rowSecurity: true })
+      // Only the table it names.
+      expect((await read('open')).rowSecurity).toEqual({ enabled: false, policies: [] })
+      expect(await listed('open')).not.toHaveProperty('rowSecurity')
+
+      await db.query(`alter security policy ${t('policy')} with (state = off)`)
+      expect((await read('secured')).rowSecurity).toMatchObject({
+        enabled: false,
+        policies: [{ enabled: false }, { enabled: false }]
+      })
+      expect(await listed('secured')).not.toHaveProperty('rowSecurity')
+
+      // A view can have a policy too; one without says nothing of it.
+      expect(await read('titles')).not.toHaveProperty('rowSecurity')
+      await db.query(
+        `create view ${t('seen')} with schemabinding as select id, owner from dbo.${open}`
+      )
+      await db.query(
+        `create security policy ${t('view_policy')}
+         add filter predicate ${rule}(owner) on dbo.${t('seen')} with (state = on)`
+      )
+      expect((await read('seen')).rowSecurity).toMatchObject({
+        enabled: true,
+        policies: [{ name: t('view_policy'), applies: 'filter' }]
+      })
+      expect(await listed('seen')).toMatchObject({ type: 'view', rowSecurity: true })
+      await db.query(`drop security policy ${t('view_policy')}`)
+
+      // SQL: Create table runs with its comment, and makes the table without them.
+      const script = `${tableSql(type, def).join(';\n\n')};\n`
+      expect(script).toContain('-- Not in this script: ')
+      await db.query(`drop security policy ${t('policy')}`)
+      await db.query(`drop table ${secured}`)
+      for (const { sql } of splitStatements(script, type)) await db.query(sql)
+      expect(await read('secured')).toMatchObject({
+        columns: def.columns,
+        rowSecurity: { enabled: false, policies: [] }
+      })
+    })
 
     it('changes a column’s type and a foreign key, and renames the table', async () => {
       const before = await read()

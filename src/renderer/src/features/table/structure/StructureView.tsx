@@ -19,6 +19,8 @@ import {
   type EditedIndex,
   type EditedTable,
   type FkAction,
+  type RowPolicy,
+  type RowSecurity,
   type TableDef
 } from '@shared/ddl'
 import type { DbType, TableInfo } from '@shared/types'
@@ -161,6 +163,7 @@ export function StructureView({
             <ForeignKeys type={type} def={edited} tables={tables} onChange={update} />
           </>
         )}
+        {before?.rowSecurity && <RowSecuritySection type={type} security={before.rowSecurity} />}
       </div>
       {tab.design && (
         <div className="flex shrink-0 items-center gap-2 border-t border-line bg-sunken px-4 py-2">
@@ -242,6 +245,106 @@ function Section({
       </div>
       {children}
     </section>
+  )
+}
+
+// What the table's row-level security does as it stands, in words.
+function securityText(type: DbType, { enabled, forced, policies }: RowSecurity): string {
+  if (type === 'mssql') {
+    if (policies.length === 0) return 'No security policy that this account can see.'
+    return enabled
+      ? 'On. A filter leaves rows out of what is read, and a block refuses changes to rows.'
+      : 'The policies this account can see are off, so they do nothing.'
+  }
+  if (!enabled) return policies.length ? 'Off, so these policies do nothing.' : 'Off.'
+  const exempt = forced
+    ? 'Superusers and roles with BYPASSRLS still use every row.'
+    : 'The table’s owner, superusers and roles with BYPASSRLS still use every row.'
+  if (policies.length === 0) return `On, with no policies, so an account sees no rows. ${exempt}`
+  // Only a permissive policy lets rows be read; a restrictive one narrows what those allow.
+  const readable = policies.some(
+    (p) => !p.restrictive && p.using !== null && (p.applies === 'all' || p.applies === 'select')
+  )
+  return readable
+    ? `On. An account uses only the rows these policies allow. ${exempt}`
+    : `On, but no permissive policy lets rows be read, so an account sees none. ${exempt}`
+}
+
+// The table's row-level security and its policies, to read: they are changed with SQL.
+function RowSecuritySection({
+  type,
+  security
+}: {
+  type: DbType
+  security: RowSecurity
+}): React.JSX.Element {
+  const postgres = type === 'postgres'
+  const rule = (sql: string | null): React.JSX.Element | null =>
+    sql === null ? null : (
+      <code className="font-mono text-[12px] break-words whitespace-pre-wrap">{sql}</code>
+    )
+  const muted = (words: string): React.JSX.Element => <span className="text-muted">{words}</span>
+  // A rule the policy could have but doesn't: a permissive policy then allows nothing, and a
+  // restrictive one limits nothing.
+  const missing = (p: RowPolicy): React.JSX.Element =>
+    muted(p.restrictive ? 'None: no limit' : 'None: no rows')
+  const using = (p: RowPolicy): React.JSX.Element | null =>
+    p.using === null && p.applies !== 'insert' ? missing(p) : rule(p.using)
+  const check = (p: RowPolicy): React.JSX.Element | null => {
+    if (p.check !== null) return rule(p.check)
+    if (p.applies === 'insert') return missing(p)
+    return p.applies === 'all' || p.applies === 'update' ? muted('Same as Using') : null
+  }
+  const cell = `${CELL} align-top select-text`
+  return (
+    <Section title="Row-level security">
+      <p className="mb-1 text-[12px] text-muted">{securityText(type, security)}</p>
+      {security.policies.length > 0 && (
+        <table aria-label="Policies" className="w-full border-collapse text-[13px]">
+          <thead>
+            <tr>
+              <th className={HEAD}>Policy</th>
+              <th className={HEAD}>Applies to</th>
+              {postgres ? (
+                <>
+                  <th className={HEAD}>Roles</th>
+                  <th className={HEAD}>Kind</th>
+                  <th className={HEAD}>Using</th>
+                  <th className={HEAD}>With check</th>
+                </>
+              ) : (
+                <>
+                  <th className={HEAD}>State</th>
+                  <th className={HEAD}>Rule</th>
+                </>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {security.policies.map((p, i) => (
+              // A SQL Server policy may have several rules on one table.
+              <tr key={i} className="border-t border-line">
+                <td className={cell}>{p.schema ? `${p.schema}.${p.name}` : p.name}</td>
+                <td className={cell}>{p.applies}</td>
+                {postgres ? (
+                  <>
+                    <td className={cell}>{p.roles?.join(', ')}</td>
+                    <td className={cell}>{p.restrictive ? 'restrictive' : 'permissive'}</td>
+                    <td className={cell}>{using(p)}</td>
+                    <td className={cell}>{check(p)}</td>
+                  </>
+                ) : (
+                  <>
+                    <td className={cell}>{p.enabled ? 'on' : 'off'}</td>
+                    <td className={cell}>{rule(p.using)}</td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Section>
   )
 }
 

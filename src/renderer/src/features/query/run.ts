@@ -11,7 +11,8 @@ import {
 } from '@renderer/store/tabs'
 
 // The first word of a statement that can change the schema.
-const SCHEMA_CHANGE = /^\s*(create|alter|drop|rename)\b/i
+// (A SQL Server batch keeps the comments before it.)
+const SCHEMA_CHANGE = /^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(create|alter|drop|rename)\b/i
 
 // While a script runs, its progress is written to the store at most this often, so a script of
 // thousands of quick statements doesn't re-render for each one.

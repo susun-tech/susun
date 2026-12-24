@@ -55,6 +55,34 @@ export interface ForeignKeyDef {
   onDelete: FkAction
 }
 
+// A policy that limits which of the table's rows an account can use: a Postgres policy, or one
+// predicate of a SQL Server security policy (which may have several, on several tables).
+export interface RowPolicy {
+  // SQL Server: the policy's own schema.
+  schema?: string
+  name: string
+  // What it covers. Postgres: `all`, `select`, `insert`, `update` or `delete`. SQL Server: `filter`
+  // (rows left out of reads), or `block` and when (`block after insert`).
+  applies: string
+  // SQL Server turns each policy on and off; Postgres the whole table.
+  enabled: boolean
+  // Postgres: the roles it is for, `public` being everyone.
+  roles?: string[]
+  // Postgres: a row must pass it whatever the other policies allow (AS RESTRICTIVE).
+  restrictive?: boolean
+  // The rule for rows that are there (USING; SQL Server's predicate) and for rows as they are
+  // written (WITH CHECK), as SQL.
+  using: string | null
+  check: string | null
+}
+
+export interface RowSecurity {
+  enabled: boolean
+  // Postgres: it applies to the table's owner too.
+  forced?: boolean
+  policies: RowPolicy[]
+}
+
 export interface TableDef {
   table: TableRef
   // A view's columns, which can't be changed here.
@@ -65,6 +93,9 @@ export interface TableDef {
   primaryKeyName?: string
   indexes: IndexDef[]
   foreignKeys: ForeignKeyDef[]
+  // Tables on Postgres and SQL Server, and a SQL Server view with a policy. Shown and scripted,
+  // never edited here.
+  rowSecurity?: RowSecurity
   // SQLite: what a rebuild must carry over. `triggers` are their CREATE statements; `blocked`
   // says why the table can't be rebuilt (it has what a definition here can't hold).
   sqlite?: {
@@ -379,15 +410,50 @@ export function createTableSql(type: DbType, def: TableDef, name: TableRef = def
   return statements
 }
 
+// The statements that turn on a Postgres table's row-level security and make its policies.
+function rowSecuritySql(table: TableRef, security: RowSecurity): string[] {
+  const t = qualifiedName('postgres', table)
+  return [
+    ...(security.enabled ? [`alter table ${t} enable row level security`] : []),
+    ...(security.forced ? [`alter table ${t} force row level security`] : []),
+    ...security.policies.map((p) => {
+      const roles = (p.roles ?? []).filter((r) => r !== 'public')
+      return (
+        `create policy ${ident('postgres', p.name)} on ${t}` +
+        (p.restrictive ? ' as restrictive' : '') +
+        (p.applies === 'all' ? '' : ` for ${p.applies}`) +
+        (roles.length ? ` to ${list('postgres', roles)}` : '') +
+        (p.using === null ? '' : ` using (${p.using})`) +
+        (p.check === null ? '' : ` with check (${p.check})`)
+      )
+    })
+  ]
+}
+
 // The statements that make the table as it is now, for SQL: Create table. On SQLite that is the
 // table's own CREATE TABLE, which keeps what a definition here can't hold (a generated column's
-// expression, CHECK, COLLATE), then its indexes and triggers.
+// expression, CHECK, COLLATE), then its indexes and triggers. On Postgres its policies follow, since
+// without them the new table would show every row. A SQL Server security policy can cover several
+// tables and needs its functions, so there a comment says what the script leaves out.
 export function tableSql(type: DbType, def: TableDef): string[] {
   if (type === 'sqlite' && def.sqlite?.sql) {
     const [, ...indexes] = createTableSql(type, def)
     return [def.sqlite.sql, ...indexes, ...def.sqlite.triggers]
   }
-  return createTableSql(type, def)
+  const statements = createTableSql(type, def)
+  const security = def.rowSecurity
+  if (type === 'postgres' && security) {
+    return [...statements, ...rowSecuritySql(def.table, security)]
+  }
+  if (type === 'mssql' && security?.policies.length) {
+    // On one line, whatever is in a name, so that nothing in it leaves the comment.
+    const names = [...new Set(security.policies.map((p) => qualifiedName(type, p)))]
+      .join(', ')
+      .replace(/\s+/g, ' ')
+    const note = `-- Not in this script: the security policies on this table, ${names}.`
+    return [`${note}\n${statements[0]}`, ...statements.slice(1)]
+  }
+  return statements
 }
 
 // The plan that creates a new table.

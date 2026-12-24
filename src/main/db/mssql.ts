@@ -20,7 +20,12 @@ import { tlsOptions } from './tls'
 // sp_executesql, its placeholders `@p1, @p2`.
 
 const LIST_TABLES = `
-  select s.name as [schema], o.name as name, case o.type when 'U' then 'table' else 'view' end as type
+  select s.name as [schema], o.name as name, case o.type when 'U' then 'table' else 'view' end as type,
+    case when exists (
+      select 1 from sys.security_predicates sp
+      join sys.security_policies p on p.object_id = sp.object_id
+      where sp.target_object_id = o.object_id and p.is_enabled = 1
+    ) then 1 else 0 end as row_security
   from sys.objects o join sys.schemas s on s.schema_id = o.schema_id
   where o.type in ('U', 'V') and o.is_ms_shipped = 0
   order by s.name, o.name`
@@ -337,7 +342,8 @@ export class MssqlClient implements DbClient, RowStream {
     return rows.map((r) => ({
       schema: String(r[0]),
       name: String(r[1]),
-      type: r[2] === 'view' ? 'view' : 'table'
+      type: r[2] === 'view' ? 'view' : 'table',
+      ...(r[3] ? { rowSecurity: true } : {})
     }))
   }
 

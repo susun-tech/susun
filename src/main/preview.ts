@@ -260,10 +260,12 @@ export async function previewScript(
   }
   // A table the script only names is the same on both sides: left to the rest of the database.
   const same = new Set<string>()
-  const afterText = new Map(after.map((t) => [refKey(t.table), JSON.stringify(t)]))
+  // Row-level security isn't drawn, so a table that differs only in that would look unchanged.
+  const drawn = (table: TableDef): string => JSON.stringify({ ...table, rowSecurity: undefined })
+  const afterText = new Map(after.map((t) => [refKey(t.table), drawn(t)]))
   for (const table of before) {
     const id = refKey(table.table)
-    if (afterText.get(id) === JSON.stringify(table)) same.add(id)
+    if (afterText.get(id) === drawn(table)) same.add(id)
   }
   return {
     preview: {

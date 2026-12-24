@@ -1144,3 +1144,16 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     `ELECTRON_DEBUG_DRAGGABLE_REGIONS=1` and `ELECTRON_ENABLE_LOGGING=1`, with which Electron logs
     and paints the areas it uses, and by `e2e/band.spec.ts`. By hand,
     only the top strip has been tried since macOS allowed drags again.
+
+- [x] **22. Row-level security, to read** — the user's request (25 Dec 2026), after asking which tables
+      have it: hidden rows give no error, so a table can look empty or short for no visible reason.
+  - Tables with it on are marked RLS in the Tables view, and the Structure view lists their policies
+    with their rules. PostgreSQL and SQL Server; MySQL, MariaDB and SQLite have no such thing.
+  - SQL: Create table left a PostgreSQL table's policies out without saying so, and the table it made
+    showed every row. It makes them now, and on SQL Server it names the ones it leaves out.
+  - Tried on PostgreSQL 18 and SQL Server 2022, reading, the script and the app. Not tried: Azure SQL,
+    SQL Server 2016 to 2019, older PostgreSQL.
+  - Not done: making or changing a policy in a form, policies in a change preview.
+  - Found on the way, and there before: the Structure view and SQL: Create table can't work on SQL
+    Server 2016, which the README says is supported. Reading a table's indexes uses `STRING_AGG`,
+    which came with 2017 (from Microsoft's documentation; not tried on a 2016 server).

@@ -92,6 +92,11 @@ tabs, query history and settings.
   make rebuilds the table, keeping its rows, indexes and triggers. **New table** (in the Tables
   header) makes a table the same way, and **SQL: Create table** in a table's menu opens the SQL
   that makes it.
+- Tables with row-level security on are marked **RLS** in the list (PostgreSQL and SQL Server), and
+  their Structure view shows each policy: what it applies to, its rule and, on PostgreSQL, the roles
+  it is for. To change one, use SQL. On PostgreSQL, **SQL: Create table** includes the policies; on
+  SQL Server it names those it leaves out. SQL Server shows policies only to an account allowed to
+  see them, so there a table with no mark may still hide rows.
 - Right-click a table to view its data or structure, open its ER diagram, copy its name, start a
   `SELECT`, export it, import a CSV file into it, or truncate or drop it (after asking).
 

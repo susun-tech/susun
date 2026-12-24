@@ -25,7 +25,8 @@ import { tlsOptions } from './tls'
 // relkind: r table, p partitioned table, f foreign table, v view, m materialized view.
 // Partitions are left out, since they can number in the thousands.
 const LIST_TABLES = `
-  select n.nspname as schema, c.relname as name, c.relkind as kind
+  select n.nspname as schema, c.relname as name, c.relkind as kind,
+    c.relrowsecurity as row_security
   from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
   where c.relkind in ('r', 'p', 'f', 'v', 'm')
@@ -236,11 +237,13 @@ export class PostgresClient implements DbClient, RowStream {
         schema: string
         name: string
         kind: string
+        row_security: boolean
       }>(LIST_TABLES)
       return rows.map((r) => ({
         schema: r.schema,
         name: r.name,
-        type: r.kind === 'v' || r.kind === 'm' ? 'view' : 'table'
+        type: r.kind === 'v' || r.kind === 'm' ? 'view' : 'table',
+        ...(r.row_security ? { rowSecurity: true } : {})
       }))
     })
   }

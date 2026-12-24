@@ -1,4 +1,12 @@
-import type { ColumnDef, FkAction, ForeignKeyDef, IndexDef, TableDef } from '@shared/ddl'
+import type {
+  ColumnDef,
+  FkAction,
+  ForeignKeyDef,
+  IndexDef,
+  RowPolicy,
+  RowSecurity,
+  TableDef
+} from '@shared/ddl'
 import type { DbType, QueryResult, TableRef } from '@shared/types'
 import type { DbClient } from './client'
 import { MSSQL_TYPE } from './mssql'
@@ -60,7 +68,10 @@ const pgNames = (array: string, table: string): string =>
 async function describePostgres(client: Queries, table: TableRef): Promise<TableDef> {
   const found = records(
     await client.query(
-      `select c.oid::text as oid, n.nspname as schema, c.relkind in ('v', 'm') as view from pg_class c
+      `select c.oid::text as oid, n.nspname as schema, c.relkind in ('v', 'm') as view,
+         c.relkind in ('r', 'p') as securable, c.relrowsecurity as secured,
+         c.relforcerowsecurity as forced
+       from pg_class c
        join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = coalesce($1, current_schema()) and c.relname = $2`,
       [table.schema ?? null, table.name]
@@ -147,6 +158,13 @@ async function describePostgres(client: Queries, table: TableRef): Promise<Table
     onUpdate: codes[text(r.on_update)] ?? 'no action',
     onDelete: codes[text(r.on_delete)] ?? 'no action'
   }))
+  const rowSecurity: RowSecurity | undefined = flag(found.securable)
+    ? {
+        enabled: flag(found.secured),
+        ...(flag(found.forced) ? { forced: true } : {}),
+        policies: await postgresPolicies(client, oid)
+      }
+    : undefined
   return {
     table: { schema: text(found.schema), name: table.name },
     ...(flag(found.view) ? { view: true } : {}),
@@ -154,8 +172,38 @@ async function describePostgres(client: Queries, table: TableRef): Promise<Table
     primaryKey: pk ? (JSON.parse(text(pk.columns)) as string[]) : [],
     primaryKeyName: pk ? text(pk.name) : undefined,
     indexes,
-    foreignKeys
+    foreignKeys,
+    ...(rowSecurity ? { rowSecurity } : {})
   }
+}
+
+async function postgresPolicies(client: Queries, oid: string): Promise<RowPolicy[]> {
+  const commands: Record<string, string> = {
+    r: 'select',
+    a: 'insert',
+    w: 'update',
+    d: 'delete'
+  }
+  // Role 0 stands for everyone.
+  return records(
+    await client.query(
+      `select p.polname as name, p.polcmd as command, p.polpermissive as permissive,
+         (select json_agg(coalesce(r.rolname, 'public') order by r.rolname)
+          from unnest(p.polroles) o(id) left join pg_roles r on r.oid = o.id)::text as roles,
+         pg_get_expr(p.polqual, p.polrelid) as using_expr,
+         pg_get_expr(p.polwithcheck, p.polrelid) as check_expr
+       from pg_policy p where p.polrelid = $1::oid order by p.polname`,
+      [oid]
+    )
+  ).map((r) => ({
+    name: text(r.name),
+    applies: commands[text(r.command)] ?? 'all',
+    enabled: true,
+    roles: JSON.parse(text(r.roles) || '["public"]') as string[],
+    ...(flag(r.permissive) ? {} : { restrictive: true }),
+    using: r.using_expr === null ? null : text(r.using_expr),
+    check: r.check_expr === null ? null : text(r.check_expr)
+  }))
 }
 
 // --- MySQL and MariaDB ----------------------------------------------------------------------
@@ -327,8 +375,37 @@ async function describeMssql(client: Queries, table: TableRef): Promise<TableDef
     ...(r.dflt_name !== null ? { defaultName: text(r.dflt_name) } : {}),
     ...(r.computed !== null ? { generated: text(r.computed), stored: flag(r.persisted) } : {})
   }))
+  const policies = records(
+    await client.query(
+      `select s.name as [schema], p.name as name, p.is_enabled as is_enabled,
+         sp.predicate_type_desc as kind, sp.operation_desc as operation,
+         sp.predicate_definition as definition
+       from sys.security_predicates sp
+       join sys.security_policies p on p.object_id = sp.object_id
+       join sys.schemas s on s.schema_id = p.schema_id
+       where sp.target_object_id = @p1
+       order by s.name, p.name, sp.security_predicate_id`,
+      [id]
+    )
+  ).map((r): RowPolicy => ({
+    schema: text(r.schema),
+    name: text(r.name),
+    applies: [text(r.kind), text(r.operation)].filter(Boolean).join(' ').toLowerCase(),
+    enabled: flag(r.is_enabled),
+    using: r.definition === null ? null : text(r.definition),
+    check: null
+  }))
+  const rowSecurity: RowSecurity = { enabled: policies.some((p) => p.enabled), policies }
   if (text(found.type).trim() === 'V') {
-    return { table: ref, view: true, columns, primaryKey: [], indexes: [], foreignKeys: [] }
+    return {
+      table: ref,
+      view: true,
+      columns,
+      primaryKey: [],
+      indexes: [],
+      foreignKeys: [],
+      ...(policies.length ? { rowSecurity } : {})
+    }
   }
   const indexRows = records(
     await client.query(
@@ -408,7 +485,8 @@ async function describeMssql(client: Queries, table: TableRef): Promise<TableDef
     primaryKey: pk ? names(pk.keys) : [],
     primaryKeyName: pk ? text(pk.name) : undefined,
     indexes,
-    foreignKeys
+    foreignKeys,
+    rowSecurity
   }
 }
 

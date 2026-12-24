@@ -66,7 +66,8 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'list_tables',
-    description: 'Lists the tables and views of the connected database.',
+    description:
+      'Lists the tables and views of the connected database. rowSecurity marks a table with row-level security on: a query may return only some of its rows, with nothing to say so. On SQL Server the mark is missing when your account may not see the policy, so there no mark doesn’t mean that you get every row.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {

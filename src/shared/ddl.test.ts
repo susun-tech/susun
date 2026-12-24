@@ -10,6 +10,8 @@ import {
   startEditing,
   type ColumnDef,
   type EditedTable,
+  type RowPolicy,
+  type RowSecurity,
   type TableDef
 } from './ddl'
 import type { DbType } from './types'
@@ -561,6 +563,65 @@ describe('tableSql', () => {
       'create index "books_title" on "books" ("title")',
       'create trigger t after insert on books begin select 1; end'
     ])
+  })
+
+  it('makes a Postgres table’s policies too, after the table', () => {
+    const policies: RowPolicy[] = [
+      {
+        name: 'own "books"',
+        applies: 'all',
+        enabled: true,
+        roles: ['public'],
+        using: '(author_id = 1)',
+        check: null
+      },
+      {
+        name: 'short',
+        applies: 'insert',
+        enabled: true,
+        roles: ['app', 'Web'],
+        restrictive: true,
+        using: null,
+        check: '(length(title) < 9)'
+      }
+    ]
+    const secured = (rowSecurity: RowSecurity): string[] =>
+      tableSql('postgres', { ...books('postgres'), rowSecurity })
+    const made = createTableSql('postgres', books('postgres'))
+    const create = [
+      'create policy "own ""books""" on "public"."books" using ((author_id = 1))',
+      'create policy "short" on "public"."books" as restrictive for insert to "app", "Web" with check ((length(title) < 9))'
+    ]
+    expect(secured({ enabled: true, forced: true, policies })).toEqual([
+      ...made,
+      'alter table "public"."books" enable row level security',
+      'alter table "public"."books" force row level security',
+      ...create
+    ])
+    // Policies that are there but turned off stay turned off.
+    expect(secured({ enabled: false, policies })).toEqual([...made, ...create])
+    expect(secured({ enabled: false, policies: [] })).toEqual(made)
+  })
+
+  it('says which SQL Server policies it leaves out, in a comment no name can end', () => {
+    const policy = { applies: 'filter', enabled: true, using: '([dbo].[f]([id]))', check: null }
+    const def: TableDef = {
+      ...books('mssql'),
+      rowSecurity: {
+        enabled: true,
+        policies: [
+          { ...policy, schema: 'dbo', name: 'mine' },
+          { ...policy, schema: 'dbo', name: 'mine', applies: 'block after insert' },
+          { ...policy, schema: 'dbo', name: 'odd\r\ndrop table x' }
+        ]
+      }
+    }
+    const [first, ...rest] = tableSql('mssql', def)
+    const [table, ...others] = createTableSql('mssql', def)
+    expect(first).toBe(
+      `-- Not in this script: the security policies on this table, [dbo].[mine], [dbo].[odd drop table x].\n${table}`
+    )
+    expect(rest).toEqual(others)
   })
 })
 

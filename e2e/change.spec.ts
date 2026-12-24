@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import type { AgentStatus } from '@shared/agent'
 import type { Api } from '@shared/api'
-import { launch, makeDatabase, type TestApp } from './app'
+import { expectClosed, launch, makeDatabase, type TestApp } from './app'
 
 // A change an AI app asks to make (run_change): it runs only when the user presses Run in the
 // window that asks. On SQLite; src/main/db/runChange.conformance.test.ts runs changes on the
@@ -135,7 +135,7 @@ test('a change runs once the user presses Run, and what they see is what runs', 
 
   await press(question, 'Run')
   expect(await answer).toMatchObject({ rowsChanged: 1 })
-  expect(question.isClosed()).toBe(true)
+  await expectClosed(question)
   expect(inFile('select title from books where id = 2')).toBe('Kindred (1979)')
   // The tab that shows the table reads it again.
   await expect(page.getByRole('gridcell', { name: 'Kindred (1979)' })).toBeVisible()
@@ -189,7 +189,7 @@ test('a no, in any of its ways, runs nothing', async () => {
     const { question, answer } = await ask('delete from books')
     await refuse(question).catch(() => undefined)
     expect(await answer, name).toMatch(/didn’t allow it/)
-    expect(question.isClosed(), name).toBe(true)
+    await expectClosed(question, name)
   }
   expect(inFile('select count(*) from books')).toBe('3')
 })
@@ -264,7 +264,7 @@ test('a change that fails is explained to the user, and to the AI without row va
   expect(await answer).toMatch(/UNIQUE constraint failed/)
   await expect(question.getByRole('alert')).toContainText('UNIQUE constraint failed')
   await press(question, 'Close')
-  expect(question.isClosed()).toBe(true)
+  await expectClosed(question)
 })
 
 test('unsaved changes in a table it names are mentioned', async () => {
@@ -308,6 +308,7 @@ test('Stop Asking refuses every later one until the next connection', async () =
   const { question, answer } = await ask('delete from books')
   await press(question, 'Stop Asking')
   expect(await answer).toMatch(/doesn’t want to be asked/)
+  await expectClosed(question)
   expect(await tool('run_change', { sql: 'delete from books' })).toMatch(/doesn’t want to be asked/)
   expect(t.app.windows()).toHaveLength(1)
   expect(inFile('select count(*) from books')).toBe('3')

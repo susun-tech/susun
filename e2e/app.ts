@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   _electron as electron,
+  expect,
   test,
   type ElectronApplication,
   type Locator,
@@ -129,6 +130,12 @@ export async function connectSqlite(page: Page, file: string): Promise<void> {
 // The open tooltip. (Found by its part name: not every tooltip library gives it the tooltip role.)
 export function tooltip(page: Page): Locator {
   return page.locator('[data-slot="tooltip-content"]:visible')
+}
+
+// Waits for a window to close. The app closes one as it answers, but a test hears of the closing
+// and of the answer by different ways, so the answer may come a few milliseconds sooner.
+export async function expectClosed(window: Page, message?: string): Promise<void> {
+  await expect.poll(() => window.isClosed(), { message }).toBe(true)
 }
 
 // The app's settings, read through the page's window.api.

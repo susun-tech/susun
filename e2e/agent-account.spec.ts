@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { Client } from 'pg'
 import type { AgentStatus } from '@shared/agent'
 import type { Api } from '@shared/api'
-import { launch, type TestApp } from './app'
+import { expectClosed, launch, type TestApp } from './app'
 
 // The AI's account, which needs a server with accounts: this runs only when SUSUN_TEST_POSTGRES
 // names one (as in src/main/db/readonly.conformance.test.ts), as a login that may create roles.
@@ -419,7 +419,7 @@ test('a change runs as the account AI access uses, which may not be able to make
   // Given the right to, it can. The question before closes to make way for this one.
   await asAdmin(['grant insert on susun_e2e_seen to susun_e2e_ai'])
   const allowed = await ask('insert into susun_e2e_seen values (1) returning id')
-  expect(refused.question.isClosed()).toBe(true)
+  await expectClosed(refused.question)
   await allowed.question.getByRole('button', { name: 'Run', exact: true }).click()
   expect(await allowed.answer).toMatchObject({ rows: [[1]] })
   expect(await rows('susun_e2e_seen')).toBe(1)

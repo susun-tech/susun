@@ -339,9 +339,6 @@ async function describeMysql(client: Queries, table: TableRef): Promise<TableDef
 
 // --- SQL Server -----------------------------------------------------------------------------
 
-// Names joined by a character no name has, as STRING_AGG gives them.
-const SEP = String.fromCharCode(1)
-
 async function describeMssql(client: Queries, table: TableRef): Promise<TableDef> {
   const found = records(
     await client.query(
@@ -407,52 +404,54 @@ async function describeMssql(client: Queries, table: TableRef): Promise<TableDef
       ...(policies.length ? { rowSecurity } : {})
     }
   }
+  // A row for each column of each index, put together below: STRING_AGG, which would do it in the
+  // query, came with SQL Server 2017, and Susun supports 2016.
   const indexRows = records(
     await client.query(
       `select i.name as name, i.is_primary_key as pk, i.is_unique as is_unique,
          i.is_unique_constraint as is_constraint, i.type_desc as kind, i.filter_definition as filter,
-         string_agg(case when ic.is_included_column = 0 then c.name end, '${SEP}')
-           within group (order by ic.key_ordinal) as keys,
-         string_agg(case when ic.is_included_column = 0 and ic.is_descending_key = 1 then c.name end, '${SEP}') as descending,
-         string_agg(case when ic.is_included_column = 1 then c.name end, '${SEP}') as included
+         c.name as column_name, ic.is_included_column as included, ic.is_descending_key as descending
        from sys.indexes i
        join sys.index_columns ic on ic.object_id = i.object_id and ic.index_id = i.index_id
        join sys.columns c on c.object_id = ic.object_id and c.column_id = ic.column_id
        where i.object_id = @p1 and i.type > 0 and i.is_hypothetical = 0
-       group by i.name, i.is_primary_key, i.is_unique, i.is_unique_constraint, i.type_desc, i.filter_definition
-       order by i.name`,
+       order by i.name, ic.key_ordinal, ic.index_column_id`,
       [id]
     )
   )
-  const names = (v: unknown): string[] => (v === null ? [] : text(v).split(SEP))
-  const pk = indexRows.find((r) => flag(r.pk))
+  const pk = indexRows.filter((r) => flag(r.pk))
   const q = (n: string): string => `[${n.replaceAll(']', ']]')}]`
   const t = `${q(ref.schema)}.${q(ref.name)}`
-  const indexes = indexRows
-    .filter((r) => !flag(r.pk))
-    .map((r): IndexDef => {
-      const name = text(r.name)
-      const keys = names(r.keys)
-      const descending = new Set(names(r.descending))
-      const included = names(r.included)
+  const others = indexRows.filter((r) => !flag(r.pk))
+  const indexes = [...Map.groupBy(others, (r) => text(r.name)).entries()].map(
+    ([name, parts]): IndexDef => {
+      const r = parts[0]
+      const keyParts = parts.filter((p) => !flag(p.included))
+      const included = parts.filter((p) => flag(p.included)).map((p) => text(p.column_name))
       const kind = text(r.kind).toLowerCase()
       const custom =
-        kind !== 'nonclustered' || r.filter !== null || included.length > 0 || descending.size > 0
+        kind !== 'nonclustered' ||
+        r.filter !== null ||
+        included.length > 0 ||
+        keyParts.some((p) => flag(p.descending))
       const index: IndexDef = {
         name,
-        columns: custom ? [] : keys,
+        columns: custom ? [] : keyParts.map((p) => text(p.column_name)),
         unique: flag(r.is_unique),
         ...(flag(r.is_constraint) ? { constraint: true } : {})
       }
       if (custom) {
-        const cols = keys.map((k) => `${q(k)}${descending.has(k) ? ' desc' : ''}`).join(', ')
+        const cols = keyParts
+          .map((p) => `${q(text(p.column_name))}${flag(p.descending) ? ' desc' : ''}`)
+          .join(', ')
         index.definition =
           `create ${flag(r.is_unique) ? 'unique ' : ''}${kind} index ${q(name)} on ${t} (${cols})` +
           (included.length ? ` include (${included.map(q).join(', ')})` : '') +
           (r.filter !== null ? ` where ${text(r.filter)}` : '')
       }
       return index
-    })
+    }
+  )
   const keyRows = records(
     await client.query(
       `select fk.name as name, pc.name as column_name, rs.name as ref_schema, rt.name as ref_table,
@@ -482,8 +481,8 @@ async function describeMssql(client: Queries, table: TableRef): Promise<TableDef
   return {
     table: ref,
     columns,
-    primaryKey: pk ? names(pk.keys) : [],
-    primaryKeyName: pk ? text(pk.name) : undefined,
+    primaryKey: pk.map((r) => text(r.column_name)),
+    primaryKeyName: pk.length ? text(pk[0].name) : undefined,
     indexes,
     foreignKeys,
     rowSecurity

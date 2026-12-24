@@ -164,6 +164,7 @@ for (const target of TARGETS) {
         'gen_copy',
         'keyed',
         'batches',
+        'indexed',
         'secured',
         'open'
       ]) {
@@ -522,6 +523,48 @@ for (const target of TARGETS) {
       expect(await read('secured')).toEqual(def)
       // A view has none to show.
       expect(await read('titles')).not.toHaveProperty('rowSecurity')
+    })
+
+    it.skipIf(type !== 'mssql')('reads every kind of index, its columns in order', async () => {
+      const [name, on] = [t('indexed'), `[dbo].[${t('indexed')}]`]
+      await db.query(
+        `create table ${name} (z int not null, a int not null, m int, n int, [o]]dd, name] int,
+         constraint ${name}_pk primary key (z, a), constraint ${name}_uq unique (n, m))`
+      )
+      for (const sql of [
+        `create index ${name}_plain on ${name} (n, a, m)`,
+        `create unique index ${name}_desc on ${name} (m desc, [o]]dd, name], a desc)`,
+        `create index ${name}_incl on ${name} (m) include (n, a)`,
+        `create index ${name}_part on ${name} (n) where n > 5`,
+        `create nonclustered columnstore index ${name}_store on ${name} (a, m)`
+      ]) {
+        await db.query(sql)
+      }
+      const def = await read('indexed')
+      expect(def.primaryKey).toEqual(['z', 'a'])
+      expect(def.primaryKeyName).toBe(`${name}_pk`)
+      const custom = { columns: [], unique: false }
+      expect(def.indexes).toEqual([
+        {
+          ...custom,
+          name: `${name}_desc`,
+          unique: true,
+          definition: `create unique nonclustered index [${name}_desc] on ${on} ([m] desc, [o]]dd, name], [a] desc)`
+        },
+        {
+          ...custom,
+          name: `${name}_incl`,
+          definition: `create nonclustered index [${name}_incl] on ${on} ([m]) include ([n], [a])`
+        },
+        {
+          ...custom,
+          name: `${name}_part`,
+          definition: `create nonclustered index [${name}_part] on ${on} ([n]) where ([n]>(5))`
+        },
+        { name: `${name}_plain`, columns: ['n', 'a', 'm'], unique: false },
+        expect.objectContaining({ ...custom, name: `${name}_store` }),
+        { name: `${name}_uq`, columns: ['n', 'm'], unique: true, constraint: true }
+      ])
     })
 
     it.skipIf(type !== 'mssql')('reads the security policies on a table', async () => {

@@ -1154,6 +1154,10 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
   - Tried on PostgreSQL 18 and SQL Server 2022, reading, the script and the app. Not tried: Azure SQL,
     SQL Server 2016 to 2019, older PostgreSQL.
   - Not done: making or changing a policy in a form, policies in a change preview.
-  - Found on the way, and there before: the Structure view and SQL: Create table can't work on SQL
-    Server 2016, which the README says is supported. Reading a table's indexes uses `STRING_AGG`,
-    which came with 2017 (from Microsoft's documentation; not tried on a 2016 server).
+  - Found on the way, there before, and fixed (25 Dec 2026): the Structure view and SQL: Create table
+    couldn't work on SQL Server 2016, which the README says is supported, since reading a table's
+    indexes used `STRING_AGG`, from 2017. A search of the SQL Server queries found
+    nothing else newer than 2016. There is no container of 2016 to try it on: a database at
+    compatibility level 100 on 2022 refused the old query and passes every test with the new one.
+  - Found too, and not fixed: a table with a columnstore index gets a `create ... columnstore index`
+    in SQL: Create table that SQL Server refuses (its columns are written as included ones).

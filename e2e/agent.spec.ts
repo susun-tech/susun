@@ -101,7 +101,12 @@ test('an AI app reads the database, in a tab the user sees', async () => {
     tables: [{ name: 'authors' }, { name: 'books' }, { name: NAMES.table }, { name: 'titles' }]
   })
   expect((await tool('describe_table', { name: 'books' })).value).toMatchObject({
-    columns: [{ name: 'id', primaryKey: true }, { name: 'title' }, { name: 'author_id' }],
+    // SQLite numbers the rows itself, which the AI must know to leave the number to it.
+    columns: [
+      { name: 'id', primaryKey: true, autoIncrement: true },
+      { name: 'title' },
+      { name: 'author_id' }
+    ],
     foreignKeys: [{ references: { name: 'authors' } }]
   })
 

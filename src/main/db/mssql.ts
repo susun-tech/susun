@@ -44,7 +44,8 @@ const LIST_COLUMNS = `
       select 1 from sys.indexes i join sys.index_columns ic
         on ic.object_id = i.object_id and ic.index_id = i.index_id
       where i.object_id = c.object_id and i.is_primary_key = 1 and ic.column_id = c.column_id
-    ) then 1 else 0 end as primary_key
+    ) then 1 else 0 end as primary_key,
+    c.is_identity as auto_increment
   from sys.columns c join sys.types t on t.user_type_id = c.user_type_id
   where c.object_id = object_id(quotename(coalesce(@p1, schema_name())) + '.' + quotename(@p2))
   order by c.column_id`
@@ -347,7 +348,8 @@ export class MssqlClient implements DbClient, RowStream {
       dataType: String(r[1]),
       nullable: Boolean(r[2]),
       defaultValue: r[3] === null ? null : String(r[3] as string),
-      primaryKey: Boolean(r[4])
+      primaryKey: Boolean(r[4]),
+      ...(r[5] ? { autoIncrement: true } : {})
     }))
   }
 

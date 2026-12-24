@@ -57,12 +57,22 @@ const methods = {
       dflt_value: string | null
       pk: number
     }[]
+    // An INTEGER PRIMARY KEY is the row's own number, so it needs no index. One that only looks
+    // like it (in a WITHOUT ROWID table, or declared DESC) has an index, and isn't numbered.
+    const key = rows.filter((r) => r.pk > 0)
+    const numbered =
+      key.length === 1 &&
+      key[0].type.toUpperCase() === 'INTEGER' &&
+      !database()
+        .prepare("select 1 from pragma_index_list(?, ?) where origin = 'pk'")
+        .get(table.name, table.schema ?? 'main')
     return rows.map((r) => ({
       name: r.name,
       dataType: r.type,
       nullable: r.notnull === 0,
       defaultValue: r.dflt_value,
-      primaryKey: r.pk > 0
+      primaryKey: r.pk > 0,
+      ...(numbered && r.pk > 0 ? { autoIncrement: true } : {})
     }))
   },
 

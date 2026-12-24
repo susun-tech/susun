@@ -146,6 +146,10 @@ export interface ColumnInfo {
   // database), or null if there is none.
   defaultValue: string | null
   primaryKey: boolean
+  // True for a column the database numbers itself, which an INSERT leaves out: Postgres's and SQL
+  // Server's identity, MySQL's auto_increment, SQLite's INTEGER PRIMARY KEY. (A Postgres serial
+  // has a default that says so instead.)
+  autoIncrement?: boolean
 }
 
 // A foreign key: `columns` of `table` refer to `referencedColumns` of `references`, pairwise in

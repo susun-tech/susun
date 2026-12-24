@@ -33,7 +33,8 @@ const LIST_COLUMNS = `
     column_type as data_type,
     is_nullable = 'YES' as nullable,
     column_default as default_value,
-    column_key = 'PRI' as primary_key
+    column_key = 'PRI' as primary_key,
+    extra like '%auto_increment%' as auto_increment
   from information_schema.columns
   where table_schema = coalesce(?, database()) and table_name = ?
   order by ordinal_position`
@@ -46,7 +47,8 @@ const LIST_COLUMNS_OF = `
     column_type as data_type,
     is_nullable = 'YES' as nullable,
     column_default as default_value,
-    column_key = 'PRI' as primary_key
+    column_key = 'PRI' as primary_key,
+    extra like '%auto_increment%' as auto_increment
   from information_schema.columns
   where (table_schema, table_name) in (TABLES)
   order by table_schema, table_name, ordinal_position`
@@ -218,7 +220,8 @@ export class MysqlClient implements DbClient, RowStream {
       dataType: r.data_type,
       nullable: Boolean(r.nullable),
       defaultValue: r.default_value,
-      primaryKey: Boolean(r.primary_key)
+      primaryKey: Boolean(r.primary_key),
+      ...(r.auto_increment ? { autoIncrement: true } : {})
     }))
   }
 
@@ -244,7 +247,8 @@ export class MysqlClient implements DbClient, RowStream {
         dataType: r.data_type,
         nullable: Boolean(r.nullable),
         defaultValue: r.default_value,
-        primaryKey: Boolean(r.primary_key)
+        primaryKey: Boolean(r.primary_key),
+        ...(r.auto_increment ? { autoIncrement: true } : {})
       })
     }
     return tables.map((t) => byTable.get(key(t.schema ?? null, t.name)) ?? [])

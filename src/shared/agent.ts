@@ -72,7 +72,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'describe_table',
     description:
-      'A table’s columns (name, type, nullable, default, primary key) and the foreign keys from it and to it.',
+      'A table’s columns (name, type, nullable, default, primary key) and the foreign keys from it and to it. The database numbers a column with autoIncrement itself: leave it out of an INSERT rather than choose a number.',
     inputSchema: {
       type: 'object',
       properties: TABLE,

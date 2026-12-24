@@ -40,7 +40,8 @@ const LIST_COLUMNS = `
     format_type(a.atttypid, a.atttypmod) as data_type,
     not a.attnotnull as nullable,
     pg_get_expr(d.adbin, d.adrelid) as default_value,
-    i.indrelid is not null as primary_key
+    i.indrelid is not null as primary_key,
+    a.attidentity <> '' as auto_increment
   from pg_attribute a
   join pg_class c on c.oid = a.attrelid
   join pg_namespace n on n.oid = c.relnamespace
@@ -58,7 +59,8 @@ const LIST_COLUMNS_OF = `
     format_type(a.atttypid, a.atttypmod) as data_type,
     not a.attnotnull as nullable,
     pg_get_expr(d.adbin, d.adrelid) as default_value,
-    pk.indrelid is not null as primary_key
+    pk.indrelid is not null as primary_key,
+    a.attidentity <> '' as auto_increment
   from unnest($1::text[], $2::text[]) with ordinality as t(schema, name, place)
   join pg_namespace n on n.nspname = coalesce(t.schema, current_schema())
   join pg_class c on c.relnamespace = n.oid and c.relname = t.name
@@ -251,13 +253,15 @@ export class PostgresClient implements DbClient, RowStream {
         nullable: boolean
         default_value: string | null
         primary_key: boolean
+        auto_increment: boolean
       }>(LIST_COLUMNS, [table.schema ?? null, table.name])
       return rows.map((r) => ({
         name: r.name,
         dataType: r.data_type,
         nullable: r.nullable,
         defaultValue: r.default_value,
-        primaryKey: r.primary_key
+        primaryKey: r.primary_key,
+        ...(r.auto_increment ? { autoIncrement: true } : {})
       }))
     })
   }
@@ -273,6 +277,7 @@ export class PostgresClient implements DbClient, RowStream {
         nullable: boolean
         default_value: string | null
         primary_key: boolean
+        auto_increment: boolean
       }>(LIST_COLUMNS_OF, [tables.map((t) => t.schema ?? null), tables.map((t) => t.name)])
       for (const r of rows) {
         // `place` is a bigint, so it arrives as a string.
@@ -281,7 +286,8 @@ export class PostgresClient implements DbClient, RowStream {
           dataType: r.data_type,
           nullable: r.nullable,
           defaultValue: r.default_value,
-          primaryKey: r.primary_key
+          primaryKey: r.primary_key,
+          ...(r.auto_increment ? { autoIncrement: true } : {})
         })
       }
       return columns

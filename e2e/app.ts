@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   _electron as electron,
+  test,
   type ElectronApplication,
   type Locator,
   type Page
@@ -12,6 +13,7 @@ import type { Api } from '@shared/api'
 import type { Settings } from '@shared/types'
 
 const ROOT = resolve(__dirname, '..')
+const BACKGROUND = join(__dirname, 'background.cjs')
 
 // macOS's own sqlite3; another on the PATH (like Android's) may be older.
 const SQLITE3 = process.platform === 'darwin' ? '/usr/bin/sqlite3' : 'sqlite3'
@@ -40,15 +42,17 @@ function packagedApp(): string {
 // Starts the app on a scratch user-data folder and the mock keychain, so saved connections and
 // settings never touch the real ones. It is the built app (out/, run by the Electron in
 // node_modules), or the packaged one when playwright.packaged.config.ts sets SUSUN_E2E_PACKAGED.
+// Its windows are kept out of sight (background.cjs) unless Playwright was given --headed.
 // `env` adds to the app's environment. `again` is an earlier launch's `dir`, to start a copy that
 // was closed (not with `close`, which deletes it) on the same data.
 export async function launch(env: Record<string, string> = {}, again?: string): Promise<TestApp> {
   const dir = again ?? mkdtempSync(join(tmpdir(), 'susun-e2e-'))
   const packaged = Boolean(process.env.SUSUN_E2E_PACKAGED)
+  const background = test.info().project.use.headless !== false
   const app = await electron.launch({
     ...(packaged ? { executablePath: packagedApp() } : {}),
     args: [
-      ...(packaged ? [] : [ROOT]),
+      ...(packaged ? [] : [...(background ? ['-r', BACKGROUND] : []), ROOT]),
       `--user-data-dir=${join(dir, 'user-data')}`,
       '--use-mock-keychain',
       // A window behind others gets no animation frames, which leaves popups half-closed.
@@ -59,6 +63,12 @@ export async function launch(env: Record<string, string> = {}, again?: string): 
     cwd: ROOT,
     env: { ...(process.env as Record<string, string>), ...env }
   })
+  // The packaged app takes no `-r`, so its first window may show for a moment.
+  if (packaged && background) {
+    await app.evaluate((_electron, file) => {
+      process.getBuiltinModule('module').createRequire(file)(file)
+    }, BACKGROUND)
+  }
   const page = await app.firstWindow()
   // Losing OS focus (another app coming forward during a run) would close menus and editors.
   const cdp = await page.context().newCDPSession(page)

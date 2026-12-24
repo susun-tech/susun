@@ -658,6 +658,13 @@ stdin` format needs psql.
       (needs two published releases), the x64 Mac build, Windows and Linux.
     - 0.1.0 has not been released, so the first release can already update itself. The draft
       release on GitHub was rebuilt with this step (7 Dec 2026).
+  - Downloading without asking each time (the user's request, 25 Dec 2026): a setting,
+    `downloadUpdates`, off until turned on in the first launch's card, beside Download or in
+    Settings. A version found then downloads at once, and Update now (Restart now until then) is all
+    that is left to press. It still installs at quit otherwise, and never restarts by itself.
+    Found on the way and fixed: an update macOS refused after it had downloaded stayed "ready" until
+    the next launch, and pressing Restart now closed the windows and installed nothing. It is now a
+    failure that Settings explains and the next check tries again. Not tried on a real update.
 - [x] **15. Feedback** — the user's choice (7 Dec 2026): a form in the app that posts to the
       website, so feedback is private and needs no GitHub account, and says which client and product
       it is from.

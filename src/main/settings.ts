@@ -20,6 +20,7 @@ const VALID: Record<Key, (value: unknown) => boolean> = {
   keepTabs: isBoolean,
   capitalizeKeywords: isBoolean,
   checkForUpdates: (value) => value === null || isBoolean(value),
+  downloadUpdates: isBoolean,
   usageReports: (value) => value === null || isBoolean(value),
   aiAccess: isBoolean,
   chatProvider: (value) => value === 'anthropic' || value === 'openai' || value === 'custom',

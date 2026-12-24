@@ -1,8 +1,9 @@
 // The app's updates: electron-updater, which reads GitHub's releases of this repo (`publish` in
 // electron-builder.yml), behind the state in updater.ts. Only a packaged build updates itself, and
 // only once the user has said it may check (the `checkForUpdates` setting), or chooses Check for
-// Updates…. A new version is offered, downloads when the user chooses to, and installs when the
-// app quits; it never restarts the app unasked.
+// Updates…. A new version is offered, and downloads when the user chooses to, or by itself if they
+// have asked for that (`downloadUpdates`). It installs when the app quits; the app never restarts
+// unasked.
 import { app, BrowserWindow, dialog, type MessageBoxOptions } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { AppEvents } from '@shared/api'
@@ -42,6 +43,7 @@ export function updateState(): UpdateState {
 // Starts the updater, and its checks if the user has turned them on: now and every six hours.
 export function startUpdates(): void {
   if (!SUPPORTED) return
+  // createUpdates starts the downloads, so that the setting is read when a version is found.
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = true
   const started = createUpdates({
@@ -52,6 +54,7 @@ export function startUpdates(): void {
     },
     current: app.getVersion(),
     now: Date.now,
+    autoDownload: () => getSettings().downloadUpdates,
     onChange: send
   })
   updates = started
@@ -66,6 +69,8 @@ export function startUpdates(): void {
   onSettingsChanged((settings) => {
     if (settings.checkForUpdates && !on) void started.check()
     on = settings.checkForUpdates
+    // Turning on downloads fetches a version already on offer.
+    if (settings.downloadUpdates) started.download()
   })
 }
 
@@ -114,7 +119,7 @@ export function dismissUpdate(): void {
   updates?.dismiss()
 }
 
-// Restart now: quits the usual way, so each window with unsaved work asks first, and installs once
+// Update now: quits the usual way, so each window with unsaved work asks first, and installs once
 // they have all closed. Cancelling in a window stops it (`cancelInstall`).
 export function installUpdate(): void {
   if (updates?.state().status !== 'ready') return

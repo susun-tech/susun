@@ -3,33 +3,41 @@ import { useEffect, useState } from 'react'
 import type { Settings } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { useUpdates } from '@renderer/store/updates'
+import { AutoDownload } from './UpdateBadge'
 
 // The first launch's question, a card in the connect screen's corner: may Susun check for updates?
-// It shows until answered, in a build that can update itself; nothing is checked before then.
+// And, with a yes, download what it finds? A no ignores that box. The card
+// shows until answered, in a build that can update itself; nothing is checked before then.
 // Either answer is kept, and Settings changes it.
 export function UpdateQuestion(): React.JSX.Element | null {
   const supported = useUpdates((s) => s.state?.supported ?? false)
-  const [answer, setAnswer] = useState<Settings['checkForUpdates'] | undefined>(undefined)
+  const [settings, setSettings] = useState<Settings | null>(null)
+  // The box, once it has been clicked here. Until then it shows the setting, which the Settings
+  // window can change while this card is up.
+  const [ticked, setTicked] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let current = true
     window.api.settings.get().then(
-      (settings) => current && setAnswer(settings.checkForUpdates),
+      (loaded) => current && setSettings(loaded),
       // Without the settings, don't ask.
       () => undefined
     )
-    const stop = window.api.app.onSettingsChanged((settings) => setAnswer(settings.checkForUpdates))
+    const stop = window.api.app.onSettingsChanged(setSettings)
     return () => {
       current = false
       stop()
     }
   }, [])
 
-  if (!supported || answer !== null) return null
+  if (!supported || settings?.checkForUpdates !== null) return null
+  const download = ticked ?? settings.downloadUpdates
 
   const choose = (checkForUpdates: boolean): void => {
-    window.api.settings.set({ checkForUpdates }).catch((err: Error) => setError(err.message))
+    window.api.settings
+      .set(checkForUpdates ? { checkForUpdates, downloadUpdates: download } : { checkForUpdates })
+      .catch((err: Error) => setError(err.message))
   }
 
   return (
@@ -42,9 +50,10 @@ export function UpdateQuestion(): React.JSX.Element | null {
       </h2>
       <p className="mt-1 text-[12px] text-muted">
         Susun would ask GitHub for the latest version now and then, and tell you when there is a new
-        one. Nothing downloads until you say so, and nothing about your connections is sent. You can
-        change this in Settings.
+        one. Nothing about your connections is sent, and nothing downloads until you say so, unless
+        you tick the box. You can change this in Settings.
       </p>
+      <AutoDownload checked={download} onChange={setTicked} />
       <div className="mt-3 flex justify-end gap-2">
         <Button onClick={() => choose(false)}>No</Button>
         <Button variant="primary" onClick={() => choose(true)}>

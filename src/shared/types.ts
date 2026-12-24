@@ -211,10 +211,12 @@ export interface Settings {
   // Keywords the query editor completes come in capitals (SELECT rather than select). What the user
   // types is never changed.
   capitalizeKeywords: boolean
-  // Check GitHub for a new version at launch and every few hours, and say when there is one (it
-  // downloads only when the user chooses to). Null until the user has answered the first launch's
-  // question: Susun doesn't check before then.
+  // Check GitHub for a new version at launch and every few hours, and say when there is one. Null
+  // until the user has answered the first launch's question: Susun doesn't check before then.
   checkForUpdates: boolean | null
+  // Download a new version as soon as a check finds it. Off until the user turns it on: a yes to
+  // checking was given on the promise that nothing downloads until they say so.
+  downloadUpdates: boolean
   // Send an anonymous report each time the app opens (src/main/usage.ts): a random id for this
   // copy, the version and the kind of system. Null until the user has answered the question about
   // it: nothing is sent before then, or after a no.
@@ -237,6 +239,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keepTabs: true,
   capitalizeKeywords: true,
   checkForUpdates: null,
+  downloadUpdates: false,
   usageReports: null,
   aiAccess: false,
   chatProvider: 'anthropic',
@@ -248,8 +251,9 @@ export const DEFAULT_SETTINGS: Settings = {
 
 // Where the app's updater is (src/main/updates.ts). Every window shows the same.
 export interface UpdateState {
-  // `available`, `downloading` and `ready` have a `version`. An `available` one waits for the user
-  // to choose Download; a `ready` one installs when the app next quits.
+  // `available`, `downloading` and `ready` have a `version`, and so does an `error` that
+  // isn't a check's. An `available` one waits for the user to choose Download; a `ready` one installs when
+  // the app next quits.
   status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'
   // The version this is.
   current: string

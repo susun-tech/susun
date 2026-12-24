@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Api } from '@shared/api'
 import { connectSqlite, launch, makeDatabase, settingsIn, type TestApp } from './app'
 
 // The updater's UI, in an app that may update itself (SUSUN_UPDATES; the tests run it unpackaged).
@@ -92,9 +93,13 @@ test.describe('saying yes', () => {
     expect(await checks(t)).toBe(0)
     expect((await settingsIn(page)).checkForUpdates).toBeNull()
 
+    await expect(
+      question.getByRole('checkbox', { name: 'Download updates automatically' })
+    ).not.toBeChecked()
+
     await question.getByRole('button', { name: 'Yes' }).click()
     await expect(question).toHaveCount(0)
-    expect((await settingsIn(page)).checkForUpdates).toBe(true)
+    expect(await settingsIn(page)).toMatchObject({ checkForUpdates: true, downloadUpdates: false })
     await expect.poll(() => checks(t)).toBe(1)
   })
 
@@ -118,8 +123,13 @@ test.describe('saying yes', () => {
     const { page } = t
     await chooseMenuItem(t, 'Check for Updates…')
     const offer = page.getByRole('region', { name: 'Susun 9.9.9 is available' })
+    await expect(
+      offer.getByRole('checkbox', { name: 'Download updates automatically' })
+    ).not.toBeChecked()
     await offer.getByRole('button', { name: 'Download' }).click()
     await expect(offer).toHaveCount(0)
+    // Without the box ticked, it is this one only.
+    expect((await settingsIn(page)).downloadUpdates).toBe(false)
     await expect.poll(() => downloads(t)).toBe(1)
     await expect(
       page.getByRole('status').filter({ hasText: 'Downloading update… 0%' })
@@ -146,11 +156,11 @@ test.describe('saying yes', () => {
     await expect(page.getByRole('button', { name: 'Update ready' })).toHaveCount(0)
   })
 
-  test('Check for Updates… brings the badge back, and Restart now installs', async () => {
+  test('Check for Updates… brings the badge back, and Update now installs', async () => {
     const { page } = t
     await chooseMenuItem(t, 'Check for Updates…')
     await page.getByRole('button', { name: 'Update ready' }).click()
-    await page.getByRole('button', { name: 'Restart now' }).click()
+    await page.getByRole('button', { name: 'Update now' }).click()
     // The window closes as when quitting (it has nothing unsaved), then the update installs.
     await expect.poll(() => t.app.evaluate(() => (globalThis as Globals).installs)).toBe(1)
     // An update that is ready is not checked for again.
@@ -183,11 +193,114 @@ test.describe('in a workspace', () => {
 
     await pill.click()
     const popover = page.getByRole('dialog', { name: 'Susun 9.9.9 is available' })
+    // Ticking the box downloads this one, once, and the later ones by themselves.
+    await popover.getByRole('checkbox', { name: 'Download updates automatically' }).check()
+    expect(await downloads(t)).toBe(0)
     await popover.getByRole('button', { name: 'Download' }).click()
     await expect.poll(() => downloads(t)).toBe(1)
+    expect((await settingsIn(page)).downloadUpdates).toBe(true)
     await expect(
       page.getByRole('status').filter({ hasText: 'Downloading update… 0%' })
     ).toBeVisible()
+  })
+})
+
+test.describe('downloading automatically', () => {
+  let t: TestApp
+  test.beforeAll(async () => {
+    t = await launchUpdatable()
+  })
+  test.afterAll(async () => {
+    await t.close()
+  })
+
+  test('with the question’s box ticked, a new version downloads without being offered', async () => {
+    const { page } = t
+    const question = page.getByRole('region', { name: 'Check for updates automatically?' })
+    await question.getByRole('checkbox', { name: 'Download updates automatically' }).check()
+    await question.getByRole('button', { name: 'Yes' }).click()
+    await expect(question).toHaveCount(0)
+    expect(await settingsIn(page)).toMatchObject({ checkForUpdates: true, downloadUpdates: true })
+    await expect.poll(() => checks(t)).toBe(1)
+    expect(await downloads(t)).toBe(0)
+
+    await emit(t, 'update-available', { version: '9.9.9' })
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Downloading update… 0%' })
+    ).toBeVisible()
+    await expect(page.getByRole('region', { name: /is available/ })).toHaveCount(0)
+    expect(await downloads(t)).toBe(1)
+  })
+
+  test('a failed download shows only in Settings, and Check now tries again', async () => {
+    const { app, page } = t
+    await emit(t, 'error', new Error('offline'))
+    await expect(page.getByText(/Downloading update/)).toHaveCount(0)
+
+    const opened = app.waitForEvent('window')
+    await chooseMenuItem(t, 'Settings…')
+    const settings = await opened
+    await settings.getByRole('tab', { name: 'Updates' }).click()
+    await expect(
+      settings.getByRole('switch', { name: /Download updates automatically/ })
+    ).toBeChecked()
+    await expect(settings.getByText('Couldn’t update to 9.9.9: offline')).toBeVisible()
+    await settings.getByRole('button', { name: 'Check now' }).click()
+    await expect.poll(() => checks(t)).toBe(2)
+    await emit(t, 'update-available', { version: '9.9.9' })
+    await expect.poll(() => downloads(t)).toBe(2)
+
+    // Ready, it waits for Update now, here or in the main window.
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await expect(page.getByRole('button', { name: 'Update ready' })).toBeVisible()
+    expect(await t.app.evaluate(() => (globalThis as Globals).installs)).toBe(0)
+    await settings.getByRole('button', { name: 'Update now' }).click()
+    await expect.poll(() => t.app.evaluate(() => (globalThis as Globals).installs)).toBe(1)
+  })
+})
+
+test.describe('a choice made in Settings', () => {
+  let t: TestApp
+  test.beforeAll(async () => {
+    t = await launchUpdatable()
+  })
+  test.afterAll(async () => {
+    await t.close()
+  })
+
+  // As the Settings window's switch does.
+  const setDownloads = (downloadUpdates: boolean): Promise<unknown> =>
+    t.page.evaluate(
+      (value) => (window as unknown as { api: Api }).api.settings.set({ downloadUpdates: value }),
+      downloadUpdates
+    )
+
+  test('shows in the question’s box, and Yes keeps it', async () => {
+    const { page } = t
+    const question = page.getByRole('region', { name: 'Check for updates automatically?' })
+    const box = question.getByRole('checkbox', { name: 'Download updates automatically' })
+    await expect(box).not.toBeChecked()
+    await setDownloads(true)
+    await expect(box).toBeChecked()
+    await question.getByRole('button', { name: 'Yes' }).click()
+    await expect(question).toHaveCount(0)
+    expect(await settingsIn(page)).toMatchObject({ checkForUpdates: true, downloadUpdates: true })
+  })
+
+  test('downloads a version on offer, whose popover doesn’t open again by itself', async () => {
+    const { page } = t
+    await setDownloads(false)
+    await connectSqlite(page, makeDatabase(t.dir))
+    await emit(t, 'update-available', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Update available' }).click()
+    await expect(page.getByRole('dialog', { name: 'Susun 9.9.9 is available' })).toBeVisible()
+    await setDownloads(true)
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Downloading update… 0%' })
+    ).toBeVisible()
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await expect(page.getByRole('button', { name: 'Update ready' })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 })
 
@@ -203,9 +316,11 @@ test.describe('saying no', () => {
   test('No is kept and nothing is checked, until Settings turns it on', async () => {
     const { app, page } = t
     const question = page.getByRole('region', { name: 'Check for updates automatically?' })
+    // A no is a no to downloads too, whatever the box says.
+    await question.getByRole('checkbox', { name: 'Download updates automatically' }).check()
     await question.getByRole('button', { name: 'No' }).click()
     await expect(question).toHaveCount(0)
-    expect((await settingsIn(page)).checkForUpdates).toBe(false)
+    expect(await settingsIn(page)).toMatchObject({ checkForUpdates: false, downloadUpdates: false })
     expect(await checks(t)).toBe(0)
 
     const opened = app.waitForEvent('window')
@@ -236,7 +351,9 @@ test.describe('saying no', () => {
     await expect.poll(() => checks(t)).toBe(3)
     await emit(t, 'update-available', { version: '9.9.9' })
     await expect(settings.getByText('9.9.9 is available.')).toBeVisible()
-    await settings.getByRole('button', { name: 'Download' }).click()
+    await expect(settings.getByRole('button', { name: 'Download' })).toBeVisible()
+    // Turning on automatic downloads fetches the one on offer.
+    await settings.getByRole('switch', { name: /Download updates automatically/ }).click()
     await expect.poll(() => downloads(t)).toBe(1)
     await expect(settings.getByText('Downloading 9.9.9… 0%')).toBeVisible()
   })

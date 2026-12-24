@@ -27,9 +27,30 @@ export function ReleaseNotes({ version }: { version: string | null }): React.JSX
   )
 }
 
-// What the user can do about an update: download one on offer, or restart into one downloaded.
-// Either can wait (Later), which hides it until the next launch. `onDone` runs once a choice is
-// made.
+// A tick box under a question about updates: whether new versions download by themselves.
+export function AutoDownload({
+  checked,
+  onChange
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+}): React.JSX.Element {
+  return (
+    <label className="mt-2 flex items-center gap-1.5 text-[12px]">
+      <input
+        type="checkbox"
+        className="size-3.5 accent-(--accent)"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      Download updates automatically
+    </label>
+  )
+}
+
+// What the user can do about an update: download one on offer (and every later one, if they tick
+// the box), or restart into one downloaded. Either can wait (Later), which hides it until the next
+// launch. `onDone` runs once a choice is made.
 export function UpdateActions({
   state,
   onDone
@@ -37,22 +58,28 @@ export function UpdateActions({
   state: UpdateState
   onDone?: () => void
 }): React.JSX.Element {
+  const [always, setAlways] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const download = async (): Promise<void> => {
+    if (always) await window.api.settings.set({ downloadUpdates: true })
+    await window.api.updates.download()
+  }
   const act = (action: () => Promise<void>): void => {
     setError(null)
     action().then(onDone, (err: Error) => setError(err.message))
   }
   return (
     <>
+      {state.status === 'available' && <AutoDownload checked={always} onChange={setAlways} />}
       <div className="mt-3 flex justify-end gap-2">
         <Button onClick={() => act(() => window.api.updates.later())}>Later</Button>
         {state.status === 'available' ? (
-          <Button variant="primary" onClick={() => act(() => window.api.updates.download())}>
+          <Button variant="primary" onClick={() => act(download)}>
             Download
           </Button>
         ) : (
           <Button variant="primary" onClick={() => act(() => window.api.updates.install())}>
-            Restart now
+            Update now
           </Button>
         )}
       </div>
@@ -68,7 +95,6 @@ export function UpdateActions({
 // shows otherwise, a failed check included (Settings says why).
 export function UpdateBadge({ offer = false }: { offer?: boolean }): React.JSX.Element | null {
   const state = useUpdates((s) => s.state)
-  const [open, setOpen] = useState(false)
   if (!state) return null
 
   if (state.status === 'downloading') {
@@ -78,9 +104,15 @@ export function UpdateBadge({ offer = false }: { offer?: boolean }): React.JSX.E
       </span>
     )
   }
-  const available = state.status === 'available'
-  if (state.dismissed || !(state.status === 'ready' || (available && offer))) return null
+  const shown = state.status === 'ready' || (state.status === 'available' && offer)
+  return shown && !state.dismissed ? <UpdatePill state={state} /> : null
+}
 
+// A part of its own so that its popover is closed whenever it appears: kept in the badge, one left
+// open as a download began elsewhere (in Settings, say) would open by itself once that was ready.
+function UpdatePill({ state }: { state: UpdateState }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const available = state.status === 'available'
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -99,7 +131,7 @@ export function UpdateBadge({ offer = false }: { offer?: boolean }): React.JSX.E
         <PopoverDescription>
           {available
             ? 'Download it now, and it installs when you quit Susun.'
-            : 'It installs when you quit Susun. Restart now to use it straight away.'}
+            : 'It installs when you quit Susun. Update now restarts Susun to install it straight away.'}
         </PopoverDescription>
         <ReleaseNotes version={state.version} />
         <UpdateActions state={state} onDone={() => setOpen(false)} />

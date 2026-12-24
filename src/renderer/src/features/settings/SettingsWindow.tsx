@@ -195,6 +195,23 @@ export function SettingsWindow(): React.JSX.Element {
                 </label>
               </>
             )}
+            {shows('autoDownload') && (
+              <label className="flex items-start justify-between gap-6">
+                <span>
+                  Download updates automatically
+                  <span className="mt-0.5 block text-[12px] text-muted">
+                    When a check finds a new version, Susun downloads it and tells you when it is
+                    ready. It installs when you quit, or when you choose Update now.
+                  </span>
+                </span>
+                <Switch
+                  checked={settings?.downloadUpdates === true}
+                  disabled={!settings || !updates?.supported}
+                  onCheckedChange={(checked) => change({ downloadUpdates: checked })}
+                  className="mt-0.5"
+                />
+              </label>
+            )}
             {shows('version') && (
               <>
                 <div className="flex items-start justify-between gap-6">
@@ -217,6 +234,15 @@ export function SettingsWindow(): React.JSX.Element {
                       }}
                     >
                       Download
+                    </Button>
+                  ) : updates?.status === 'ready' ? (
+                    <Button
+                      onClick={() => {
+                        setError(null)
+                        window.api.updates.install().catch((err: Error) => setError(err.message))
+                      }}
+                    >
+                      Update now
                     </Button>
                   ) : (
                     <Button
@@ -365,7 +391,9 @@ function describeUpdates(updates: UpdateState): string {
     case 'ready':
       return `${updates.version} is ready, and installs when you quit Susun.`
     case 'error':
-      return `Couldn’t check for updates: ${updates.error}`
+      return updates.version
+        ? `Couldn’t update to ${updates.version}: ${updates.error}`
+        : `Couldn’t check for updates: ${updates.error}`
     case 'idle': {
       if (updates.checkedAt === null) return 'Not checked yet.'
       const when = new Date(updates.checkedAt).toLocaleString(undefined, {

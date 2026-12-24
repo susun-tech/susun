@@ -14,7 +14,15 @@ export const TITLES: Record<SectionId, string> = {
 }
 
 export type ItemId =
-  'keepTabs' | 'askToSave' | 'capitals' | 'autoUpdate' | 'version' | 'usage' | 'aiAccess' | 'chat'
+  | 'keepTabs'
+  | 'askToSave'
+  | 'capitals'
+  | 'autoUpdate'
+  | 'autoDownload'
+  | 'version'
+  | 'usage'
+  | 'aiAccess'
+  | 'chat'
 
 interface Item {
   id: ItemId
@@ -46,7 +54,13 @@ export const ITEMS: readonly Item[] = [
     id: 'autoUpdate',
     section: 'updates',
     title: 'Check for updates automatically',
-    words: 'github release new version download'
+    words: 'github release new version'
+  },
+  {
+    id: 'autoDownload',
+    section: 'updates',
+    title: 'Download updates automatically',
+    words: 'new version release install background'
   },
   {
     id: 'version',

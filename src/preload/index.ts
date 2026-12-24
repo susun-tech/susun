@@ -117,7 +117,13 @@ const api: Api = {
   agent: {
     status: () => invoke('agent:status'),
     newToken: () => invoke('agent:newToken'),
-    reply: (id, result) => invoke('agent:reply', id, result)
+    reply: (id, result) => invoke('agent:reply', id, result),
+    askChange: (callId, from, connectionId, sql, unsaved) =>
+      invoke('agent:askChange', callId, from, connectionId, sql, unsaved),
+    withdrawChange: () => invoke('agent:withdrawChange'),
+    change: () => invoke('agent:change'),
+    answerChange: (run, stopAsking) => invoke('agent:answerChange', run, stopAsking),
+    stopChange: () => invoke('agent:stopChange')
   },
   app: {
     confirmSave: (titles, reason) => invoke('app:confirmSave', titles, reason),

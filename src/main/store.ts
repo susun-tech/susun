@@ -73,7 +73,9 @@ const MIGRATIONS = [
     tabs text not null, -- KeptLayout as JSON (src/shared/keptTabs.ts)
     saved_at integer not null
   );
-  create index kept_tabs_by_connection on kept_tabs (connection, saved_at);`
+  create index kept_tabs_by_connection on kept_tabs (connection, saved_at);`,
+  // Whether an AI may ask to make changes on the connection, each approved by the user (0 or 1).
+  `alter table connections add column ai_writes integer not null default 0`
 ]
 
 let db: Database.Database | undefined

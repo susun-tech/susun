@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AgentResult, AgentTool } from '@shared/agent'
 import { createMcp, type HttpResponse } from './mcp'
 
@@ -10,8 +10,14 @@ const TOOLS: AgentTool[] = [
   }
 ]
 
-function server(call?: (tool: string, args: Record<string, unknown>) => Promise<AgentResult>): {
-  post: (body: unknown, headers?: Record<string, string | undefined>) => Promise<HttpResponse>
+function server(
+  call?: (tool: string, args: Record<string, unknown>, gone: AbortSignal) => Promise<AgentResult>
+): {
+  post: (
+    body: unknown,
+    headers?: Record<string, string | undefined>,
+    gone?: AbortSignal
+  ) => Promise<HttpResponse>
   handle: ReturnType<typeof createMcp>
 } {
   const handle = createMcp({
@@ -23,8 +29,9 @@ function server(call?: (tool: string, args: Record<string, unknown>) => Promise<
   })
   return {
     handle,
-    post: (body, headers = {}) =>
+    post: (body, headers = {}, gone) =>
       handle({
+        gone,
         method: 'POST',
         headers: { host: '127.0.0.1:1234', authorization: 'Bearer secret', ...headers },
         body: typeof body === 'string' ? body : JSON.stringify(body)
@@ -108,6 +115,42 @@ describe('the protocol', () => {
       content: [{ type: 'text', text: 'No database is connected.' }],
       isError: true
     })
+  })
+
+  it('tells a call that no one waits for it any more', async () => {
+    const calls: { tool: string; gone: AbortSignal; end: () => void }[] = []
+    const { post } = server(
+      (tool, _args, gone) =>
+        new Promise((resolve) => {
+          calls.push({ tool, gone, end: () => resolve({ ok: true, value: null }) })
+        })
+    )
+    const call = (id: unknown, gone?: AbortSignal): Promise<HttpResponse> =>
+      post(rpc('tools/call', { name: 'echo' }, id), {}, gone)
+    const cancel = (requestId: unknown): Promise<HttpResponse> =>
+      post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId } })
+
+    // The client hung up.
+    const client = new AbortController()
+    const first = call(1, client.signal)
+    const second = call(2)
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    client.abort()
+    expect(calls.map((c) => c.gone.aborted)).toEqual([true, false])
+
+    // It cancelled a request, by its id: 2, not "2".
+    expect(await cancel('2')).toMatchObject({ status: 202 })
+    expect(calls[1].gone.aborted).toBe(false)
+    await cancel(2)
+    expect(calls[1].gone.aborted).toBe(true)
+
+    // One that has been answered can't be cancelled.
+    const third = call(3)
+    await vi.waitFor(() => expect(calls).toHaveLength(3))
+    for (const { end } of calls) end()
+    await Promise.all([first, second, third])
+    await cancel(3)
+    expect(calls[2].gone.aborted).toBe(false)
   })
 
   it('refuses an unknown tool, an unknown method and what isn’t JSON', async () => {

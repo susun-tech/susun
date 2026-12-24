@@ -1,4 +1,5 @@
 import type { AgentCall, AgentResult, AgentStatus } from './agent'
+import type { ChangeOutcome, ChangeRequest, ChangeSource } from './change'
 import type {
   AssistantTurn,
   ChatContext,
@@ -327,6 +328,27 @@ export interface AgentApi {
   newToken(): Promise<AgentStatus>
   // This page's answer to a tool call it was sent (`AppApi.onAgentCall`).
   reply(id: string, result: AgentResult): Promise<void>
+  // For the run_change tool: asks the user, in a window of its own, whether a statement an AI
+  // wants to run may run on the connection, and runs it if they press Run (@shared/change). The
+  // main process shows the window, takes the answer only from it, and runs the text it showed.
+  // `callId` and `from` are the tool call's; `unsaved` names tables with unsaved changes, to
+  // mention. Rejects if it can't be asked about at all, saying why for the model.
+  askChange(
+    callId: string,
+    from: ChangeSource,
+    connectionId: string,
+    sql: string,
+    unsaved: string[]
+  ): Promise<ChangeOutcome>
+  // Withdraws the question the chat panel's model is waiting on, if there is one.
+  withdrawChange(): Promise<void>
+  // For the window that asks, and refused to any other: what it asks about, and the user's
+  // answer. Allowing it resolves once the statement has ended, to the error if it failed.
+  // `stopAsking` refuses this one and every later one until the connection is next opened.
+  change(): Promise<ChangeRequest>
+  answerChange(run: boolean, stopAsking?: boolean): Promise<string | null>
+  // Stops the statement while it runs.
+  stopChange(): Promise<void>
 }
 
 // Why tabs with unsaved changes are about to close.

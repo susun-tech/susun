@@ -83,11 +83,27 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'run_query',
     description:
-      'Runs SQL that reads (SELECT, WITH, VALUES, TABLE, SHOW, EXPLAIN, DESCRIBE) and returns the rows. It runs in a read-only session, so a statement that changes anything is refused: use open_query for those. The user sees the SQL and its results in a tab named “AI query”. At most 200 rows come back, so aggregate or add a LIMIT. Several statements separated by semicolons run one after another.',
+      'Runs SQL that reads (SELECT, WITH, VALUES, TABLE, SHOW, EXPLAIN, DESCRIBE) and returns the rows. It runs in a read-only session, so a statement that changes anything is refused: use run_change or open_query for those. The user sees the SQL and its results in a tab named “AI query”. At most 200 rows come back, so aggregate or add a LIMIT. Several statements separated by semicolons run one after another.',
     inputSchema: {
       type: 'object',
       properties: {
         sql: { type: 'string', description: 'The SQL to run, in the connected database’s dialect.' }
+      },
+      required: ['sql'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'run_change',
+    description:
+      'Asks the user to let you run one statement that changes data or tables, views and routines (INSERT, UPDATE, DELETE, MERGE, TRUNCATE, CREATE, ALTER, DROP). Only where get_state says mayAskForChanges; elsewhere it is refused, so use open_query. Susun shows the user the statement whole in a window of its own, and it runs only if they press Run there: tell them it is waiting for them, and that you wait up to 5 minutes. It runs as the same account as your queries, on a connection of its own, and is kept as soon as it runs: there is no undo. One statement a call (one batch on SQL Server), without BEGIN or COMMIT; for changes that must all be kept or none, put the script in a tab with open_query. Read what it would touch with run_query first, and ask only for what the user wants done. It returns the number of rows changed, or the rows of a RETURNING or OUTPUT clause. If the user says no, don’t ask for the same change again.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sql: {
+          type: 'string',
+          description: 'The one statement to run, in the connected database’s dialect.'
+        }
       },
       required: ['sql'],
       additionalProperties: false
@@ -125,7 +141,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'open_query',
     description:
-      'Puts SQL in a new query tab without running it, for the user to read and run themselves. Use it for anything that changes data or the schema (INSERT, UPDATE, DELETE, CREATE, ALTER, DROP), and tell the user it is waiting for them.',
+      'Puts SQL in a new query tab without running it, for the user to read and run themselves. Use it for anything that changes data or the schema (INSERT, UPDATE, DELETE, CREATE, ALTER, DROP) that run_change doesn’t take or isn’t allowed for, and tell the user it is waiting for them.',
     inputSchema: {
       type: 'object',
       properties: {

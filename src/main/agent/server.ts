@@ -25,7 +25,18 @@ let server: Server | null = null
 let listening = false
 let error: string | null = null
 let token: string | null = null
-const pending = new Map<string, { contents: WebContents; settle: (result: AgentResult) => void }>()
+interface PendingCall {
+  contents: WebContents
+  settle: (result: AgentResult) => void
+  gone: AbortSignal
+}
+const pending = new Map<string, PendingCall>()
+// Told when a call's answer is no longer waited for (ipc.ts withdraws a question it is asking).
+let onGone: (callId: string) => void = () => undefined
+
+export function onCallGone(listener: (callId: string) => void): void {
+  onGone = listener
+}
 
 export function agentStatus(): AgentStatus {
   return { enabled: getSettings().aiAccess, listening, url: URL, token, error }
@@ -69,8 +80,19 @@ async function newToken(): Promise<string> {
   return made
 }
 
+// What an AI app is told when a call takes too long. A change was approved by then, since the
+// question about it closes sooner (ASK_MS in @shared/change), so it may still be running.
+const TOO_LONG: Record<string, string> = {
+  run_change:
+    'Susun hasn’t heard back from the database yet. The user approved the statement, so it may still be running or have finished: don’t ask for it again, and check with run_query.'
+}
+
 // Sends the call to the front main window's page and waits for its answer.
-function call(tool: string, args: Record<string, unknown>): Promise<AgentResult> {
+function call(
+  tool: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal
+): Promise<AgentResult> {
   const window = frontMainWindow()
   if (!window) return Promise.resolve({ ok: false, error: 'Susun has no window open.' })
   const contents = window.webContents
@@ -80,14 +102,17 @@ function call(tool: string, args: Record<string, unknown>): Promise<AgentResult>
       if (!pending.delete(id)) return
       clearTimeout(timer)
       contents.removeListener('destroyed', gone)
+      // Whatever ended the call, a question it left open has no one to answer to.
+      onGone(id)
       resolve(result)
     }
     const gone = (): void => settle({ ok: false, error: 'Susun’s window was closed.' })
     const timer = setTimeout(
-      () => settle({ ok: false, error: 'Susun didn’t answer in time.' }),
+      () => settle({ ok: false, error: TOO_LONG[tool] ?? 'Susun didn’t answer in time.' }),
       CALL_TIMEOUT_MS
     )
-    pending.set(id, { contents, settle })
+    pending.set(id, { contents, settle, gone: signal })
+    signal.addEventListener('abort', () => onGone(id))
     contents.once('destroyed', gone)
     const channel: keyof AppEvents = 'app:agentCall'
     const message: AgentCall = { id, tool, args }
@@ -99,6 +124,12 @@ function call(tool: string, args: Record<string, unknown>): Promise<AgentResult>
 export function agentReply(sender: WebContents, id: string, result: AgentResult): void {
   const waiting = pending.get(id)
   if (waiting?.contents === sender) waiting.settle(result)
+}
+
+// Whether an AI app still waits for the answer to a call this page was sent.
+export function isWaiting(sender: WebContents, id: string): boolean {
+  const waiting = pending.get(id)
+  return waiting?.contents === sender && !waiting.gone.aborted
 }
 
 function readBody(request: IncomingMessage): Promise<string | null> {
@@ -139,7 +170,15 @@ async function listen(): Promise<void> {
       for (const [name, value] of Object.entries(request.headers)) {
         headers[name] = Array.isArray(value) ? value.join(', ') : value
       }
-      send(response, await handle({ method: request.method ?? '', headers, body }))
+      // The client hung up (it timed out, or was closed) before it was answered.
+      const gone = new AbortController()
+      response.once('close', () => {
+        if (!response.writableFinished) gone.abort()
+      })
+      send(
+        response,
+        await handle({ method: request.method ?? '', headers, body, gone: gone.signal })
+      )
     })().catch((err: Error) => {
       console.error('agent request failed:', err.message)
       if (!response.headersSent) response.writeHead(500)

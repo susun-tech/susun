@@ -42,6 +42,7 @@ import {
   type ExportResult
 } from '@shared/export'
 import type { CsvFile, ImportProgress } from '@shared/csv'
+import { changeSummary, connectionAddress, planChange } from '@shared/change'
 import { keptFiles, withFiles } from '@shared/keptTabs'
 import { editScript } from '@shared/objects'
 import { AI_PREVIEW_REFUSAL, OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
@@ -53,10 +54,12 @@ import {
   type ConnectionConfig,
   type DbType,
   type FeedbackDetails,
+  type QueryResult,
   type TableRef
 } from '@shared/types'
 import { applyChanges } from './applyChanges'
-import { agentReply, agentStatus, resetAgentToken } from './agent/server'
+import { Changes, type ChangeJob } from './agent/changes'
+import { agentReply, agentStatus, isWaiting, onCallGone, resetAgentToken } from './agent/server'
 import { cancelChat, chatKeys, chatModels, saveChatKey, sendChat } from './chat'
 import {
   aiAccessOf,
@@ -78,6 +81,7 @@ import {
   type Visible
 } from './db/aiVisible'
 import { errorMessage } from './db/errors'
+import { runChange } from './db/runChange'
 import { rowsSource, writeExport } from './export'
 import { previewScript, type PreviewJob } from './preview'
 import { sendFeedback } from './feedback'
@@ -103,7 +107,13 @@ import {
   installUpdate,
   updateState
 } from './updates'
-import { allowClose, cancelClose, closingToQuit, openSettingsWindow } from './windows'
+import {
+  allowClose,
+  cancelClose,
+  closingToQuit,
+  openChangeWindow,
+  openSettingsWindow
+} from './windows'
 
 // The main-process side of an API group in @shared/api: the same methods, each also given the
 // invoking event.
@@ -141,12 +151,19 @@ interface OpenSession {
 
 // Whether AI apps may read an open connection's database, and the login their queries use. A
 // SQLite file has no accounts and is opened read-only for them, so it is always allowed; a server
-// connection says in its saved connection, and one not saved has nowhere to.
-async function savedAiAccess(
-  open: OpenConnection
-): Promise<{ mode: AiAccessState['mode']; login?: { user: string; password: string } }> {
-  if (open.config.type === 'sqlite') return { mode: 'own' }
-  return open.savedId ? aiAccessOf(open.savedId) : { mode: 'unsaved' }
+// connection says in its saved connection, and one not saved has nowhere to. `writes` is whether
+// an AI may ask to make changes, which a SQLite file's saved connection must say too.
+async function savedAiAccess(open: OpenConnection): Promise<{
+  mode: AiAccessState['mode']
+  login?: { user: string; password: string }
+  writes: boolean
+  name?: string
+}> {
+  const saved = open.savedId ? await aiAccessOf(open.savedId) : undefined
+  if (open.config.type === 'sqlite') {
+    return { mode: 'own', writes: saved?.writes ?? false, name: saved?.name }
+  }
+  return saved ?? { mode: 'unsaved', writes: false }
 }
 
 const openConnections = new Map<string, OpenConnection>()
@@ -254,6 +271,7 @@ async function close(connectionId: string): Promise<void> {
   const open = openConnections.get(connectionId)
   if (!open) return
   openConnections.delete(connectionId)
+  changes.connectionClosed(connectionId)
   const results = await Promise.allSettled([
     open.client.disconnect(),
     ...[...open.sessions].map(closeSession)
@@ -299,6 +317,7 @@ const db: Handlers<DbApi> = {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
     if (open.config.type === 'sqlite') throw new Error('A SQLite database has no accounts')
+    changes.withdrawFrom(connectionId)
     const config: ConnectionConfig = { ...open.config, user, password }
     await open.client.switchNow(() => createClient(config))
     open.config = config
@@ -370,20 +389,20 @@ const db: Handlers<DbApi> = {
   async aiAccess(_event, connectionId) {
     const open = openConnections.get(connectionId)
     if (!open) throw new Error('Connection is closed')
-    const { mode, login } = await savedAiAccess(open)
+    const { mode, login, writes } = await savedAiAccess(open)
     // Not allowed now, whatever a session opened earlier logged in as.
-    if (mode === 'off' || mode === 'unsaved') return { mode }
+    if (mode === 'off' || mode === 'unsaved') return { mode, writes: false }
     // What an open read-only session really logged in as, which a later change to the saved
     // connection doesn't alter; with none open, what the next one will.
     for (const sessionId of open.sessions) {
       const session = openSessions.get(sessionId)
       if (session?.readOnly) {
         return session.pinnedUser === undefined
-          ? { mode: 'own' }
-          : { mode: 'account', user: session.pinnedUser }
+          ? { mode: 'own', writes }
+          : { mode: 'account', user: session.pinnedUser, writes }
       }
     }
-    return login ? { mode, user: login.user } : { mode }
+    return login ? { mode, user: login.user, writes } : { mode, writes }
   },
   closeSession: (_event, sessionId) => closeSession(sessionId),
   hasSession: async (_event, sessionId) => openSessions.has(sessionId),
@@ -775,10 +794,123 @@ const usage: Handlers<UsageApi> = {
   available: async () => usageAvailable()
 }
 
+// The changes an AI has asked to make, each with the window that asks the user about it.
+const changes = new Changes<WebContents>((_request, asker) => {
+  const parent = BrowserWindow.fromWebContents(asker)
+  if (!parent) throw new Error('Connection is closed')
+  const window = openChangeWindow(parent)
+  return {
+    page: window.webContents,
+    close: () => {
+      if (!window.isDestroyed()) window.close()
+    },
+    onClosed: (listener) => window.on('closed', listener)
+  }
+})
+onCallGone((callId) => changes.withdraw(callId))
+
+const NO_CHANGES =
+  'Asking for changes isn’t turned on for this connection. Put the SQL in a tab with open_query for the user to read and run. They can turn it on in Susun: Edit connection, then “AI may ask to make changes”.'
+const NO_CHANGES_UNSAVED =
+  'An AI may ask for changes only on a saved connection that allows it. Put the SQL in a tab with open_query for the user to read and run. To allow it, they save this connection in Susun and turn on “AI may ask to make changes”.'
+
+// The account an AI's change on this connection runs as, if one may be asked for now: the one its
+// queries log in as, never the user's in place of an account of its own (their decision of
+// 20 Dec 2026 on previews holds for changes too).
+async function changeAccess(
+  open: OpenConnection
+): Promise<{ name: string; config: ConnectionConfig; account?: { user: string; own: boolean } }> {
+  const { mode, login, writes, name = '' } = await savedAiAccess(open)
+  if (mode === 'unsaved' || !open.savedId) throw new Error(NO_CHANGES_UNSAVED)
+  if (mode === 'off' || !writes) throw new Error(NO_CHANGES)
+  if (open.config.type === 'sqlite') return { name, config: open.config }
+  const config = login ? { ...open.config, ...login } : open.config
+  return { name, config, account: { user: config.user, own: !login } }
+}
+
 const agent: Handlers<AgentApi> = {
   status: async () => agentStatus(),
   newToken: () => resetAgentToken(),
-  reply: async (event, id, result) => agentReply(event.sender, id, result)
+  reply: async (event, id, result) => agentReply(event.sender, id, result),
+
+  async askChange(event, callId, from, connectionId, sql, unsaved) {
+    const open = openConnections.get(connectionId)
+    if (!open || open.owner !== event.sender) throw new Error('Connection is closed')
+    if (isInMemory(open.config)) {
+      // Its one session is the user's, where the statement could land in their own transaction.
+      throw new Error(
+        'An in-memory database has only the user’s own session, so a change can’t be run apart from it. Put the SQL in a tab with open_query for the user to run.'
+      )
+    }
+    const { name, config, account } = await changeAccess(open)
+    const { type } = open.config
+    const statement = planChange(sql, type)
+    const isOpen = (): boolean => openConnections.get(connectionId) === open
+    if (!isOpen()) throw new Error('Connection is closed')
+    if (from === 'app' && !isWaiting(event.sender, callId)) {
+      throw new Error('The AI app is no longer waiting for this.')
+    }
+
+    let durationMs = 0
+    // Only ever called by `changes`, once the user has pressed Run.
+    const run = async (job: ChangeJob): Promise<QueryResult> => {
+      const client = createClient(config)
+      job.cancel = () => client.cancel()
+      try {
+        await client.connect()
+        // What the user agreed to must still be so: the setting on, and the account the one shown.
+        const now = await changeAccess(open)
+        if (!isOpen() || now.account?.user !== account?.user || now.account?.own !== account?.own) {
+          throw new Error('The connection’s account changed after it was asked. Nothing ran.')
+        }
+        if (job.stopped) throw new Error('It was stopped before it started. Nothing ran.')
+        const started = performance.now()
+        try {
+          return await runChange(client, type, statement, job)
+        } finally {
+          durationMs = performance.now() - started
+        }
+      } finally {
+        await client.disconnect().catch(() => {})
+      }
+    }
+
+    const outcome = await changes.ask({
+      callId,
+      from,
+      connectionId,
+      asker: event.sender,
+      request: {
+        from,
+        connection: name,
+        type,
+        address: connectionAddress(open.config),
+        account,
+        sql: statement,
+        unsaved: unsaved.slice(0, 20).map((table) => String(table).slice(0, 200))
+      },
+      run
+    })
+    // The user let it run, so it is kept with their own runs, where it outlasts the AI activity
+    // view.
+    if (outcome.kind !== 'refused') {
+      const failed = outcome.kind === 'failed'
+      const summary = failed ? outcome.message.split('\n')[0] : changeSummary(outcome.result)
+      addHistory(open.key, {
+        sql: statement,
+        status: failed ? 'failed' : 'done',
+        summary: `${summary} (asked for by AI)`,
+        durationMs
+      })
+    }
+    return outcome
+  },
+
+  withdrawChange: async (event) => changes.withdrawChat(event.sender),
+  // These three reach only the change whose window the sender is.
+  change: async (event) => changes.requestFor(event.sender),
+  answerChange: (event, run, stopAsking) => changes.answer(event.sender, run, stopAsking),
+  stopChange: (event) => changes.stop(event.sender)
 }
 
 const chat: Handlers<ChatApi> = {

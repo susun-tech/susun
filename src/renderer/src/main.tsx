@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { AllCommunityModule, ModuleRegistry } from 'ag-grid-community'
 import App from './App'
 import { listenForAgent } from './features/agent/actions'
+import { ChangeWindow } from './features/change/ChangeWindow'
 import { listenForChat } from './features/chat/chat'
 import { listenForCommands } from './commands'
 import { listenForExports } from './features/export/exports'
@@ -19,13 +20,15 @@ import { followUpdates } from './store/updates'
 ModuleRegistry.registerModules([AllCommunityModule])
 if (FRAMELESS) document.documentElement.dataset.frameless = ''
 
-// The Settings and Send Feedback windows load this page too, with #settings (or #settings/<section>)
-// and #feedback.
+// The other windows load this page too: Settings with #settings (or #settings/<section>), Send
+// Feedback with #feedback, and one that asks about a change an AI wants to make with #change.
 const page =
   location.hash === '#settings' || location.hash.startsWith('#settings/') ? (
     <SettingsWindow />
   ) : location.hash === '#feedback' ? (
     <FeedbackWindow />
+  ) : location.hash === '#change' ? (
+    <ChangeWindow />
   ) : null
 if (!page) {
   listenForCommands()

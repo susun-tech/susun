@@ -104,7 +104,8 @@ describe('accounts', () => {
       config: result.config,
       accounts: ACCOUNTS,
       account: 0,
-      aiAccess: 'off'
+      aiAccess: 'off',
+      aiWrites: false
     })
   })
 })
@@ -117,6 +118,18 @@ describe('AI access', () => {
     expect(emptyDraft().aiAccess).toBe('off')
     expect(draftFromSaved(saved).aiAccess).toBe('off')
     expect(toSaveInput(draftFromSaved(saved), 'Shop', CONFIG).aiAccess).toBe('off')
+  })
+
+  it('may ask for changes only once the user says so, and only where it may read', () => {
+    expect(emptyDraft().aiWrites).toBe(false)
+    expect(draftFromSaved(kept).aiWrites).toBe(false)
+    const draft = draftFromSaved({ ...kept, aiWrites: true })
+    expect(toSaveInput(draft, 'Shop', CONFIG).aiWrites).toBe(true)
+    expect(toSaveInput({ ...draft, aiAccess: 'off' }, 'Shop', CONFIG).aiWrites).toBe(false)
+    // A SQLite file has no accounts to choose from, so there is only this.
+    const file = { type: 'sqlite', file: 'a.db' } as const
+    const sqlite = draftFromSaved({ id: 'y', name: 'File', config: file, aiWrites: true })
+    expect(toSaveInput(sqlite, 'File', file).aiWrites).toBe(true)
   })
 
   it('can be the account the user is connected as', () => {

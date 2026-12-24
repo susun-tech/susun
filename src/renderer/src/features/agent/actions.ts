@@ -1,4 +1,5 @@
 import type { AgentCall, AgentResult } from '@shared/agent'
+import { changesSchema, changeSummary, REFUSALS, type ChangeSource } from '@shared/change'
 import { OBJECT_KINDS, objectLabel, type DbObject } from '@shared/objects'
 import {
   hideSecrets,
@@ -17,18 +18,21 @@ import {
 import { AI_PREVIEW_REFUSAL, OUTSIDE_REFUSAL, reachesOutside } from '@shared/outside'
 import { planPreview } from '@shared/previewScript'
 import { splitStatements } from '@shared/split'
-import type { TableInfo, TableRef } from '@shared/types'
+import type { QueryResult, TableInfo, TableRef } from '@shared/types'
 import { selectedText } from '@renderer/features/query/editors'
 import { previewStatements } from '@renderer/features/query/preview'
 import { runQuery } from '@renderer/features/query/run'
+import { isUnsaved } from '@renderer/features/workspace/closing'
 import { useAgent } from '@renderer/store/agent'
+import { useLibrary } from '@renderer/store/library'
 import { useSession, type Session } from '@renderer/store/session'
 import { fileName, useTabs } from '@renderer/store/tabs'
 import { cut, listTabs, pickTab, tabContents } from './tabs'
 
 // Carries out an AI app's tool calls in this window (the tools are in @shared/agent), where the
 // user sees them: SQL runs in a tab, tables open in tabs, and each call is listed in the AI
-// activity view. Nothing here can change the database: queries run in a read-only session.
+// activity view. Nothing here can change the database: queries run in a read-only session, and a
+// change (run_change) is only handed to the main process, which asks the user and runs it.
 
 // The most of a result that goes back to the model. The tab shows the rest.
 export const MAX_ROWS = 200
@@ -181,6 +185,28 @@ interface Done {
   outcome?: string
 }
 
+interface ToldResult {
+  columns?: string[]
+  rows?: unknown[][]
+  rowCount?: number | string
+  note?: string
+  rowsChanged?: number
+}
+
+// A result as the model gets it: the rows, as far as they go back, or how many changed.
+function told({ columns, rows, rowCount, truncated }: QueryResult): ToldResult {
+  if (columns.length === 0) return { rowsChanged: rowCount ?? 0 }
+  const more = rows.length > MAX_ROWS || truncated
+  return {
+    columns,
+    rows: rows.slice(0, MAX_ROWS).map((row) => row.map(cell)),
+    rowCount: rowCount ?? `more than ${rows.length}`,
+    ...(more && {
+      note: `Only the first ${Math.min(rows.length, MAX_ROWS)} rows are here. Aggregate, filter or add a LIMIT to see what you need.`
+    })
+  }
+}
+
 async function runSql(session: Session, sql: string): Promise<Done> {
   const statements = splitStatements(sql, session.type)
   if (statements.length === 0) throw new ToolError('There is no SQL statement to run.')
@@ -191,28 +217,16 @@ async function runSql(session: Session, sql: string): Promise<Done> {
   if (!run) throw new ToolError('The query’s tab was closed before it finished.')
   if (run.connectError) throw new ToolError(run.connectError)
 
-  const results = run.statements.map((s) => {
-    if ('error' in s) return { sql: s.sql, error: s.error }
-    const { columns, rows, rowCount, truncated } = s.result
-    if (columns.length === 0) return { sql: s.sql, rowsChanged: rowCount ?? 0 }
-    const more = rows.length > MAX_ROWS || truncated
-    return {
-      sql: s.sql,
-      columns,
-      rows: rows.slice(0, MAX_ROWS).map((row) => row.map(cell)),
-      rowCount: rowCount ?? `more than ${rows.length}`,
-      ...(more && {
-        note: `Only the first ${Math.min(rows.length, MAX_ROWS)} rows are here. Aggregate, filter or add a LIMIT to see what you need.`
-      })
-    }
-  })
+  const results = run.statements.map((s): ToldResult & { sql: string; error?: string } =>
+    'error' in s ? { sql: s.sql, error: s.error } : { sql: s.sql, ...told(s.result) }
+  )
   const last = results.at(-1)
-  const error = last && typeof last.error === 'string' ? last.error : undefined
+  const error = last?.error
   const notRun = run.total - results.length
   const outcome =
     error !== undefined
       ? error.split('\n')[0]
-      : last && 'rows' in last
+      : last?.rows
         ? typeof last.rowCount === 'number'
           ? plural(last.rowCount, 'row')
           : `${last.rowCount} rows`
@@ -224,6 +238,53 @@ async function runSql(session: Session, sql: string): Promise<Done> {
   if (error !== undefined)
     throw Object.assign(new ToolError(JSON.stringify(value, null, 2)), { outcome })
   return { value, outcome }
+}
+
+// The tables a statement names whose tabs have changes the user hasn't saved, for the window that
+// asks about it to mention.
+function unsavedIn(sql: string): string[] {
+  const words = new Set(sql.toLowerCase().match(/[\p{L}\p{N}_$]+/gu))
+  // A name of several words counts when the statement has all of them.
+  const names = (table: TableRef): boolean =>
+    (table.name.toLowerCase().match(/[\p{L}\p{N}_$]+/gu) ?? []).every((word) => words.has(word))
+  const tabs = useTabs.getState().tabs.filter((t) => t.type === 'table')
+  return [...new Set(tabs.filter((t) => isUnsaved(t) && names(t.table)).map((t) => label(t.table)))]
+}
+
+async function runChange(
+  session: Session,
+  sql: string,
+  call: AgentCall,
+  from: ChangeSource
+): Promise<Done> {
+  const outcome = await window.api.agent.askChange(
+    call.id,
+    from,
+    session.connectionId,
+    sql,
+    unsavedIn(sql)
+  )
+  if (outcome.kind === 'refused') {
+    const { told, shown } = REFUSALS[outcome.why]
+    throw Object.assign(new ToolError(told), { outcome: shown })
+  }
+  // It ran, if only in part (a SQL Server batch that failed half way), so what shows its tables
+  // reads them again. Changes not saved in a table tab stay.
+  useLibrary.getState().historyChanged()
+  useSession.getState().dataChanged()
+  if (changesSchema(sql)) useSession.getState().schemaChanged()
+  if (outcome.kind === 'failed') {
+    // As the AI is told of a preview that failed: the first line, its row values taken out, and
+    // nothing when the statement mentions a secret. The user sees it whole in the window.
+    const line = outcome.message.split('\n')[0]
+    throw Object.assign(new ToolError(mentionsSecret(sql) ? PASSWORD_ERROR : scrubError(line)), {
+      outcome: line
+    })
+  }
+  return {
+    value: { ran: 'The user allowed it, and it is kept.', ...told(outcome.result) },
+    outcome: `You allowed it: ${changeSummary(outcome.result)}`
+  }
 }
 
 // The object the arguments name, as list_objects gives it.
@@ -300,7 +361,7 @@ const TOOLS: Record<
   {
     title: (args: Record<string, unknown>) => string
     detail?: (args: Record<string, unknown>) => string | undefined
-    run: (args: Record<string, unknown>) => Promise<Done>
+    run: (args: Record<string, unknown>, call: AgentCall, from: ChangeSource) => Promise<Done>
   }
 > = {
   get_state: {
@@ -331,6 +392,8 @@ const TOOLS: Record<
               account: access.user ?? session.config.user
             })
           },
+          // Whether run_change may ask the user here.
+          mayAskForChanges: access.writes,
           tabs: listTabs(useTabs.getState(), access.mode === 'own').map((t) => t.listed)
         },
         outcome: session.name
@@ -390,6 +453,11 @@ const TOOLS: Record<
     title: () => 'Ran a query',
     detail: (args) => (typeof args['sql'] === 'string' ? args['sql'] : undefined),
     run: async (args) => runSql(await allowed(), text(args, 'sql'))
+  },
+  run_change: {
+    title: () => 'Asked to make a change',
+    detail: (args) => (typeof args['sql'] === 'string' ? args['sql'] : undefined),
+    run: async (args, call, from) => runChange(await allowed(), text(args, 'sql'), call, from)
   },
   open_table: {
     title: (args) => `Opened ${named(args)}`,
@@ -595,8 +663,10 @@ export function toolTitle(tool: string, args: Record<string, unknown>): string {
   return TOOLS[tool]?.title(args) ?? tool
 }
 
-// Carries out one call, listing it in the activity view from start to finish.
-export async function carryOut({ tool, args }: AgentCall): Promise<AgentResult> {
+// Carries out one call, listing it in the activity view from start to finish. `from` says whose it
+// is, an AI app's or the chat's.
+export async function carryOut(call: AgentCall, from: ChangeSource): Promise<AgentResult> {
+  const { tool, args } = call
   const known = TOOLS[tool]
   if (!known) return { ok: false, error: `Unknown tool: ${tool}` }
   const id = crypto.randomUUID()
@@ -610,7 +680,7 @@ export async function carryOut({ tool, args }: AgentCall): Promise<AgentResult> 
     status: 'running'
   })
   try {
-    const { value, outcome } = await known.run(args)
+    const { value, outcome } = await known.run(args, call, from)
     finish(id, 'done', outcome)
     return { ok: true, value }
   } catch (err) {
@@ -623,6 +693,6 @@ export async function carryOut({ tool, args }: AgentCall): Promise<AgentResult> 
 // Starts answering the tool calls the main process sends this window.
 export function listenForAgent(): void {
   window.api.app.onAgentCall((call) => {
-    void carryOut(call).then((result) => window.api.agent.reply(call.id, result))
+    void carryOut(call, 'app').then((result) => window.api.agent.reply(call.id, result))
   })
 }

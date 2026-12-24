@@ -26,6 +26,7 @@ import {
   addAccount,
   currentAccount,
   editAccount,
+  mayWrite,
   removeAccount,
   withType,
   type Draft,
@@ -107,17 +108,20 @@ export function ConnectionFields({
       </div>
 
       {draft.type === 'sqlite' ? (
-        <Field label="File">
-          <div className="flex gap-2">
-            <TextInput
-              value={draft.file}
-              placeholder="/path/to/database.db"
-              onChange={set('file')}
-              className="font-mono text-[12px]"
-            />
-            <Button onClick={() => void chooseFile()}>Choose…</Button>
-          </div>
-        </Field>
+        <>
+          <Field label="File">
+            <div className="flex gap-2">
+              <TextInput
+                value={draft.file}
+                placeholder="/path/to/database.db"
+                onChange={set('file')}
+                className="font-mono text-[12px]"
+              />
+              <Button onClick={() => void chooseFile()}>Choose…</Button>
+            </div>
+          </Field>
+          <AiWrites draft={draft} onChange={onChange} />
+        </>
       ) : (
         <>
           <div className="flex gap-3">
@@ -230,6 +234,7 @@ export function ConnectionFields({
                 It applies once you save.
               </p>
             </div>
+            <AiWrites draft={draft} onChange={onChange} />
           </div>
           <Field label="Database">
             <TextInput
@@ -258,6 +263,36 @@ export function ConnectionFields({
         </>
       )}
     </div>
+  )
+}
+
+// Whether an AI may ask to make changes, which the user then approves one by one. It needs
+// somewhere to read first, so it is out of reach while “AI access uses” is Not allowed.
+function AiWrites({
+  draft,
+  onChange
+}: {
+  draft: Draft
+  onChange: (draft: Draft) => void
+}): React.JSX.Element {
+  return (
+    <label className="flex items-start justify-between gap-6">
+      <span>
+        AI may ask to make changes
+        <span className="mt-0.5 block max-w-[46ch] text-[12px] text-muted">
+          An AI app or the chat can then ask to run a statement that changes data or tables. You see
+          each one first, and it runs only if you press Run
+          {draft.type === 'sqlite' ? '' : ', as the account AI access uses'}. It applies once you
+          save.
+        </span>
+      </span>
+      <Switch
+        checked={mayWrite(draft)}
+        disabled={draft.type !== 'sqlite' && draft.aiAccess === 'off'}
+        onCheckedChange={(aiWrites) => onChange({ ...draft, aiWrites })}
+        className="mt-0.5"
+      />
+    </label>
   )
 }
 

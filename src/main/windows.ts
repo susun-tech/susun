@@ -1,6 +1,7 @@
 // The app's windows: main windows (the connect screen, then a connection's workspace), the
-// Settings window and the Send Feedback window. All load the renderer; the Settings window's URL
-// ends in #settings and the Send Feedback window's in #feedback.
+// Settings window, the Send Feedback window and the windows that ask about a change an AI wants to
+// make. All load the renderer; the Settings window's URL ends in #settings, the Send Feedback
+// window's in #feedback and an approval window's in #change.
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import {
@@ -211,4 +212,34 @@ export function openFeedbackWindow(): void {
     feedbackWindow = null
   })
   load(window, 'feedback')
+}
+
+// Opens the window that asks about a change an AI wants to make (src/main/agent/changes.ts), over
+// the main window whose connection it is for. It isn't modal, so the user can look at their tables
+// before they answer.
+export function openChangeWindow(parent: BrowserWindow): BrowserWindow {
+  const window = new BrowserWindow({
+    parent,
+    width: 600,
+    height: 480,
+    minWidth: 460,
+    minHeight: 400,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    title: 'Allow This Change?',
+    ...common()
+  })
+  window.on('ready-to-show', () => {
+    // With the user in another app (the AI app, most likely), it waits without taking what they
+    // are typing there, and says so by the Dock icon or the taskbar button.
+    if (BrowserWindow.getFocusedWindow()) window.show()
+    else {
+      window.showInactive()
+      if (process.platform === 'darwin') app.dock?.bounce('informational')
+      else window.flashFrame(true)
+    }
+  })
+  load(window, 'change')
+  return window
 }

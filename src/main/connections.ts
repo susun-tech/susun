@@ -24,6 +24,7 @@ interface Row {
   config: string
   account: string | null
   ai_account: string | null
+  ai_writes: number
   last_used: number | null
   ssh_secret: Buffer | null
 }
@@ -39,7 +40,7 @@ export async function listConnections(): Promise<SavedConnection[]> {
   const db = store()
   const rows = db
     .prepare(
-      'select id, name, config, account, ai_account, last_used, ssh_secret from connections order by name collate nocase, id'
+      'select id, name, config, account, ai_account, ai_writes, last_used, ssh_secret from connections order by name collate nocase, id'
     )
     .all() as Row[]
   const accounts = db
@@ -83,20 +84,22 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
   const aiAccountId =
     typeof input.aiAccess === 'number' ? (accounts[input.aiAccess]?.id ?? null) : null
   const ai = aiAccountId ?? (input.aiAccess === 'own' ? OWN : null)
+  // Turned off along with AI access, so turning that back on doesn't bring it back unasked.
+  const aiWrites = Boolean(input.aiWrites) && (config.type === 'sqlite' || ai !== null)
 
   const db = store()
   db.transaction(() => {
     if (input.id) {
       const { changes } = db
         .prepare(
-          'update connections set name = ?, config = ?, account = ?, ai_account = ?, ssh_secret = ? where id = ?'
+          'update connections set name = ?, config = ?, account = ?, ai_account = ?, ai_writes = ?, ssh_secret = ? where id = ?'
         )
-        .run(name, stored, accountId, ai, sshSecret, id)
+        .run(name, stored, accountId, ai, Number(aiWrites), sshSecret, id)
       if (changes === 0) throw new Error('Saved connection not found')
     } else {
       db.prepare(
-        'insert into connections (id, name, config, account, ai_account, ssh_secret) values (?, ?, ?, ?, ?, ?)'
-      ).run(id, name, stored, accountId, ai, sshSecret)
+        'insert into connections (id, name, config, account, ai_account, ai_writes, ssh_secret) values (?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, name, stored, accountId, ai, Number(aiWrites), sshSecret)
     }
     // An account id from the renderer that isn't this connection's becomes a new account.
     const kept = new Set(
@@ -129,7 +132,8 @@ export async function saveConnection(input: SavedConnectionInput): Promise<Saved
     accountId: accountId ?? undefined,
     aiAccess:
       config.type === 'sqlite' ? 'own' : aiAccountId ? 'account' : ai === OWN ? 'own' : 'off',
-    aiAccountId: aiAccountId ?? undefined
+    aiAccountId: aiAccountId ?? undefined,
+    aiWrites
   }
 }
 
@@ -147,17 +151,22 @@ export function isSaved(id: string): boolean {
 }
 
 // Whether AI apps may read a saved connection's database, with the login their queries use when
-// it keeps an account for them. A connection that is gone allows nothing.
-export async function aiAccessOf(
-  id: string
-): Promise<{ mode: AiAccess; login?: Pick<SavedAccount, 'user' | 'password'> }> {
+// it keeps an account for them, and whether they may ask to change it. A connection that is gone
+// allows nothing.
+export async function aiAccessOf(id: string): Promise<{
+  name: string
+  mode: AiAccess
+  login?: Pick<SavedAccount, 'user' | 'password'>
+  writes: boolean
+}> {
   const saved = (await listConnections()).find((c) => c.id === id)
-  if (!saved) return { mode: 'off' }
+  if (!saved) return { name: '', mode: 'off', writes: false }
+  const { name, aiWrites: writes } = saved
   const account = saved.accounts.find((a) => a.id === saved.aiAccountId)
-  if (saved.aiAccess !== 'account') return { mode: saved.aiAccess }
+  if (saved.aiAccess !== 'account') return { name, mode: saved.aiAccess, writes }
   return account
-    ? { mode: 'account', login: { user: account.user, password: account.password } }
-    : { mode: 'off' }
+    ? { name, mode: 'account', login: { user: account.user, password: account.password }, writes }
+    : { name, mode: 'off', writes: false }
 }
 
 // It was just connected to, as `accountId` (if that is one of its accounts), which puts it first
@@ -220,6 +229,7 @@ async function toSaved(row: Row, accountRows: AccountRow[]): Promise<SavedConnec
             ? 'own'
             : 'off',
     aiAccountId,
+    aiWrites: row.ai_writes === 1,
     lastUsedAt: row.last_used ?? undefined
   }
 }

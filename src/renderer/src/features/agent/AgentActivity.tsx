@@ -10,7 +10,8 @@ import { useSession } from '@renderer/store/session'
 // The sidebar's AI activity view: what AI apps have done in this window since it opened, newest
 // first, each with the SQL it ran and how it went. It is the user's record of the AI's doings,
 // so its text can be selected and copied. Above the list it says which account the AI's queries
-// log in as (or that AI apps may not read this database), and how to give it one that can only read.
+// log in as (or that AI apps may not read this database), how to give it one that can only read,
+// and whether an AI may ask to make changes.
 export function AgentActivity(): React.JSX.Element {
   const activity = useAgent((s) => s.activity)
   const clear = useAgent((s) => s.clear)
@@ -96,12 +97,17 @@ export function AgentActivity(): React.JSX.Element {
           )}
         </div>
       )}
+      {known?.writes && (
+        <p className="px-3 pb-2 text-[12px] text-muted select-text">
+          An AI may ask to make changes here. Each one waits for you to read it and press Run.
+        </p>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {activity.length === 0 && (
           <p className="px-3 text-[12px] text-muted">
             What an AI app does in this window shows up here. Turn on AI access in Settings to let
-            one connect. It can read the connected database and open tabs, and can’t change
-            anything.
+            one connect. It can read the connected database and open tabs, and can’t change anything
+            without you.
           </p>
         )}
         <ul aria-label="AI activity">

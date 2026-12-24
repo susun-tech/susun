@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { REFUSALS } from '@shared/change'
 import { CHAT_PROVIDERS, type ChatKeys, type ChatTurn } from '@shared/chat'
 import type { Settings } from '@shared/types'
 import { PlusIcon, SendIcon, StopIcon } from '@renderer/components/icons'
@@ -37,6 +38,9 @@ function Answer({ text }: { text: string }): React.JSX.Element {
 
 // A failed tool's error in a line. A failed query's is JSON, with the error inside.
 function failure(content: string): string {
+  // A change that wasn't let run says so to the user, not in the words the model gets.
+  const refusal = Object.values(REFUSALS).find((r) => r.told === content)
+  if (refusal) return refusal.shown
   let text = content
   try {
     const parsed: unknown = JSON.parse(content)

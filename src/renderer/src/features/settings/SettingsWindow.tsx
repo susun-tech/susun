@@ -265,8 +265,10 @@ export function SettingsWindow(): React.JSX.Element {
                     Let AI apps on this computer use Susun
                     <span className="mt-0.5 block text-[12px] text-muted">
                       An AI app that speaks MCP can then read the database you’re connected to and
-                      open tabs, while you watch. It can’t change anything: its queries run
-                      read-only. What it reads goes to that app and its AI provider.
+                      open tabs, while you watch. Its queries run read-only. It can’t change
+                      anything unless you let it ask on a connection, and then only what you run
+                      yourself in the window that asks. What it reads goes to that app and its AI
+                      provider.
                     </span>
                   </span>
                   <Switch

@@ -79,6 +79,9 @@ export type AiAccess = 'off' | 'own' | 'account'
 export interface AiAccessState {
   mode: AiAccess | 'unsaved'
   user?: string
+  // Whether an AI may also ask to make changes, each of which the user approves (./change). Only a
+  // saved connection can say so, a SQLite one too.
+  writes: boolean
 }
 
 // A connection saved on the connect screen. A server connection has one or more accounts, the
@@ -96,6 +99,9 @@ export interface SavedConnection {
   aiAccess: AiAccess
   // With 'account', the account AI apps' queries log in as, whichever one the user is on.
   aiAccountId?: string
+  // Whether an AI may ask to make changes: false until the user turns it on, and never true while
+  // `aiAccess` is 'off'.
+  aiWrites: boolean
   // When it was last connected to, in ms since the epoch, if ever.
   lastUsedAt?: number
 }
@@ -104,7 +110,7 @@ export interface SavedConnection {
 // that saved connection. A server connection's logins are in `accounts` (the user and password in
 // `config` are ignored): one without an `id` is added, and a saved one left out is deleted.
 // `account` is the index of the one to connect as next. `aiAccess` is 'off', 'own', or the index
-// of the account AI apps' queries log in as; left out, it is 'off'.
+// of the account AI apps' queries log in as; left out, it is 'off'. `aiWrites` left out is false.
 export interface SavedConnectionInput {
   id?: string
   name: string
@@ -112,6 +118,7 @@ export interface SavedConnectionInput {
   accounts: AccountInput[]
   account: number
   aiAccess?: 'off' | 'own' | number
+  aiWrites?: boolean
 }
 
 export interface AccountInput {

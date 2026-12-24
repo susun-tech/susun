@@ -88,13 +88,14 @@ const USE_REFUSAL =
 // as the database reads them, since a comment read otherwise can hide a COMMIT. Postgres nests
 // block comments and ends a `--` comment at a carriage return as well as a line feed; SQLite does
 // neither. So `/* /* */ */ commit` and `-- note\rcommit` are each a COMMIT to Postgres and
-// nothing to SQLite. Anything that isn't a word, a comment or a space ends the reading.
-function firstWords(sql: string, count: number, type: 'postgres' | 'sqlite'): string[] {
+// nothing to SQLite. SQL Server nests block comments too, and MySQL also has `#` comments.
+// Anything that isn't a word, a comment or a space ends the reading.
+export function firstWords(sql: string, count: number, type: DbType): string[] {
   const lineEnd = type === 'postgres' ? /[\r\n]/g : /\n/g
   const words: string[] = []
   let i = 0
   while (words.length < count && i < sql.length) {
-    if (sql.startsWith('--', i)) {
+    if (sql.startsWith('--', i) || (type === 'mysql' && sql[i] === '#')) {
       lineEnd.lastIndex = i
       const end = lineEnd.exec(sql)
       i = end ? end.index + 1 : sql.length
@@ -102,7 +103,8 @@ function firstWords(sql: string, count: number, type: 'postgres' | 'sqlite'): st
       let depth = 1
       i += 2
       while (i < sql.length && depth > 0) {
-        const opens = type === 'postgres' && sql.startsWith('/*', i)
+        const nests = type === 'postgres' || type === 'mssql'
+        const opens = nests && sql.startsWith('/*', i)
         const closes = sql.startsWith('*/', i)
         if (opens) depth++
         if (closes) depth--

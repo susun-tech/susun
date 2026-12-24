@@ -98,8 +98,9 @@ export function ChatSettings({
       <h2 className="mt-3 text-[12px] text-muted">AI chat</h2>
       <p className="text-[12px] text-muted">
         The chat panel in a workspace talks to a model with your own API key. The model reads the
-        database through Susun’s read-only tools, under each connection’s “AI access uses”, and what
-        it reads goes to the provider you choose. The key is kept encrypted on this computer.
+        database through Susun’s read-only tools, under each connection’s “AI access uses”, and can
+        ask to change it only where the connection allows that. What it reads goes to the provider
+        you choose. The key is kept encrypted on this computer.
       </p>
       <div className="flex flex-col gap-1">
         <span id={providerLabel} className="text-[12px] text-muted">

@@ -1,3 +1,4 @@
+import { serverAddress } from '@shared/change'
 import type {
   ConnectionConfig,
   DbType,
@@ -30,7 +31,7 @@ export interface DraftAccount {
 // connection has one or more accounts, and the User and Password fields edit the one at index
 // `account`, which is the one Connect connects as. `aiAccess` says whether AI apps may read
 // the database: 'off', 'own' (as the account the user is connected as) or the index of the account
-// their queries log in as.
+// their queries log in as. `aiWrites` says whether an AI may ask to make changes.
 export interface Draft {
   id?: string
   name: string
@@ -40,6 +41,7 @@ export interface Draft {
   accounts: DraftAccount[]
   account: number
   aiAccess: 'off' | 'own' | number
+  aiWrites: boolean
   database: string
   ssl: SslMode
   // Certificate files for TLS, used unless `ssl` is off.
@@ -81,6 +83,7 @@ export function emptyDraft(): Draft {
     accounts: [{ user: '', password: '' }],
     account: 0,
     aiAccess: 'off',
+    aiWrites: false,
     database: '',
     ssl: 'off',
     tls: { ca: '', cert: '', key: '' },
@@ -99,10 +102,11 @@ export function draftFromSaved({
   accounts,
   accountId,
   aiAccess,
-  aiAccountId
+  aiAccountId,
+  aiWrites = false
 }: ConnectionSource): Draft {
   if (config.type === 'sqlite')
-    return { ...emptyDraft(), id, name, type: 'sqlite', file: config.file }
+    return { ...emptyDraft(), id, name, type: 'sqlite', file: config.file, aiWrites }
   const { host, port, user, password, database, ssl, tls, ssh } = config
   const drafts: DraftAccount[] = accounts?.length
     ? accounts.map((a) => ({ ...a }))
@@ -126,6 +130,7 @@ export function draftFromSaved({
     accounts: drafts,
     account,
     aiAccess: aiAccess === 'account' ? (aiIndex >= 0 ? aiIndex : 'off') : (aiAccess ?? 'off'),
+    aiWrites,
     database,
     // Connections saved before SSL modes existed have no `ssl`.
     ssl: ssl ?? 'off',
@@ -173,6 +178,11 @@ export function removeAccount(draft: Draft): Draft {
   return { ...draft, accounts, account: Math.max(0, removed - 1), aiAccess }
 }
 
+// Whether an AI may ask to make changes: only where it may read (a SQLite file always).
+export function mayWrite(draft: Draft): boolean {
+  return draft.aiWrites && (draft.type === 'sqlite' || draft.aiAccess !== 'off')
+}
+
 // What the account picker calls an account.
 export function accountLabel(account: DraftAccount): string {
   return account.user.trim() || 'No user name'
@@ -191,7 +201,8 @@ export function toSaveInput(
     config,
     accounts,
     account: draft.account,
-    aiAccess: draft.aiAccess
+    aiAccess: draft.aiAccess,
+    aiWrites: mayWrite(draft)
   }
 }
 
@@ -270,10 +281,7 @@ function toSsh(ssh: DraftSsh): SshConfig | { error: string } {
 
 // One line saying where a connection goes: "shop on db.example.com:5432", or the file name.
 export function describe(config: ConnectionConfig): string {
-  if (config.type === 'sqlite') return fileName(config.file)
-  const server = `${config.host}:${config.port}`
-  const where = config.database ? `${config.database} on ${server}` : server
-  return config.ssh ? `${where} through ${config.ssh.host}` : where
+  return config.type === 'sqlite' ? fileName(config.file) : serverAddress(config)
 }
 
 // The name used when the user leaves the name field empty.

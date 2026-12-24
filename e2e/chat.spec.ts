@@ -39,9 +39,10 @@ const openAiResult = (body: Sent): string | undefined =>
 
 function openAiAnswer(body: Sent): string {
   const result = openAiResult(body)
-  // A stand-in told to delete tries to.
+  // A stand-in told to delete tries to, by asking for the change when told to ask.
   const asked: string = body.messages.findLast((m) => m.role === 'user')?.content as string
   const sql = /delete/i.test(asked) ? 'delete from books' : SQL
+  const name = /ask/i.test(asked) ? 'run_change' : 'run_query'
   if (result === undefined) {
     return (
       sse([
@@ -56,7 +57,7 @@ function openAiAnswer(body: Sent): string {
                     {
                       index: 0,
                       id: 'call_1',
-                      function: { name: 'run_query', arguments: '{"sql":' }
+                      function: { name, arguments: '{"sql":' }
                     }
                   ]
                 }
@@ -351,4 +352,56 @@ test('a refused key is said in plain words', async () => {
   await expect(panel.getByRole('alert')).toHaveText(
     'Anthropic refused the API key. Check it in Settings.'
   )
+})
+
+test('the chat’s model can ask for a change, which runs only if the user says so', async () => {
+  const books = (): string =>
+    execFileSync(SQLITE3, [database, 'select count(*) from books']).toString().trim()
+  await set({ chatProvider: 'custom' })
+  await page.evaluate(
+    (file) =>
+      (window as unknown as { api: Api }).api.connections.save({
+        name: 'Library',
+        config: { type: 'sqlite', file },
+        accounts: [],
+        account: 0,
+        aiWrites: true
+      }),
+    database
+  )
+  await page.reload()
+  await page.getByText('Library', { exact: true }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await page.getByRole('button', { name: /^Connection: / }).waitFor()
+  const panel = page.getByRole('complementary', { name: 'AI chat' })
+  if (!(await panel.isVisible())) await page.getByRole('button', { name: 'AI chat' }).click()
+
+  const ask = async (): Promise<Page> => {
+    const opened = t.app.waitForEvent('window', { timeout: 10_000 })
+    await say('Ask to delete every book.')
+    return opened
+  }
+  // Stop in the chat takes the question with it.
+  const first = await ask()
+  await expect(first.getByRole('main')).toContainText('The AI chat wants to run this on Library.')
+  const closed = first.waitForEvent('close')
+  await panel.getByRole('button', { name: 'Stop' }).click()
+  await closed
+  expect(books()).toBe('3')
+
+  const second = await ask()
+  await second.getByRole('button', { name: 'Don’t Run' }).click()
+  await expect(panel.getByRole('log')).toContainText('It failed: The user didn’t allow it')
+  await expect(panel.getByRole('list', { name: 'What it did' }).last()).toHaveText(
+    'Asked to make a change: You didn’t allow it'
+  )
+  expect(books()).toBe('3')
+
+  const third = await ask()
+  await third.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect.poll(books).toBe('0')
+  // What the model is told of it.
+  const told = (): string => openAiResult(requests.at(-1)?.body as Sent) ?? ''
+  await expect.poll(told).toContain('rowsChanged')
+  expect(JSON.parse(told())).toMatchObject({ rowsChanged: 3 })
 })

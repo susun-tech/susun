@@ -27,7 +27,7 @@ export async function ask(text: string): Promise<void> {
           useChat.getState().set({ requestId: null, writing: '' })
         }
       },
-      carryOut,
+      carryOut: (call) => carryOut(call, 'chat'),
       push: (turn) => useChat.getState().push(turn),
       stopped: () => stop
     })
@@ -44,9 +44,11 @@ export async function ask(text: string): Promise<void> {
   }
 }
 
-// Stops the request under way, and the tool calls after it.
+// Stops the request under way, and the tool calls after it. A change the model is waiting for the
+// user to allow is withdrawn; one they allowed goes on, with a Stop of its own.
 export function stopAsking(): void {
   stop = true
+  void window.api.agent.withdrawChange()
   const id = useChat.getState().requestId
   if (id) void window.api.chat.cancel(id)
 }

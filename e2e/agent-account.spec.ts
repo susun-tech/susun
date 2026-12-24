@@ -53,15 +53,16 @@ const whoRuns = async (): Promise<unknown> =>
   ((await tool('run_query', { sql: 'select current_user' })) as { rows: unknown[][] }).rows[0][0]
 
 // Saves the connection with its three accounts and what AI access uses, and connects as the first.
-async function connect(aiAccess: 'off' | 'own' | number): Promise<void> {
+async function connect(aiAccess: 'off' | 'own' | number, aiWrites = false): Promise<void> {
   await page.evaluate(
-    ([host, port, database, roles, password, aiAccess]) =>
+    ([host, port, database, roles, password, aiAccess, aiWrites]) =>
       (window as unknown as { api: Api }).api.connections.save({
         name: 'accounts',
         config: { type: 'postgres', host, port, database, user: '', password: '', ssl: 'off' },
         accounts: roles.map((user) => ({ user, password })),
         account: 0,
-        aiAccess
+        aiAccess,
+        aiWrites
       }),
     [
       admin?.hostname ?? '',
@@ -69,7 +70,8 @@ async function connect(aiAccess: 'off' | 'own' | number): Promise<void> {
       decodeURIComponent(admin?.pathname.slice(1) ?? ''),
       ROLES,
       PASSWORD,
-      aiAccess
+      aiAccess,
+      aiWrites
     ] as const
   )
   await page.reload()
@@ -343,4 +345,70 @@ test('a connection that isn’t saved has nowhere to allow it, so it is refused'
   })
   expect(await tool('run_query', { sql: 'select 1' })).toMatch(/needs a saved connection/)
   expect(await tool('list_tables')).toMatch(/needs a saved connection/)
+})
+
+test('a change runs as the account AI access uses, which may not be able to make it', async () => {
+  const ask = async (sql: string): Promise<{ question: Page; answer: Promise<unknown> }> => {
+    const opened = t.app.waitForEvent('window', { timeout: 10_000 })
+    const answer = tool('run_change', { sql })
+    return { question: await opened, answer }
+  }
+  const rows = async (table: string): Promise<number> => {
+    const client = new Client({ connectionString: URL_ })
+    await client.connect()
+    try {
+      return Number((await client.query(`select count(*) as n from ${table}`)).rows[0].n)
+    } finally {
+      await client.end()
+    }
+  }
+
+  // The user is the owner here, and the AI has an account that can only read: approving doesn't
+  // lend it the user's rights.
+  await connect(2, true)
+  const refused = await ask('insert into susun_e2e_seen values (1)')
+  await expect(refused.question.getByRole('main')).toContainText(
+    'as susun_e2e_ai (the account kept for AI access)'
+  )
+  await refused.question.getByRole('button', { name: 'Run', exact: true }).click()
+  expect(await refused.answer).toMatch(/permission denied for table susun_e2e_seen/)
+  await expect(refused.question.getByRole('alert')).toContainText('permission denied')
+  expect(await rows('susun_e2e_seen')).toBe(0)
+
+  // Given the right to, it can. The question before closes to make way for this one.
+  await asAdmin(['grant insert on susun_e2e_seen to susun_e2e_ai'])
+  const allowed = await ask('insert into susun_e2e_seen values (1) returning id')
+  expect(refused.question.isClosed()).toBe(true)
+  await allowed.question.getByRole('button', { name: 'Run', exact: true }).click()
+  expect(await allowed.answer).toMatchObject({ rows: [[1]] })
+  expect(await rows('susun_e2e_seen')).toBe(1)
+  await asAdmin(['revoke insert on susun_e2e_seen from susun_e2e_ai', 'delete from susun_e2e_seen'])
+
+  // Switching accounts, or turning the setting off, ends what was asked before it.
+  const waiting = await ask('insert into susun_e2e_seen values (2)')
+  await page.getByRole('button', { name: /^Connection: / }).click()
+  await page.getByRole('menuitem', { name: /^Switch account/ }).click()
+  await page.getByRole('menuitemradio', { name: 'susun_e2e_viewer' }).click()
+  expect(await waiting.answer).toMatch(/withdrawn before the user answered/)
+  const late = await ask('insert into susun_e2e_seen values (3)')
+  await page.evaluate(
+    async ([roles, password]) => {
+      const api = (window as unknown as { api: Api }).api
+      const saved = (await api.connections.list()).find((c) => c.name === 'accounts')
+      if (!saved) throw new Error('not saved')
+      await api.connections.save({
+        id: saved.id,
+        name: saved.name,
+        config: saved.config,
+        accounts: roles.map((user) => ({ user, password })),
+        account: 0,
+        aiAccess: 2,
+        aiWrites: false
+      })
+    },
+    [ROLES, PASSWORD] as const
+  )
+  await late.question.getByRole('button', { name: 'Run', exact: true }).click()
+  expect(await late.answer).toMatch(/Asking for changes isn’t turned on/)
+  expect(await rows('susun_e2e_seen')).toBe(0)
 })

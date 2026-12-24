@@ -304,13 +304,13 @@ AI chat**, choose **Claude (Anthropic)**, **OpenAI**, or **Custom** for anything
 OpenAI's format at an address you give (xAI's Grok, OpenRouter, a local model in Ollama, ...), then
 save your API key and pick a model. You pay the provider for what you use; Susun adds nothing.
 
-The model works through the same tools as an AI app does (below), under the same limits: its
-queries run read-only in a tab named **AI query** where you see them, it reads the SQL in your
-tabs but not their results, and on a PostgreSQL or MySQL connection it reads nothing until the
-connection's **AI access uses** allows it. For a change to your data it puts the SQL in a tab for
-you to run. What it reads goes to the provider you chose. Your API key is kept encrypted on your
-computer and goes only to that provider. A conversation isn't saved: it ends with **New chat** or
-when the window closes.
+The model works through the same tools as an AI app does (below), under the same limits: its queries
+run read-only in a tab named **AI query** where you see them, it reads the SQL in your tabs but not
+their results, and on a PostgreSQL or MySQL connection it reads nothing until the connection's **AI
+access uses** allows it. For a change to your data it puts the SQL in a tab for you to run, or asks
+you first where the connection allows that. What it reads goes to the provider you chose. Your API
+key is kept encrypted on your computer and goes only to that provider. A conversation isn't saved:
+it ends with **New chat** or when the window closes.
 
 ## AI access
 
@@ -324,9 +324,18 @@ the history of what you ran (their SQL and how each ended, not their rows), run 
 open tables, diagrams and queries in tabs, and ask to preview a script. You see it happen: its SQL
 runs in a tab named **AI query**, and the sidebar's **AI activity** view lists everything it did.
 
-- **It can't change your data.** Its queries run in a read-only session, where the database itself
-  refuses a write. When it wants to change something, it puts the SQL in a query tab for you to
-  read and run yourself.
+- **It can't change your data by itself.** Its queries run in a read-only session, where the
+  database itself refuses a write. When it wants to change something, it puts the SQL in a query
+  tab for you to read and run yourself, unless you let it ask.
+- **It can ask to make a change, if you let it.** Turn on **AI may ask to make changes** in a saved
+  connection's form (it is off until you do). The AI app, or the chat, can then ask to run one
+  statement at a time. Susun shows you the whole statement in a window of its own, with the
+  connection and the account it would run as, and it runs only if you press **Run** there. It runs
+  as the account **AI access uses**, so an account that can only read still can't write, and it is
+  kept as soon as it runs: there is no undo. On SQL Server you approve a whole batch at a time.
+  Closing the window runs nothing, nor does leaving it for five minutes, and **Stop Asking**
+  refuses every later request until you next connect. Changes you approved are in your query
+  history, marked as asked for by AI.
 - **A preview asks you every time.** To show you what a change to the schema would do, it can ask
   to preview a script, but only when AI access uses the account you're connected as: a preview
   runs as you, so an AI app with a narrower account of its own could learn from it what that

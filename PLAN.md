@@ -733,7 +733,29 @@ stdin` format needs psql.
       read-only session of its own) rather than the user's, and the history and saved queries go
       to an AI app only when AI access uses the user's own account. Tried on PostgreSQL 18
       (`e2e/agent-account.spec.ts`); not tried on MySQL or SQL Server.
-  - [ ] Part 2: writes with the user's approval in the app, statement by statement.
+  - [x] Part 2 (24 Dec 2026): writes with the user's approval in the app, statement by statement. An
+        AI app or the chat asks with `run_change`; a window of its own shows the whole statement,
+        the connection and the account, and it runs only if the user presses Run there.
+    - The user's choices: off until turned on for a connection (“AI may ask to make changes”);
+      it runs as the account AI access uses, so an account that can only read still can't write;
+      one statement at a time, kept as soon as it runs, with no undo.
+    - The main process holds the statement and takes the answer only from that window's page, so
+      nothing else in the app can say yes. Closing it, Escape and five minutes without an answer
+      run nothing; so do the AI app giving up, the chat's Stop, an account switch and a disconnect.
+    - On PostgreSQL, MySQL, MariaDB, SQL Server and SQLite. On SQL Server one yes covers a whole
+      batch, since a batch can't be split into its statements; the window says so. Not on an
+      in-memory SQLite database, nor on a connection that isn't saved.
+    - Refused without asking: accounts, databases, extensions and server settings, temporary
+      tables, transactions, CALL and GRANT, and what reaches outside the database. For those, and
+      for changes that must all be kept or none, the AI puts the script in a tab.
+    - Tried for real: the whole thing in the built app on SQLite, on PostgreSQL 18 with an account
+      of the AI's own, and from the chat with a stand-in provider; the running of a change on
+      PostgreSQL 18, MySQL 8.4, MariaDB 13 and SQL Server 2022. Not tried: a real AI app (Claude
+      Code, Cursor), some of which may give up on a tool call sooner than five minutes, which
+      withdraws the question; the window on MySQL, MariaDB and SQL Server; an SSH tunnel; Windows
+      or Linux; the Dock's or the taskbar's notice while another app is in front.
+    - Not done: a system notification, showing how many rows a statement would change before it
+      runs, a script approved as a whole and run in one transaction.
   - [x] Part 3 (9 Dec 2026): a chat panel in the app, with the user's own API key. The user chose a
         panel on the right, opened from the top bar, and three providers: Claude, OpenAI, and a custom
         address for anything that speaks OpenAI's chat completions format.

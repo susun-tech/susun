@@ -53,8 +53,9 @@ interface SessionState {
   // Shows the connection's workspace, with the tabs left open on it last time.
   open: (session: Session) => Promise<void>
   close: (returnTo?: ReturnTo) => Promise<void>
-  // The connection now logs in as `account` (`api.db.switchAccount`).
-  accountSwitched: (account: SavedAccount) => void
+  // The connection now logs in as `account`, and so do the sessions `moved`
+  // (`api.db.switchAccount`).
+  accountSwitched: (account: SavedAccount, moved: string[]) => void
   connectionChanged: (connectionId: string, lost: boolean) => void
 }
 
@@ -96,7 +97,7 @@ export const useSession = create<SessionState>()((set, get) => ({
     }
   },
 
-  accountSwitched: (account) => {
+  accountSwitched: (account, moved) => {
     const { session, reconnects, accountSwitches } = get()
     if (!session || session.config.type === 'sqlite') return
     const config = { ...session.config, user: account.user, password: account.password }
@@ -107,7 +108,7 @@ export const useSession = create<SessionState>()((set, get) => ({
       reconnects: reconnects + 1,
       accountSwitches: accountSwitches + 1
     })
-    useTabs.getState().forgetRows()
+    useTabs.getState().forgetRows(moved)
   },
 
   connectionChanged: (connectionId, lost) => {

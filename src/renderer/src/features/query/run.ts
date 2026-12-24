@@ -2,7 +2,13 @@ import type { Statement } from '@shared/split'
 import type { NewHistoryEntry } from '@shared/types'
 import { useLibrary } from '@renderer/store/library'
 import { useSession } from '@renderer/store/session'
-import { useTabs, type QueryRun, type QueryTabState, type StatementRun } from '@renderer/store/tabs'
+import {
+  outlastsSwitch,
+  useTabs,
+  type QueryRun,
+  type QueryTabState,
+  type StatementRun
+} from '@renderer/store/tabs'
 
 // The first word of a statement that can change the schema.
 const SCHEMA_CHANGE = /^\s*(create|alter|drop|rename)\b/i
@@ -88,16 +94,29 @@ function remember(connectionId: string, entry: NewHistoryEntry): void {
 // Runs a query tab's statements one at a time in the tab's own session, stopping at the first
 // error or at Cancel, and records the run in the tabs store so it isn't lost when the tab's
 // component unmounts. Does nothing without statements, or while the tab's last run is going.
-// Stops if the tab is closed.
+// Stops if the tab is closed. Returns the run as it ended, or undefined when the tab no longer has
+// it: the tab was closed, or a switch of account dropped the run.
 export async function runQuery(
   connectionId: string,
   tabId: string,
   statements: Statement[]
-): Promise<void> {
+): Promise<QueryRun | undefined> {
   const tab = queryTab(tabId)
-  if (!tab || tab.run?.state === 'running' || statements.length === 0) return
-
+  if (!tab || tab.run?.state === 'running' || statements.length === 0) return undefined
   const id = ++lastRunId
+  await runStatements(id, connectionId, tab, statements)
+  // By its id: a later run may have the tab by now.
+  const run = queryTab(tabId)?.run
+  return run?.id === id ? run : undefined
+}
+
+async function runStatements(
+  id: number,
+  connectionId: string,
+  tab: QueryTabState,
+  statements: Statement[]
+): Promise<void> {
+  const tabId = tab.id
   const ran: StatementRun[] = []
   let connecting = !tab.sessionId
   let finalState: QueryRun['state'] = 'running'
@@ -177,9 +196,11 @@ export async function runQuery(
 // For a switch of account, before the tabs forget their runs (`forgetRows` in the tabs store):
 // stops the runs still going, which were started as the old account, and keeps them from showing
 // anything more. Switching has stopped their running statements; this stops the next from starting.
-export function dropRuns(): void {
+// `moved` are the sessions it moved, which leaves an AI's run on an account of its own to go on.
+export function dropRuns(moved: string[]): void {
   for (const tab of useTabs.getState().tabs) {
     if (tab.type !== 'query' || tab.run?.state !== 'running') continue
+    if (outlastsSwitch(tab, moved)) continue
     dropped.add(tab.run.id)
     cancelled.add(tab.run.id)
   }

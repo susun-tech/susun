@@ -139,7 +139,7 @@ describe('switching account', () => {
     const edits = { '[1]': { key: [{ column: 'id', value: 1 }], changes: { a: 'x' } } }
     selectRow(id, { columns: ['a'], values: [1] })
     updateTable(id, { edits })
-    forgetRows()
+    forgetRows([])
     const tab = useTabs.getState().tabs[0]
     expect(tab.selectedRow).toBeUndefined()
     expect(tab.type === 'table' && tab.edits).toEqual(edits)
@@ -152,11 +152,41 @@ describe('switching account', () => {
     setSql(id, 'select 1')
     setRun(id, { id: 1, state: 'done', total: 1, statements: [] })
     selectRow(id, { columns: ['a'], values: [1] })
-    forgetRows()
+    forgetRows([])
     const tab = useTabs.getState().tabs[0]
     expect(tab.type === 'query' && tab.run).toBeUndefined()
     expect(tab.selectedRow).toBeUndefined()
     expect(tab.type === 'query' && tab.sql).toBe('select 1')
+  })
+
+  it("keeps an AI's run still going unless its session was moved to the new account", () => {
+    const { openAiQuery, openQuery, setRun, setSession, forgetRows } = useTabs.getState()
+    const running: QueryRun = { id: 1, state: 'running', total: 1, statements: [] }
+    const runOf = (id: string): QueryRun | undefined => {
+      const tab = useTabs.getState().tabs.find((t) => t.id === id)
+      return tab?.type === 'query' ? tab.run : undefined
+    }
+    const ai = openAiQuery('select 1')
+    // Its session still opening, then open on an account of its own.
+    setRun(ai, running)
+    forgetRows(['other'])
+    expect(runOf(ai)).toBe(running)
+    setSession(ai, 'ai')
+    forgetRows(['other'])
+    expect(runOf(ai)).toBe(running)
+    // On the user's account, which was switched.
+    forgetRows(['other', 'ai'])
+    expect(runOf(ai)).toBeUndefined()
+    // A finished one is dropped as any other tab's.
+    setRun(ai, { ...running, state: 'done' })
+    forgetRows([])
+    expect(runOf(ai)).toBeUndefined()
+    // The user's own run always is, wherever its session has got to.
+    openQuery()
+    const own = useTabs.getState().tabs[1].id
+    setRun(own, running)
+    forgetRows([])
+    expect(runOf(own)).toBeUndefined()
   })
 })
 

@@ -211,10 +211,17 @@ async function runSql(session: Session, sql: string): Promise<Done> {
   const statements = splitStatements(sql, session.type)
   if (statements.length === 0) throw new ToolError('There is no SQL statement to run.')
   const tabId = useTabs.getState().openAiQuery(sql)
-  await runQuery(session.connectionId, tabId, statements)
-  const tab = useTabs.getState().tabs.find((t) => t.id === tabId)
-  const run = tab?.type === 'query' ? tab.run : undefined
-  if (!run) throw new ToolError('The query’s tab was closed before it finished.')
+  const run = await runQuery(session.connectionId, tabId, statements)
+  if (!run) {
+    // With the tab still there, a switch of account stopped it: the query read as the account the
+    // user was connected as.
+    const open = useTabs.getState().tabs.some((t) => t.id === tabId)
+    throw new ToolError(
+      open
+        ? 'The user switched to another account before the query finished, so it was stopped. Run it again to read as the account they are connected as now.'
+        : 'The query’s tab was closed before it finished.'
+    )
+  }
   if (run.connectError) throw new ToolError(run.connectError)
 
   const results = run.statements.map((s): ToldResult & { sql: string; error?: string } =>

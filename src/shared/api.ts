@@ -72,11 +72,13 @@ export interface DbApi {
   // session closes its connection (stopping a running query) and reconnects as the new login when
   // next used, as after a dropped connection: one that may have held state rejects its next call
   // once, saying so. `accountId` is the saved account it is, if any, to connect as next time.
+  // Returns the sessions it moved: not the AI's where that logs in as an account of its own, whose
+  // running query goes on.
   switchAccount(
     connectionId: string,
     login: { user: string; password: string },
     accountId?: string
-  ): Promise<void>
+  ): Promise<string[]>
   // Replaces the connection's own session's connection if it has been lost, which otherwise happens
   // when it is next used (`AppApi.onConnectionChanged` says when). Rejects if connecting fails.
   reconnect(connectionId: string): Promise<void>

@@ -265,9 +265,10 @@ export interface TabsState {
   selectRow: (id: string, row: SelectedRow | undefined) => void
   // Drops what the tabs read from the database, after a switch of account, since it was read as
   // the old one: each query tab's run with its results, and the row each tab has selected, which
-  // the Row panel shows. Unsaved SQL and unsaved changes to a table stay. (A table tab's page is
-  // its component's, which follows the session's `accountSwitches`.)
-  forgetRows: () => void
+  // the Row panel shows. Unsaved SQL and unsaved changes to a table stay, and so does a run that
+  // goes on (`outlastsSwitch`). (A table tab's page is its component's, which follows the
+  // session's `accountSwitches`.)
+  forgetRows: (moved: string[]) => void
   reset: () => void
 }
 
@@ -288,6 +289,15 @@ export function sameTable(a: TableRef, b: TableRef): boolean {
 export function focusedTab(s: TabsState): Tab | undefined {
   const activeId = findPane(s.root, s.focusedPaneId)?.activeId
   return activeId ? s.tabs.find((t) => t.id === activeId) : undefined
+}
+
+// Whether the tab's run goes on after a switch of account, which moved the sessions `moved` to the
+// new login: only the AI's, still going, whose session wasn't moved. That one reads as an account
+// of the AI's own, which isn't the user's to switch. (One still opening its session has read
+// nothing yet, and logs in as it should by now.)
+export function outlastsSwitch(tab: QueryTabState, moved: string[]): boolean {
+  if (!tab.ai || tab.run?.state !== 'running') return false
+  return tab.sessionId === undefined || !moved.includes(tab.sessionId)
 }
 
 // The row the Row panel shows for the tab: none while a table tab shows its structure, where its
@@ -734,12 +744,12 @@ export const useTabs = create<TabsState>()((set, get) => ({
       )
     })),
 
-  forgetRows: () =>
+  forgetRows: (moved) =>
     set((s) => ({
       tabs: s.tabs.map((t) =>
         t.type === 'table'
           ? { ...t, selectedRow: undefined }
-          : t.type === 'query'
+          : t.type === 'query' && !outlastsSwitch(t, moved)
             ? { ...t, run: undefined, selectedRow: undefined }
             : t
       )

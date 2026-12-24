@@ -47,13 +47,15 @@ export async function editConnection(): Promise<void> {
 // Logs the connection in as another of its saved connection's accounts, keeping every tab: query
 // tabs reconnect as it on their next run. What the tabs read as the old account goes, since the
 // new one may not be allowed to see it: table tabs read their rows again, and query tabs lose
-// their results (a run still going is stopped). If logging in fails, nothing changes.
+// their results (a run still going is stopped, but for an AI's that logs in as an account of its
+// own). If logging in fails, nothing changes.
 export async function switchAccount(account: SavedAccount): Promise<boolean> {
   const session = useSession.getState().session
   if (!session) return false
   const { user, password } = account
+  let moved: string[]
   try {
-    await window.api.db.switchAccount(session.connectionId, { user, password }, account.id)
+    moved = await window.api.db.switchAccount(session.connectionId, { user, password }, account.id)
   } catch (err) {
     await window.api.dialog.showError(
       `Couldn’t log in to ${session.name} as ${user || 'that account'}`,
@@ -61,8 +63,8 @@ export async function switchAccount(account: SavedAccount): Promise<boolean> {
     )
     return false
   }
-  dropRuns()
-  useSession.getState().accountSwitched(account)
+  dropRuns(moved)
+  useSession.getState().accountSwitched(account, moved)
   return true
 }
 

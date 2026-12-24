@@ -323,13 +323,16 @@ const db: Handlers<DbApi> = {
     open.config = config
     open.key = connectionKey(config, open.savedId)
     const name = user ? `“${user}”` : 'the new account'
+    const moved: string[] = []
     for (const sessionId of open.sessions) {
       const session = openSessions.get(sessionId)
       if (session && session.pinnedUser === undefined) {
         session.client.switchLater(() => clientFor(config, session.readOnly), name)
+        moved.push(sessionId)
       }
     }
     if (open.savedId) markUsed(open.savedId, accountId)
+    return moved
   },
   async reconnect(_event, connectionId) {
     const open = openConnections.get(connectionId)

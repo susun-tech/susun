@@ -261,6 +261,47 @@ test('they log in as the user’s account when the user chooses that, and the ap
   await expect(note.getByRole('button', { name: 'Copy SQL to make one' })).toBeVisible()
 })
 
+test('a switch of the user’s account stops an AI query only where it reads as that account', async () => {
+  // Starts an AI query on `table` that waits for a lock, switches the user's account while it
+  // does, then lets it go on. Returns its answer.
+  const acrossSwitch = async (table: string): Promise<unknown> => {
+    const client = new Client({ connectionString: URL_ })
+    await client.connect()
+    try {
+      await client.query(`begin; lock table ${table} in access exclusive mode`)
+      const answer = tool('run_query', { sql: `select current_user, count(*) from ${table}` })
+      const waiting = `select 1 from pg_locks where relation = '${table}'::regclass and not granted`
+      await expect.poll(async () => (await client.query(waiting)).rows.length).toBe(1)
+      await page.getByRole('button', { name: /^Connection: / }).click()
+      await page.getByRole('menuitem', { name: /^Switch account/ }).click()
+      await page.getByRole('menuitemradio', { name: 'susun_e2e_viewer' }).click()
+      // The whole text: while it is switching, it says “Connecting to accounts as …”.
+      await expect(page.getByRole('button', { name: /^Connection: / })).toHaveText(
+        /^accounts\s*susun_e2e_viewer$/
+      )
+      await client.query('commit')
+      return await answer
+    } finally {
+      await client.end()
+    }
+  }
+
+  // An account of the AI's own isn't the user's to switch: its query finishes.
+  await connect(2)
+  expect(await acrossSwitch('susun_e2e_seen')).toMatchObject({ rows: [['susun_e2e_ai', '0']] })
+  expect(await whoRuns()).toBe('susun_e2e_ai')
+
+  // The user's account is: the query is stopped, the AI is told why, and the next one reads as
+  // the account switched to.
+  await page.evaluate(async () => {
+    const api = (window as unknown as { api: Api }).api
+    for (const saved of await api.connections.list()) await api.connections.remove(saved.id)
+  })
+  await connect('own')
+  expect(await acrossSwitch('susun_e2e_unseen')).toMatch(/^The user switched to another account/)
+  expect(await whoRuns()).toBe('susun_e2e_viewer')
+})
+
 test('changing “AI access uses” while connected takes effect at once', async () => {
   await connect('own')
   expect(await whoRuns()).toBe('susun_e2e_owner')

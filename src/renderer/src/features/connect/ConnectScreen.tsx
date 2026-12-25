@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ConnectionConfig, SavedConnection } from '@shared/types'
+import { SettingsIcon } from '@renderer/components/icons'
 import { Logo } from '@renderer/components/Logo'
 import { MainArea, SidePanel } from '@renderer/components/SidePanel'
 import { Button, DbMark } from '@renderer/components/ui'
@@ -262,6 +263,14 @@ export function ConnectScreen(): React.JSX.Element {
           <Button className="flex w-full" onClick={() => edit(emptyDraft())}>
             New connection
           </Button>
+          <button
+            type="button"
+            onClick={() => void window.api.app.openSettings()}
+            className="focus-ring mt-2 flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-muted hover:bg-ink/5 hover:text-ink"
+          >
+            <SettingsIcon />
+            Settings
+          </button>
         </div>
       </SidePanel>
 

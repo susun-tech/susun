@@ -30,6 +30,7 @@ import {
   Scan,
   Search,
   Server,
+  Settings,
   Sparkles,
   Spline,
   Square,
@@ -98,6 +99,7 @@ export const TrashIcon = sized(Trash2, NORMAL)
 // Takes back a row's being marked for deletion.
 export const RestoreRowIcon = sized(Undo2, NORMAL)
 export const ServerIcon = sized(Server, NORMAL)
+export const SettingsIcon = sized(Settings, NORMAL)
 // A table's pages.
 export const PreviousIcon = sized(ChevronLeft, NORMAL)
 export const NextIcon = sized(ChevronRight, NORMAL)
@@ -118,3 +120,4 @@ export const ObjectsIcon = sized(SquareFunction, LARGE)
 export const SavedQueriesIcon = sized(FileCode, LARGE)
 export const HistoryIcon = sized(History, LARGE)
 export const AiIcon = sized(Sparkles, LARGE)
+export const SettingsBarIcon = sized(Settings, LARGE)

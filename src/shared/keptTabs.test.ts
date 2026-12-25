@@ -210,6 +210,11 @@ describe('withFiles', () => {
   it('keeps a tab’s own changes, on the file while that is as the tab knew it', async () => {
     const tab = query('a.sql', 'mine', { initialSql: 'mine', file: { path, savedSql: 'old' } })
     expect(await withFiles(pane(tab), files('old'))).toEqual(pane(tab))
+    // Kept by an older Susun with the file's own line ends and byte order mark.
+    const older = { ...tab, file: { path, savedSql: '\ufeffold\r\n' } }
+    expect(await withFiles(pane(older), files('old\n'))).toEqual(
+      pane({ ...tab, file: { path, savedSql: 'old\n' } })
+    )
     // Saved elsewhere with the same SQL: nothing is unsaved.
     expect(await withFiles(pane(tab), files('mine'))).toEqual(
       pane({ ...tab, file: { path, savedSql: 'mine' } })

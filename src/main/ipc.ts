@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { readFile, stat, writeFile } from 'fs/promises'
+import { stat } from 'fs/promises'
 import { basename, join } from 'path'
 import {
   app,
@@ -98,6 +98,7 @@ import {
   rememberFile
 } from './library'
 import { getSettings, setSettings } from './settings'
+import { readSqlFile, writeSqlFile } from './sqlFile'
 import { usageAvailable } from './usageReports'
 import {
   cancelInstall,
@@ -636,9 +637,6 @@ const SQL_FILTERS = [
   { name: 'All files', extensions: ['*'] }
 ]
 
-// Larger files would make the editor slow to the point of hanging.
-const MAX_SQL_BYTES = 20 * 1024 * 1024
-
 // Reads a .sql file for a query tab, letting the window save to it and putting it on the
 // connection's list. Resolves to null, having told the user why, if that fails.
 async function readQueryFile(
@@ -647,8 +645,7 @@ async function readQueryFile(
   connectionId: string | null
 ): Promise<SqlFile | null> {
   try {
-    if ((await stat(path)).size > MAX_SQL_BYTES) throw new Error('The file is over 20 MB.')
-    const sql = await readFile(path, 'utf8')
+    const sql = await readSqlFile(path)
     pick(event.sender, path)
     if (connectionId) rememberFile(keyOf(connectionId), path)
     return { path, sql }
@@ -703,7 +700,7 @@ const files: Handlers<FilesApi> = {
       target = filePath
     }
     try {
-      await writeFile(target, sql, 'utf8')
+      await writeSqlFile(target, sql)
     } catch (err) {
       await messageBox(event, {
         type: 'error',
@@ -733,12 +730,8 @@ const FILE_WAIT_MS = 3000
 
 // A query file's text, letting the window save to it, or null if it can't be read.
 async function readKeptFile(event: IpcMainInvokeEvent, path: string): Promise<string | null> {
-  const read = async (): Promise<string | null> => {
-    if ((await stat(path)).size > MAX_SQL_BYTES) return null
-    return readFile(path, 'utf8')
-  }
   const late = new Promise<null>((resolve) => setTimeout(resolve, FILE_WAIT_MS, null))
-  const text = await Promise.race([read().catch(() => null), late])
+  const text = await Promise.race([readSqlFile(path).catch(() => null), late])
   if (text !== null) pick(event.sender, path)
   return text
 }

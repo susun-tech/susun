@@ -295,7 +295,9 @@ export async function withFiles(
   )
   return mapTabs(layout, (tab) => {
     if (tab.type !== 'query' || !tab.file) return tab
-    const { path, savedSql } = tab.file
+    const { path } = tab.file
+    // Kept by 0.9.0 or older as the file's own text; `read` gives it as the editor has it.
+    const savedSql = tab.file.savedSql?.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
     const text = texts.get(path) ?? null
     if (tab.sql === undefined) {
       return text === null ? null : { ...tab, sql: text, file: { path, savedSql: text } }

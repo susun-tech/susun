@@ -288,7 +288,8 @@ export interface UpdatesApi {
   // Quits to install the downloaded update and starts the new version. Each window with unsaved
   // work asks first, as when quitting; cancelling there keeps the app open.
   install(): Promise<void>
-  // Hides the offer or the badge until the next launch. A downloaded update still installs at quit.
+  // Hides the offer or the badge until the next launch. A downloaded update still installs at quit,
+  // unless the user has turned that off.
   later(): Promise<void>
 }
 

@@ -157,6 +157,14 @@ export function cancelClose(contents: WebContents): void {
   }
 }
 
+// A quit that had closed every window didn't happen after all (the update it was for failed to
+// install): opens one again, whose close is only its own.
+export function reopenAfterQuit(): void {
+  quitting = false
+  askedToQuit = null
+  createMainWindow()
+}
+
 let settingsWindow: BrowserWindow | null = null
 
 // Opens the Settings window, or brings it to the front if it is open, on `section` if given. A new

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Api } from '@shared/api'
-import { connectSqlite, launch, makeDatabase, settingsIn, type TestApp } from './app'
+import { chooseMenu, connectSqlite, launch, makeDatabase, settingsIn, type TestApp } from './app'
 
 // The updater's UI, in an app that may update itself (SUSUN_UPDATES; the tests run it unpackaged).
 // Nothing reaches the network: the update library's check is replaced, and the tests send its
@@ -9,6 +9,7 @@ interface FakeUpdater {
   checkForUpdates: () => Promise<unknown>
   downloadUpdate: () => Promise<unknown>
   quitAndInstall: () => void
+  autoInstallOnAppQuit: boolean
   emit: (event: string, value: unknown) => void
 }
 type Globals = typeof globalThis & {
@@ -16,11 +17,14 @@ type Globals = typeof globalThis & {
   updateChecks: number
   downloads: number
   installs: number
+  // macOS's own updater, which a download is given to: how often, and whether it answers at once.
+  handOvers: number
+  systemAnswers: boolean
 }
 
 async function launchUpdatable(): Promise<TestApp> {
   const t = await launch({ SUSUN_UPDATES: '1' })
-  await t.app.evaluate(({ app }) => {
+  await t.app.evaluate(({ app, autoUpdater: system }) => {
     // The app's own copy of the library: the one its main process has loaded.
     const { createRequire } = process.mainModule!.require(
       'node:module'
@@ -46,6 +50,12 @@ async function launchUpdatable(): Promise<TestApp> {
     autoUpdater.quitAndInstall = () => {
       globals.installs++
     }
+    globals.handOvers = 0
+    globals.systemAnswers = true
+    system.checkForUpdates = () => {
+      globals.handOvers++
+      if (globals.systemAnswers) system.emit('update-downloaded')
+    }
   })
   return t
 }
@@ -61,6 +71,10 @@ const checks = (t: TestApp): Promise<number> =>
   t.app.evaluate(() => (globalThis as Globals).updateChecks)
 const downloads = (t: TestApp): Promise<number> =>
   t.app.evaluate(() => (globalThis as Globals).downloads)
+const installs = (t: TestApp): Promise<number> =>
+  t.app.evaluate(() => (globalThis as Globals).installs)
+const handOvers = (t: TestApp): Promise<number> =>
+  t.app.evaluate(() => (globalThis as Globals).handOvers)
 
 // Chooses an item of the app menu by its label.
 function chooseMenuItem(t: TestApp, label: string): Promise<void> {
@@ -91,6 +105,10 @@ test.describe('saying yes', () => {
     const question = page.getByRole('region', { name: 'Check for updates automatically?' })
     await expect(question).toBeVisible()
     expect(await checks(t)).toBe(0)
+    // On macOS the library mustn't give a download to the system by itself (`handOver` does).
+    expect(await t.app.evaluate(() => (globalThis as Globals).updater.autoInstallOnAppQuit)).toBe(
+      process.platform !== 'darwin'
+    )
     expect((await settingsIn(page)).checkForUpdates).toBeNull()
 
     await expect(
@@ -123,12 +141,9 @@ test.describe('saying yes', () => {
     const { page } = t
     await chooseMenuItem(t, 'Check for Updates…')
     const offer = page.getByRole('region', { name: 'Susun 9.9.9 is available' })
-    await expect(
-      offer.getByRole('checkbox', { name: 'Download updates automatically' })
-    ).not.toBeChecked()
     await offer.getByRole('button', { name: 'Download' }).click()
     await expect(offer).toHaveCount(0)
-    // Without the box ticked, it is this one only.
+    // It is this one only.
     expect((await settingsIn(page)).downloadUpdates).toBe(false)
     await expect.poll(() => downloads(t)).toBe(1)
     await expect(
@@ -193,12 +208,9 @@ test.describe('in a workspace', () => {
 
     await pill.click()
     const popover = page.getByRole('dialog', { name: 'Susun 9.9.9 is available' })
-    // Ticking the box downloads this one, once, and the later ones by themselves.
-    await popover.getByRole('checkbox', { name: 'Download updates automatically' }).check()
-    expect(await downloads(t)).toBe(0)
     await popover.getByRole('button', { name: 'Download' }).click()
     await expect.poll(() => downloads(t)).toBe(1)
-    expect((await settingsIn(page)).downloadUpdates).toBe(true)
+    await expect(popover).toHaveCount(0)
     await expect(
       page.getByRole('status').filter({ hasText: 'Downloading update… 0%' })
     ).toBeVisible()
@@ -357,4 +369,254 @@ test.describe('saying no', () => {
     await expect.poll(() => downloads(t)).toBe(1)
     await expect(settings.getByText('Downloading 9.9.9… 0%')).toBeVisible()
   })
+})
+
+test.describe('preferences', () => {
+  let t: TestApp
+  test.beforeAll(async () => {
+    t = await launchUpdatable()
+  })
+  test.afterAll(async () => {
+    await t.close()
+  })
+
+  test('Change preferences on an offer opens Settings on Updates, and keeps the offer', async () => {
+    const { app, page } = t
+    await page
+      .getByRole('region', { name: 'Check for updates automatically?' })
+      .getByRole('button', { name: 'Yes' })
+      .click()
+    await emit(t, 'update-available', { version: '9.9.9' })
+    const offer = page.getByRole('region', { name: 'Susun 9.9.9 is available' })
+    await expect(offer.getByText(/it installs when you quit Susun/)).toBeVisible()
+
+    const opened = app.waitForEvent('window')
+    await offer.getByRole('button', { name: 'Change preferences…' }).click()
+    const settings = await opened
+    await expect(settings.getByRole('tab', { name: 'Updates' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    const install = settings.getByRole('switch', { name: /Install updates automatically/ })
+    await expect(install).toBeChecked()
+    await expect(
+      settings.getByRole('switch', { name: /Download updates automatically/ })
+    ).not.toBeChecked()
+
+    // The offer says what the choice now means.
+    await install.click()
+    await expect(install).not.toBeChecked()
+    expect((await settingsIn(page)).installUpdates).toBe(false)
+    await expect(offer.getByText(/choose Update now when you want it installed/)).toBeVisible()
+    await offer.getByRole('button', { name: 'Download' }).click()
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await expect(settings.getByText('9.9.9 is ready to install.')).toBeVisible()
+    // macOS isn't given it, or it would install when the app quits.
+    expect(await handOvers(t)).toBe(0)
+  })
+
+  test('Change preferences on a ready update closes its popover', async () => {
+    const { page } = t
+    await page.getByRole('button', { name: 'Update ready' }).click()
+    const popover = page.getByRole('dialog', { name: 'Susun 9.9.9 is ready to install' })
+    await expect(popover.getByText(/Until then, you stay on this version/)).toBeVisible()
+    await popover.getByRole('button', { name: 'Change preferences…' }).click()
+    await expect(popover).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Update ready' })).toBeVisible()
+  })
+
+  test('Update now waits for macOS to take the update in, then installs it', async () => {
+    test.skip(process.platform !== 'darwin', 'only macOS is given the update first')
+    const { page } = t
+    await t.app.evaluate(() => {
+      ;(globalThis as Globals).systemAnswers = false
+    })
+    await page.getByRole('button', { name: 'Update ready' }).click()
+    await page.getByRole('button', { name: 'Update now' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Preparing update…' })).toBeVisible()
+    expect(await handOvers(t)).toBe(1)
+    expect(await installs(t)).toBe(0)
+    await t.app.evaluate(({ autoUpdater }) => {
+      autoUpdater.emit('update-downloaded')
+    })
+    await expect.poll(() => installs(t)).toBe(1)
+  })
+})
+
+test.describe('installing when the app quits', () => {
+  let t: TestApp
+  test.beforeAll(async () => {
+    t = await launchUpdatable()
+  })
+  test.afterAll(async () => {
+    await t.close()
+  })
+
+  test('is given to macOS once turned on, and can’t be taken back', async () => {
+    test.skip(process.platform !== 'darwin', 'only macOS is given the update')
+    const { app, page } = t
+    const setInstalls = (installUpdates: boolean): Promise<unknown> =>
+      page.evaluate(
+        (value) => (window as unknown as { api: Api }).api.settings.set({ installUpdates: value }),
+        installUpdates
+      )
+    await page
+      .getByRole('region', { name: 'Check for updates automatically?' })
+      .getByRole('button', { name: 'Yes' })
+      .click()
+    await setInstalls(false)
+    await emit(t, 'update-available', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Download' }).click()
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await expect(page.getByRole('button', { name: 'Update ready' })).toBeVisible()
+    expect(await handOvers(t)).toBe(0)
+    await setInstalls(true)
+    await expect.poll(() => handOvers(t)).toBe(1)
+
+    await setInstalls(false)
+    const opened = app.waitForEvent('window')
+    await chooseMenuItem(t, 'Settings…')
+    const settings = await opened
+    await settings.getByRole('tab', { name: 'Updates' }).click()
+    await expect(settings.getByText(/9\.9\.9 still installs when you quit Susun/)).toBeVisible()
+  })
+
+  test('an update macOS refuses after Update now leaves the app open, and says why', async () => {
+    test.skip(process.platform !== 'darwin', 'only macOS is given the update')
+    const { app, page } = t
+    await app.evaluate(({ dialog }) => {
+      const shown = globalThis as typeof globalThis & { shown: string[] }
+      shown.shown = []
+      dialog.showMessageBox = ((...args: unknown[]) => {
+        const options = args.at(-1) as { message: string; detail: string }
+        shown.shown.push(`${options.message}: ${options.detail}`)
+        return Promise.resolve({ response: 0, checkboxChecked: false })
+      }) as typeof dialog.showMessageBox
+      ;(globalThis as Globals).systemAnswers = false
+    })
+    // A fresh download, which macOS is still taking in when Update now is pressed.
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Update ready' }).click()
+    await page.getByRole('button', { name: 'Update now' }).click()
+    await expect(page.getByText('Preparing update…')).toBeVisible()
+    await emit(t, 'error', new Error('read-only volume'))
+    await expect(page.getByText('Preparing update…')).toHaveCount(0)
+    expect(
+      await app.evaluate(() => (globalThis as typeof globalThis & { shown: string[] }).shown)
+    ).toEqual(['Susun couldn’t update to 9.9.9: read-only volume'])
+    expect(await installs(t)).toBe(0)
+  })
+})
+
+test.describe('Update now and unsaved work', () => {
+  test.skip(process.platform !== 'darwin', 'only macOS makes Update now wait')
+  type Asked = typeof globalThis & { asked: string[]; answer: (label: string) => void }
+  let t: TestApp
+  test.beforeEach(async () => {
+    t = await launchUpdatable()
+    const { app, page } = t
+    // The save question waits for the test's answer.
+    await app.evaluate(({ dialog }) => {
+      const g = globalThis as Asked
+      g.asked = []
+      dialog.showMessageBox = ((...args: unknown[]) => {
+        const { buttons, message } = args.at(-1) as { buttons: string[]; message: string }
+        g.asked.push(message)
+        return new Promise((resolve) => {
+          g.answer = (label) =>
+            resolve({ response: buttons.indexOf(label), checkboxChecked: false })
+        })
+      }) as typeof dialog.showMessageBox
+      ;(globalThis as Globals).systemAnswers = false
+    })
+    await page
+      .getByRole('region', { name: 'Check for updates automatically?' })
+      .getByRole('button', { name: 'Yes' })
+      .click()
+    await page.evaluate(() =>
+      (window as unknown as { api: Api }).api.settings.set({ keepTabs: false })
+    )
+    await connectSqlite(page, makeDatabase(t.dir))
+    await chooseMenu(t.app, 'New Query')
+    await page.locator('.cm-content').first().click()
+    await page.keyboard.type('select 1')
+    await emit(t, 'update-available', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Update available' }).click()
+    await page.getByRole('button', { name: 'Download' }).click()
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Update ready' }).click()
+    await page.getByRole('button', { name: 'Update now' }).click()
+    await expect(page.getByText('Preparing update…')).toBeVisible()
+  })
+  test.afterEach(async () => {
+    await t.close()
+  })
+
+  const asked = (): Promise<number> => t.app.evaluate(() => (globalThis as Asked).asked.length)
+  const answer = (label: string): Promise<void> =>
+    t.app.evaluate((_electron, choice) => (globalThis as Asked).answer(choice), label)
+  const macHasIt = async (): Promise<void> => {
+    await t.app.evaluate(({ autoUpdater }) => {
+      autoUpdater.emit('update-downloaded')
+    })
+    await expect(t.page.getByRole('button', { name: 'Update ready' })).toBeVisible()
+  }
+
+  test('a quit already asking about it carries on, and installs', async () => {
+    await t.app.evaluate(({ app }) => app.quit())
+    await expect.poll(asked).toBe(1)
+    await macHasIt()
+    await answer('Don’t Save')
+    await expect.poll(() => installs(t)).toBe(1)
+    expect(await asked()).toBe(1)
+  })
+
+  test('a tab’s question is answered first, then the window’s', async () => {
+    await chooseMenu(t.app, 'Close Tab')
+    await expect.poll(asked).toBe(1)
+    await macHasIt()
+    await answer('Cancel')
+    await expect.poll(asked).toBe(2)
+    expect(await installs(t)).toBe(0)
+    // Cancelling the window's own stops the update, which stays ready.
+    await answer('Cancel')
+    await expect(t.page.getByRole('button', { name: 'Update ready' })).toBeVisible()
+    await t.page.getByRole('button', { name: 'Update ready' }).click()
+    await t.page.getByRole('button', { name: 'Update now' }).click()
+    await expect.poll(asked).toBe(3)
+    await answer('Don’t Save')
+    await expect.poll(() => installs(t)).toBe(1)
+  })
+})
+
+test('an install that fails once the windows have closed opens one again, and says why', async () => {
+  const t = await launchUpdatable()
+  try {
+    const { app, page } = t
+    await app.evaluate(({ dialog }) => {
+      const g = globalThis as Globals & { shown: string[] }
+      g.shown = []
+      dialog.showMessageBox = ((...args: unknown[]) => {
+        const { message, detail } = args.at(-1) as { message: string; detail: string }
+        g.shown.push(`${message}: ${detail}`)
+        return Promise.resolve({ response: 0, checkboxChecked: false })
+      }) as typeof dialog.showMessageBox
+      // As a deb's does when its password prompt is dismissed.
+      g.updater.quitAndInstall = () => g.updater.emit('error', new Error('not authorized'))
+    })
+    await page.getByRole('button', { name: 'Yes' }).click()
+    await emit(t, 'update-available', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Download' }).click()
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Update ready' }).click()
+    const opened = app.waitForEvent('window')
+    await page.getByRole('button', { name: 'Update now' }).click()
+    const again = await opened
+    await expect(again.getByRole('heading', { name: 'New connection' })).toBeVisible()
+    expect(
+      await app.evaluate(() => (globalThis as typeof globalThis & { shown: string[] }).shown)
+    ).toEqual(['Susun couldn’t update to 9.9.9: not authorized'])
+  } finally {
+    await t.close()
+  }
 })

@@ -26,16 +26,16 @@ function saveChanges(tab: Tab): Promise<boolean> {
   return tab.type === 'query' ? saveTab(tab.id) : saveEdits(tab.id)
 }
 
-// Only one save prompt at a time: a second Cmd+W, or a close while one is asking, is ignored.
-let asking = false
+// Only one save prompt at a time: a second Cmd+W, or a disconnect while one is asking, is ignored.
+let asking: Promise<boolean> | null = null
 
 async function oneAtATime(ask: () => Promise<boolean>): Promise<boolean> {
   if (asking) return false
-  asking = true
+  asking = ask()
   try {
-    return await ask()
+    return await asking
   } finally {
-    asking = false
+    asking = null
   }
 }
 
@@ -87,6 +87,25 @@ export function closeTabs(connectionId: string, tabIds: string[]): Promise<boole
     }
     return true
   })
+}
+
+// The window's close, while it is being settled.
+let closingWindow: Promise<boolean> | null = null
+
+// `settleUnsaved` for the window closing, which is never refused because a prompt is up: that would
+// say the user had cancelled, and stop the quit. It may come then without a key pressed, when macOS
+// is ready for Update now (src/main/updater.ts). It waits for a tab's prompt to be answered, and
+// shares the answer to the window's own.
+export function settleWindow(): Promise<boolean> {
+  closingWindow ??= (async () => {
+    try {
+      while (asking) await asking.catch(() => false)
+      return await settleUnsaved('close-window')
+    } finally {
+      closingWindow = null
+    }
+  })()
+  return closingWindow
 }
 
 // Before every tab closes (disconnecting, switching, or the window closing): keeps the tabs, which

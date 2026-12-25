@@ -664,7 +664,19 @@ stdin` format needs psql.
     that is left to press. It still installs at quit otherwise, and never restarts by itself.
     Found on the way and fixed: an update macOS refused after it had downloaded stayed "ready" until
     the next launch, and pressing Restart now closed the windows and installed nothing. It is now a
-    failure that Settings explains and the next check tries again. Not tried on a real update.
+    failure that Settings explains and the next check tries again.
+  - Choosing how updates work (the user's request, 25 Dec 2026): Change preferences…, beside Later
+    and Download or Update now, opens Settings on Updates, and takes the place of the offer's
+    “Download updates automatically” box. A new setting there, `installUpdates` (on, as it always
+    worked), says whether a downloaded update installs at quit or only on Update now. macOS installs
+    whatever its updater has been given, so an update is given to it only once it may install, and
+    Update now waits for that with the windows open.
+    Tried for real on macOS (arm64) with two signed copies and a local feed: with the setting off,
+    quitting installs nothing and Update now installs and starts the new version; with it on, or
+    turned on once an update is ready, quitting installs it; turned off after macOS has it, it still
+    installs. Not tried: an update from GitHub, the x64 Mac build, Windows and Linux.
+    Found on the way and fixed: an install that failed after Update now (a deb's password prompt
+    dismissed, say) left Susun running with no window. It now opens one and says what went wrong.
 - [x] **15. Feedback** — the user's choice (7 Dec 2026): a form in the app that posts to the
       website, so feedback is private and needs no GitHub account, and says which client and product
       it is from.

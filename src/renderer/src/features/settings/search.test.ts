@@ -10,7 +10,7 @@ describe('search', () => {
     expect([...search('CAPITALS')]).toEqual(['capitals'])
     expect([...search('autocomplete')]).toEqual(['capitals'])
     expect([...search('mcp')]).toEqual(['aiAccess'])
-    expect([...search('updates')]).toEqual(['autoUpdate', 'autoDownload', 'version'])
+    expect([...search('updates')]).toEqual(['autoUpdate', 'autoDownload', 'autoInstall', 'version'])
   })
 
   it('needs every word, in any order', () => {

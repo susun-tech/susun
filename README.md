@@ -299,12 +299,20 @@ On Windows and Linux, use **Ctrl** in place of **⌘**.
 
 Susun asks once, the first time it opens, whether it may check for updates. If you say yes, it asks
 GitHub for the latest release when it opens and every few hours, and tells you when there is a new
-version: in a card on the connect screen, or a small badge while you're working. Nothing downloads
-until you choose **Download**, unless you turn on **Download updates automatically**, there or in
-Settings: then a new version downloads by itself and the badge says when it's ready. A downloaded
-update installs when you quit, or sooner if you choose **Update now**, which restarts Susun; it never
-restarts by itself, and sends nothing about your connections. **Check for Updates…** in the menu
-works either way, and Settings turns the automatic checks on or off.
+version: in a card on the connect screen, or a small badge while you're working. Choose **Download**
+to fetch it, then **Update now** to restart into it.
+
+**Change preferences…**, beside those buttons, opens **Settings > Updates**, where you choose how much
+of this Susun does by itself:
+
+- **Check for updates automatically**: off until you say yes.
+- **Download updates automatically**: off, so nothing downloads until you choose Download. On, a new
+  version downloads by itself and the badge says when it's ready.
+- **Install updates automatically**: on, so a downloaded update installs when you quit. Off, it
+  installs only when you choose Update now.
+
+Susun never restarts by itself, and sends nothing about your connections. **Check for Updates…** in
+the menu works whatever you choose.
 
 ## AI chat
 

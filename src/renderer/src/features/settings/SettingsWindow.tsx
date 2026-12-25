@@ -4,7 +4,7 @@ import { isSettingsSection, type Settings, type UpdateState } from '@shared/type
 import { Button, SwapLabel, TextInput } from '@renderer/components/ui'
 import { Switch } from '@renderer/components/ui-sdk/switch'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@renderer/components/ui-sdk/tabs'
-import { FRAMELESS } from '@renderer/platform'
+import { FRAMELESS, IS_MAC } from '@renderer/platform'
 import { ChatSettings } from './ChatSettings'
 import { TITLES, search, sectionsWith, type ItemId, type SectionId } from './search'
 import { USAGE_DETAIL } from '@renderer/features/usage/detail'
@@ -201,13 +201,30 @@ export function SettingsWindow(): React.JSX.Element {
                   Download updates automatically
                   <span className="mt-0.5 block text-[12px] text-muted">
                     When a check finds a new version, Susun downloads it and tells you when it is
-                    ready. It installs when you quit, or when you choose Update now.
+                    ready. Off, it asks you first.
                   </span>
                 </span>
                 <Switch
                   checked={settings?.downloadUpdates === true}
                   disabled={!settings || !updates?.supported}
                   onCheckedChange={(checked) => change({ downloadUpdates: checked })}
+                  className="mt-0.5"
+                />
+              </label>
+            )}
+            {shows('autoInstall') && (
+              <label className="flex items-start justify-between gap-6">
+                <span>
+                  Install updates automatically
+                  <span className="mt-0.5 block text-[12px] text-muted">
+                    A downloaded update installs when you quit Susun. Off, it installs only when you
+                    choose Update now. Susun never restarts by itself.
+                  </span>
+                </span>
+                <Switch
+                  checked={settings?.installUpdates === true}
+                  disabled={!settings || !updates?.supported}
+                  onCheckedChange={(checked) => change({ installUpdates: checked })}
                   className="mt-0.5"
                 />
               </label>
@@ -223,7 +240,7 @@ export function SettingsWindow(): React.JSX.Element {
                         updates?.status === 'error' ? 'text-danger' : 'text-muted'
                       }`}
                     >
-                      {updates && describeUpdates(updates)}
+                      {updates && describeUpdates(updates, settings)}
                     </span>
                   </span>
                   {updates?.status === 'available' ? (
@@ -246,7 +263,11 @@ export function SettingsWindow(): React.JSX.Element {
                     </Button>
                   ) : (
                     <Button
-                      disabled={!updates?.supported || updates.status === 'checking'}
+                      disabled={
+                        !updates?.supported ||
+                        updates.status === 'checking' ||
+                        updates.status === 'preparing'
+                      }
                       onClick={() => {
                         setError(null)
                         window.api.updates.check().catch((err: Error) => setError(err.message))
@@ -379,7 +400,7 @@ export function SettingsWindow(): React.JSX.Element {
 }
 
 // Where the updater is, in a line under the version.
-function describeUpdates(updates: UpdateState): string {
+function describeUpdates(updates: UpdateState, settings: Settings | null): string {
   if (!updates.supported) return 'This copy can’t update itself: it isn’t an installed one.'
   switch (updates.status) {
     case 'checking':
@@ -389,7 +410,14 @@ function describeUpdates(updates: UpdateState): string {
     case 'downloading':
       return `Downloading ${updates.version}… ${updates.percent}%`
     case 'ready':
+      if (!updates.installsOnQuit) return `${updates.version} is ready to install.`
+      // macOS already has it, and installs it whatever is chosen since.
+      if (IS_MAC && settings?.installUpdates === false) {
+        return `${updates.version} still installs when you quit Susun: macOS already has it. Later ones will wait for you.`
+      }
       return `${updates.version} is ready, and installs when you quit Susun.`
+    case 'preparing':
+      return `Preparing ${updates.version}. Susun restarts when it is ready.`
     case 'error':
       return updates.version
         ? `Couldn’t update to ${updates.version}: ${updates.error}`

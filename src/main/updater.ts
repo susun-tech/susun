@@ -27,6 +27,12 @@ export interface Updates {
   check(): Promise<UpdateState>
   // Downloads the version on offer, if there is one.
   download(): void
+  // The user chose Update now: quits to install the update that is ready.
+  install(): void
+  // The settings changed: does what they now ask of the update found.
+  settingsChanged(): void
+  // macOS has taken in the update it was given (`handOver`).
+  handedOver(): void
   // The user chose Later.
   dismiss(): void
   // Shows the badge again: the user asked about updates.
@@ -39,9 +45,19 @@ export function createUpdates(options: {
   now: () => number
   // Whether a version found is downloaded at once, rather than offered. Asked each time.
   autoDownload: () => boolean
+  // Whether a downloaded update installs when the app quits. Asked each time.
+  autoInstall: () => boolean
+  // macOS only, null elsewhere: gives the downloaded update to the system's own updater, which
+  // installs it when the app quits and can't be asked not to. So it is given only once it may
+  // install. Answered by `handedOver`, or an 'error' event.
+  handOver: (() => void) | null
+  // Quits the app to install the update. Each window may still ask about unsaved work, and stop it.
+  quit: () => void
+  // Update now failed before the app could quit.
+  onInstallFailed: (state: UpdateState) => void
   onChange: (state: UpdateState) => void
 }): Updates {
-  const { updater, now, autoDownload, onChange } = options
+  const { updater, now, autoDownload, autoInstall, handOver, onChange } = options
   let state: UpdateState = {
     status: 'idle',
     current: options.current,
@@ -50,14 +66,22 @@ export function createUpdates(options: {
     percent: 0,
     error: null,
     checkedAt: null,
-    dismissed: false
+    dismissed: false,
+    installsOnQuit: autoInstall()
   }
+  // How far macOS is with the downloaded update.
+  let system: 'without' | 'taking' | 'has' = 'without'
   // Those waiting for the check under way.
   let waiting: ((state: UpdateState) => void)[] = []
 
   const set = (changes: Partial<UpdateState>): void => {
-    state = { ...state, ...changes }
+    state = { ...state, ...changes, installsOnQuit: system !== 'without' || autoInstall() }
     onChange(state)
+  }
+  const giveToSystem = (): void => {
+    if (!handOver || system !== 'without') return
+    system = 'taking'
+    handOver()
   }
   // The check is over, however it went.
   const settle = (): void => {
@@ -89,15 +113,20 @@ export function createUpdates(options: {
     if (state.status === 'downloading') set({ percent: Math.floor(percent) })
   })
   updater.on('update-downloaded', ({ version }) => {
+    system = 'without'
     set({ status: 'ready', version, percent: 100, dismissed: false })
+    if (autoInstall()) giveToSystem()
   })
   updater.on('error', (error) => {
     // A failed download keeps its version, which says what failed. So does one that was ready:
     // nothing is checked for then, so it is the update itself that failed. macOS takes it in only
     // after 'update-downloaded', and may refuse it. One failure may arrive as several events.
     const checked = state.status === 'checking'
+    const installing = state.status === 'preparing'
+    system = 'without'
     set({ status: 'error', error: error.message, ...(checked && { checkedAt: now() }) })
     settle()
+    if (installing) options.onInstallFailed(state)
   })
 
   return {
@@ -107,7 +136,8 @@ export function createUpdates(options: {
       if (
         state.status === 'available' ||
         state.status === 'downloading' ||
-        state.status === 'ready'
+        state.status === 'ready' ||
+        state.status === 'preparing'
       ) {
         return Promise.resolve(state)
       }
@@ -132,6 +162,29 @@ export function createUpdates(options: {
     },
     download() {
       if (state.status === 'available') startDownload()
+    },
+    install() {
+      if (state.status !== 'ready') return
+      if (!handOver || system === 'has') {
+        options.quit()
+        return
+      }
+      // The windows stay until macOS has the update, so that one it refuses leaves the app open.
+      set({ status: 'preparing', dismissed: false })
+      giveToSystem()
+    },
+    settingsChanged() {
+      if (state.status === 'available' && autoDownload()) startDownload()
+      else if (state.status === 'ready' && autoInstall()) giveToSystem()
+      if (state.installsOnQuit !== (system !== 'without' || autoInstall())) set({})
+    },
+    handedOver() {
+      if (system !== 'taking') return
+      system = 'has'
+      if (state.status !== 'preparing') return
+      // Ready again, for when a window with unsaved work stops the quit.
+      set({ status: 'ready' })
+      options.quit()
     },
     dismiss() {
       if (state.status === 'available' || state.status === 'ready') set({ dismissed: true })

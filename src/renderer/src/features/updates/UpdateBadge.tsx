@@ -10,6 +10,7 @@ import {
 } from '@renderer/components/ui-sdk/popover'
 import { APPEAR } from '@renderer/lib/motion'
 import { useUpdates } from '@renderer/store/updates'
+import { afterDownload } from './words'
 
 const PILL = 'flex h-6 items-center rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap'
 
@@ -27,30 +28,10 @@ export function ReleaseNotes({ version }: { version: string | null }): React.JSX
   )
 }
 
-// A tick box under a question about updates: whether new versions download by themselves.
-export function AutoDownload({
-  checked,
-  onChange
-}: {
-  checked: boolean
-  onChange: (checked: boolean) => void
-}): React.JSX.Element {
-  return (
-    <label className="mt-2 flex items-center gap-1.5 text-[12px]">
-      <input
-        type="checkbox"
-        className="size-3.5 accent-(--accent)"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      Download updates automatically
-    </label>
-  )
-}
-
-// What the user can do about an update: download one on offer (and every later one, if they tick
-// the box), or restart into one downloaded. Either can wait (Later), which hides it until the next
-// launch. `onDone` runs once a choice is made.
+// What the user can do about an update: download one on offer, or restart into one downloaded.
+// Either can wait (Later), which hides it until the next launch. Change preferences opens the
+// settings that say which of this Susun does by itself. `onDone` runs once a button has done its
+// part.
 export function UpdateActions({
   state,
   onDone
@@ -58,23 +39,23 @@ export function UpdateActions({
   state: UpdateState
   onDone?: () => void
 }): React.JSX.Element {
-  const [always, setAlways] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const download = async (): Promise<void> => {
-    if (always) await window.api.settings.set({ downloadUpdates: true })
-    await window.api.updates.download()
-  }
   const act = (action: () => Promise<void>): void => {
     setError(null)
     action().then(onDone, (err: Error) => setError(err.message))
   }
   return (
     <>
-      {state.status === 'available' && <AutoDownload checked={always} onChange={setAlways} />}
       <div className="mt-3 flex justify-end gap-2">
+        <Button
+          className="mr-auto"
+          onClick={() => act(() => window.api.app.openSettings('updates'))}
+        >
+          Change preferences…
+        </Button>
         <Button onClick={() => act(() => window.api.updates.later())}>Later</Button>
         {state.status === 'available' ? (
-          <Button variant="primary" onClick={() => act(download)}>
+          <Button variant="primary" onClick={() => act(() => window.api.updates.download())}>
             Download
           </Button>
         ) : (
@@ -89,7 +70,8 @@ export function UpdateActions({
 }
 
 // The update's pill in a main window's top band: "Update ready" once one has downloaded, which
-// opens what to do about it, and before that how far the download is. With `offer`, also "Update
+// opens what to do about it, before that how far the download is, and after Update now that it is
+// being prepared. With `offer`, also "Update
 // available" for a version found but not downloaded: the workspace has it, so a check never
 // interrupts work there, while the connect screen asks in a card instead (UpdateOffer). Nothing
 // shows otherwise, a failed check included (Settings says why).
@@ -101,6 +83,13 @@ export function UpdateBadge({ offer = false }: { offer?: boolean }): React.JSX.E
     return (
       <span role="status" className={`${PILL} bg-ink/10 text-muted`}>
         Downloading update… {state.percent}%
+      </span>
+    )
+  }
+  if (state.status === 'preparing') {
+    return (
+      <span role="status" className={`${PILL} bg-ink/10 text-muted`}>
+        Preparing update…
       </span>
     )
   }
@@ -124,14 +113,16 @@ function UpdatePill({ state }: { state: UpdateState }): React.JSX.Element {
       >
         {available ? 'Update available' : 'Update ready'}
       </PopoverTrigger>
-      <PopoverContent align="end">
+      <PopoverContent align="end" className="w-92">
         <PopoverTitle>
           Susun {state.version} is {available ? 'available' : 'ready to install'}
         </PopoverTitle>
         <PopoverDescription>
           {available
-            ? 'Download it now, and it installs when you quit Susun.'
-            : 'It installs when you quit Susun. Update now restarts Susun to install it straight away.'}
+            ? afterDownload(state)
+            : state.installsOnQuit
+              ? 'It installs when you quit Susun. Update now restarts Susun to install it straight away.'
+              : 'Update now restarts Susun to install it. Until then, you stay on this version.'}
         </PopoverDescription>
         <ReleaseNotes version={state.version} />
         <UpdateActions state={state} onDone={() => setOpen(false)} />

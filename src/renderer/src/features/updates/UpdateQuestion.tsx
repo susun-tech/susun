@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import type { Settings } from '@shared/types'
 import { Button } from '@renderer/components/ui'
 import { useUpdates } from '@renderer/store/updates'
-import { AutoDownload } from './UpdateBadge'
 
 // The first launch's question, a card in the connect screen's corner: may Susun check for updates?
 // And, with a yes, download what it finds? A no ignores that box. The card
@@ -53,7 +52,15 @@ export function UpdateQuestion(): React.JSX.Element | null {
         one. Nothing about your connections is sent, and nothing downloads until you say so, unless
         you tick the box. You can change this in Settings.
       </p>
-      <AutoDownload checked={download} onChange={setTicked} />
+      <label className="mt-2 flex items-center gap-1.5 text-[12px]">
+        <input
+          type="checkbox"
+          className="size-3.5 accent-(--accent)"
+          checked={download}
+          onChange={(e) => setTicked(e.target.checked)}
+        />
+        Download updates automatically
+      </label>
       <div className="mt-3 flex justify-end gap-2">
         <Button onClick={() => choose(false)}>No</Button>
         <Button variant="primary" onClick={() => choose(true)}>

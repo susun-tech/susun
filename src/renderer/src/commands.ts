@@ -2,7 +2,7 @@ import type { AppCommand } from '@shared/api'
 import { usePalette } from './features/palette/store'
 import { tabAction } from './features/query/editors'
 import { openQueryFile, saveTab } from './features/query/files'
-import { closeTab, settleUnsaved } from './features/workspace/closing'
+import { closeTab, settleWindow } from './features/workspace/closing'
 import { focusPaneContent } from './features/workspace/shortcuts'
 import { keepTabs } from './store/kept'
 import { useSession } from './store/session'
@@ -17,7 +17,7 @@ export async function runCommand(command: AppCommand): Promise<void> {
   const tab = focusedTab(tabs)
   switch (command) {
     case 'close-window':
-      if (await settleUnsaved('close-window')) await window.api.app.closeWindow()
+      if (await settleWindow()) await window.api.app.closeWindow()
       else await window.api.app.cancelClose()
       return
     case 'close-tab':

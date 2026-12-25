@@ -19,6 +19,7 @@ export type ItemId =
   | 'capitals'
   | 'autoUpdate'
   | 'autoDownload'
+  | 'autoInstall'
   | 'version'
   | 'usage'
   | 'aiAccess'
@@ -60,7 +61,13 @@ export const ITEMS: readonly Item[] = [
     id: 'autoDownload',
     section: 'updates',
     title: 'Download updates automatically',
-    words: 'new version release install background'
+    words: 'new version release background'
+  },
+  {
+    id: 'autoInstall',
+    section: 'updates',
+    title: 'Install updates automatically',
+    words: 'new version release quit restart update now'
   },
   {
     id: 'version',

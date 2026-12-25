@@ -50,7 +50,7 @@ test('Reformat lays the script out, and one undo takes it back', async () => {
 
 test('the shortcut reformats only the selection', async () => {
   await type('select 1;\nselect 2;')
-  await page.keyboard.press('ControlOrMeta+ArrowUp')
+  await page.keyboard.press('ControlOrMeta+Home')
   await page.keyboard.press('Shift+ArrowDown')
   await page.keyboard.press('Shift+Alt+f')
   await expect(lines()).toHaveText(['SELECT', '  1;', 'select 2;'])

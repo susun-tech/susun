@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { connectSqlite, launch, makeDatabase, type TestApp } from './app'
+import { connectSqlite, launch, makeDatabase, sqlite, type TestApp } from './app'
 
 // Changing a table's structure, and making a new table, in the Structure view, on SQLite: the SQL
 // shows before it runs, and the database ends up as shown.
@@ -8,8 +7,6 @@ import { connectSqlite, launch, makeDatabase, type TestApp } from './app'
 let t: TestApp
 let page: Page
 let file: string
-
-const SQLITE3 = process.platform === 'darwin' ? '/usr/bin/sqlite3' : 'sqlite3'
 
 test.beforeAll(async () => {
   t = await launch()
@@ -21,9 +18,7 @@ test.afterAll(async () => {
   await t.close()
 })
 
-function sql(query: string): string {
-  return execFileSync(SQLITE3, [file, query], { encoding: 'utf8' }).trim()
-}
+const sql = (query: string): string => sqlite(file, query)
 
 const table = (name: string): Locator =>
   page.getByRole('treeitem', { name: new RegExp(`^${name}\\b`) })

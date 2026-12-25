@@ -1,12 +1,9 @@
-import { execFileSync } from 'node:child_process'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { Server, utils, type Connection } from 'ssh2'
 import type { Api } from '@shared/api'
-import { launch, type TestApp } from './app'
-
-const SQLITE3 = process.platform === 'darwin' ? '/usr/bin/sqlite3' : 'sqlite3'
+import { launch, sqlite, type TestApp } from './app'
 
 // A Postgres connection through an SSH server: a stand-in one this test runs (ssh2's own server),
 // which forwards to the database SUSUN_TEST_POSTGRES names (as in
@@ -141,9 +138,7 @@ test('a saved connection keeps its SSH password encrypted, and its trusted key',
   )
   // On disk, the config has no SSH password, and the secret isn't it in plain text.
   const file = join(t.dir, 'user-data', 'susun.db')
-  const row = execFileSync(SQLITE3, [file, 'select config, hex(ssh_secret) from connections'], {
-    encoding: 'utf8'
-  })
+  const row = sqlite(file, 'select config, hex(ssh_secret) from connections')
   expect(row).toContain('"ssh":{"host":"127.0.0.1"')
   expect(row).not.toContain('"password":"pw"')
   expect(row).not.toContain(Buffer.from('"pw"').toString('hex').toUpperCase())

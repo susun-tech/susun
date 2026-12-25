@@ -1,14 +1,12 @@
-import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import type { AgentStatus } from '@shared/agent'
 import type { Api } from '@shared/api'
-import { expectClosed, launch, makeDatabase, type TestApp } from './app'
+import { expectClosed, launch, makeDatabase, sqlite, type TestApp } from './app'
 
 // A change an AI app asks to make (run_change): it runs only when the user presses Run in the
 // window that asks. On SQLite; src/main/db/runChange.conformance.test.ts runs changes on the
 // servers.
 
-const SQLITE3 = process.platform === 'darwin' ? '/usr/bin/sqlite3' : 'sqlite3'
 const NAME = 'Library'
 
 let t: TestApp
@@ -21,7 +19,7 @@ let nextId = 1
 test.describe.configure({ mode: 'serial' })
 
 // What the file holds, read by another program than the app.
-const inFile = (sql: string): string => execFileSync(SQLITE3, [database, sql]).toString().trim()
+const inFile = (sql: string): string => sqlite(database, sql)
 
 // Calls a tool as an AI app would. An error comes back as its text.
 async function tool(

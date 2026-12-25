@@ -11,7 +11,8 @@ const URL_ = process.env.SUSUN_TEST_POSTGRES
 const admin = URL_ ? new URL(URL_) : undefined
 
 const TABLE = 'susun_e2e_export'
-// A view that takes a millisecond a row, so an export of it is still going when it is cancelled.
+// A view that waits at every twentieth row, a millisecond (some 15 on Windows), so an export of it is
+// still going when it is cancelled.
 const SLOW = 'susun_e2e_slow'
 
 let t: TestApp
@@ -42,7 +43,8 @@ test.beforeAll(async () => {
       `from generate_series(1, 30000) n`
   )
   await asAdmin(
-    `create view ${SLOW} as select n, pg_sleep(0.001)::text as nap from generate_series(1, 200000) n`
+    `create view ${SLOW} as select n, case when n % 20 = 0 then pg_sleep(0.001)::text end as nap ` +
+      `from generate_series(1, 200000) n`
   )
   t = await launch()
   page = t.page

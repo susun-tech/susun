@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
 import type { Api } from '@shared/api'
 import type { Settings } from '@shared/types'
-import { connectSqlite, launch, makeDatabase, settingsIn, type TestApp } from './app'
+import { connectSqlite, launch, makeDatabase, settingsIn, sqlite, type TestApp } from './app'
 
 // The chat panel, against stand-ins for the providers on this machine: one server that speaks
 // both OpenAI's chat completions and Anthropic's messages, as streams. No real key or provider.
@@ -24,7 +23,6 @@ let database: string
 // What the app sent, newest last.
 const requests: { path: string; headers: IncomingMessage['headers']; body: Sent }[] = []
 
-const SQLITE3 = process.platform === 'darwin' ? '/usr/bin/sqlite3' : 'sqlite3'
 const SQL = 'select count(*) as n from books'
 const FAKE_KEY = 'sk-ant-test-not-a-real-key'
 
@@ -305,9 +303,7 @@ test('what a model sends cannot change the database', async () => {
   await expect(panel.getByRole('list', { name: 'What it did' }).last()).toContainText(
     /Ran a query: .+/
   )
-  expect(execFileSync(SQLITE3, [database, 'select count(*) from books']).toString().trim()).toBe(
-    '3'
-  )
+  expect(sqlite(database, 'select count(*) from books')).toBe('3')
 })
 
 // A packaged build ignores SUSUN_ANTHROPIC_URL, so there these two would go to Anthropic itself.
@@ -355,8 +351,7 @@ test('a refused key is said in plain words', async () => {
 })
 
 test('the chat’s model can ask for a change, which runs only if the user says so', async () => {
-  const books = (): string =>
-    execFileSync(SQLITE3, [database, 'select count(*) from books']).toString().trim()
+  const books = (): string => sqlite(database, 'select count(*) from books')
   await set({ chatProvider: 'custom' })
   await page.evaluate(
     (file) =>

@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { connectSqlite, launch, makeDatabase, type TestApp } from './app'
+import { connectSqlite, launch, makeDatabase, sqlite, type TestApp } from './app'
 
 // Previews of a change to the tables, on SQLite: of a table's unsaved edits in the Structure view,
 // and of a script in a query tab, which runs and is rolled back. Neither leaves anything changed.
@@ -8,8 +7,6 @@ import { connectSqlite, launch, makeDatabase, type TestApp } from './app'
 let t: TestApp
 let page: Page
 let file: string
-
-const SQLITE3 = process.platform === 'darwin' ? '/usr/bin/sqlite3' : 'sqlite3'
 
 test.beforeAll(async () => {
   t = await launch()
@@ -21,9 +18,7 @@ test.afterAll(async () => {
   await t.close()
 })
 
-function sql(query: string): string {
-  return execFileSync(SQLITE3, [file, query], { encoding: 'utf8' }).trim()
-}
+const sql = (query: string): string => sqlite(file, query)
 const schema = (): string => sql('select group_concat(sql, char(10)) from sqlite_master')
 
 const box = (name: RegExp): Locator => page.getByRole('group', { name })

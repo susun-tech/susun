@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
@@ -26,8 +26,10 @@ export interface TestApp {
   close: () => Promise<void>
 }
 
-// The packaged app's executable, where `electron-builder --dir` leaves it for this machine.
+// The packaged app's executable, where `electron-builder --dir` leaves it for this machine, or an
+// installed copy's, which SUSUN_E2E_APP names.
 function packagedApp(): string {
+  if (process.env.SUSUN_E2E_APP) return process.env.SUSUN_E2E_APP
   const arch = process.arch
   const file =
     process.platform === 'darwin'
@@ -47,7 +49,8 @@ function packagedApp(): string {
 // `env` adds to the app's environment. `again` is an earlier launch's `dir`, to start a copy that
 // was closed (not with `close`, which deletes it) on the same data.
 export async function launch(env: Record<string, string> = {}, again?: string): Promise<TestApp> {
-  const dir = again ?? mkdtempSync(join(tmpdir(), 'susun-e2e-'))
+  // The temp folder by its full name: Windows may give a short one (RUNNER~1).
+  const dir = again ?? mkdtempSync(join(realpathSync.native(tmpdir()), 'susun-e2e-'))
   const packaged = Boolean(process.env.SUSUN_E2E_PACKAGED)
   const background = test.info().project.use.headless !== false
   const app = await electron.launch({
@@ -83,7 +86,8 @@ export async function launch(env: Record<string, string> = {}, again?: string): 
       // question on screen while closing.
       await dontSave(app).catch(() => {})
       await app.close()
-      rmSync(dir, { recursive: true, force: true })
+      // Windows holds on to the app's files for a moment after it has gone.
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
   }
 }
@@ -102,11 +106,17 @@ async function dontSave(app: ElectronApplication): Promise<void> {
   })
 }
 
+// Runs SQL on a SQLite file with another program than the app, and returns what it printed. On
+// Windows sqlite3 ends its lines with a carriage return too.
+export function sqlite(file: string, sql: string): string {
+  return execFileSync(SQLITE3, [file, sql], { encoding: 'utf8' }).replaceAll('\r\n', '\n').trim()
+}
+
 // A small SQLite database: authors, their books (with a foreign key) and a view. `more` is SQL to
 // run after that.
 export function makeDatabase(dir: string, more = ''): string {
   const file = join(dir, 'library.db')
-  execFileSync(SQLITE3, [
+  sqlite(
     file,
     `create table authors (id integer primary key, name text not null);
      create table books (id integer primary key, title text, author_id integer references authors(id));
@@ -114,7 +124,7 @@ export function makeDatabase(dir: string, more = ''): string {
      insert into authors (name) values ('Ursula K. Le Guin'), ('Octavia E. Butler');
      insert into books (title, author_id) values ('The Dispossessed', 1), ('Kindred', 2), ('Lilith''s Brood', 2);
      ${more}`
-  ])
+  )
   return file
 }
 

@@ -20,6 +20,10 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 - Disconnecting or quitting while a query runs, or with a transaction open, stops it with no prompt (since
   step 21 there's none about unsaved SQL either, which used to come up first; Disconnect's old
   confirmation asked about running queries too).
+- On Windows, found by reading the code (26 Dec 2026), not fixed: the SSH login “SSH agent” only knows
+  Pageant, not Windows' own OpenSSH agent, and probably can't start its helper from inside the installed
+  app's archive; a path pasted from Explorer's Copy as path keeps its quotes and isn't found; and the
+  menu bar is hidden until Alt, so Send Feedback and Support Susun are hard to find.
 - In macOS full screen the traffic lights hide, but the 80 px left for them in the top band stays empty.
 
 ## Decided
@@ -1180,3 +1184,14 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     compatibility level 100 on 2022 refused the old query and passes every test with the new one.
   - Found too, and not fixed: a table with a columnstore index gets a `create ... columnstore index`
     in SQL: Create table that SQL Server refuses (its columns are written as included ones).
+
+- [ ] **23. Susun tried on Windows** — the user's request (26 Dec 2026): open the app and test it on
+      GitHub's Windows machines, since nobody had. `.github/workflows/windows.yml`, on the branch `windows`.
+  - Fixed on the way, found by reading: a second copy on the same data off macOS, Susun left running
+    with only its Settings window open, small windows all titled “Susun”, Zoom Out's shortcut (blocked on
+    every system), New Window from a maximized one, `~\` in a key's or certificate's path.
+  - Query files, on every system: one in UTF-16 opened as garbage, one in another encoding lost its
+    letters when saved, a UTF-8 byte order mark broke the first statement, and an edit turned a file's
+    CRLF line ends into LF.
+  - A Settings button is always in sight (the user's request, the same day).
+  - Not yet run on Windows.

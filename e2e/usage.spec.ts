@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { basename } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import type { Api } from '@shared/api'
@@ -110,7 +111,7 @@ test.describe('where reports can be sent', () => {
     expect(own).toEqual({ app_version: version, platform: `${process.platform}-${process.arch}` })
     expect(event?.options).toEqual({ process_person_profile: false })
     expect(event?.properties['$geoip_disable']).not.toBe(true)
-    expect(sent[0]?.body).not.toContain(t.dir)
+    expect(sent[0]?.body).not.toContain(basename(t.dir))
     expect(sent[0]?.body).not.toContain('authors')
   })
 

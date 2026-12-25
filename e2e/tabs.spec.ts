@@ -144,7 +144,8 @@ test('tabs come back after the app is killed', async () => {
     })
     .toBe(true)
   const gone = new Promise((resolve) => t.app.process().once('exit', resolve))
-  t.app.process().kill('SIGKILL')
+  // By its own number: on Windows Playwright starts the app through a shell, which is `process()`.
+  process.kill(await t.app.evaluate(() => process.pid), 'SIGKILL')
   await gone
   await startAgain()
   await expect(editor()).toHaveText('select 1 as survivor')
@@ -223,6 +224,20 @@ test('a tab on a file has what the file has now, or its own unsaved changes', as
   expect(readFileSync(file, 'utf8')).toBe('select 2')
   await chooseMenu(t.app, 'Save')
   await expect.poll(() => readFileSync(file, 'utf8')).toBe('select 2 + 1')
+
+  // A file with Windows' line ends keeps them when an edit is saved.
+  await disconnect()
+  writeFileSync(file, 'select 2;\r\nselect 2')
+  await connectSqlite(page, database)
+  await editor().click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' + 1')
+  await chooseMenu(t.app, 'Save')
+  await expect.poll(() => readFileSync(file, 'utf8')).toBe('select 2;\r\nselect 2 + 1')
+  await disconnect()
+  writeFileSync(file, 'select 2 + 1')
+  await connectSqlite(page, database)
+  await expect(editor()).toHaveText('select 2 + 1')
 
   // Changed on both sides: the tab keeps its SQL, and Save asks where to rather than write over
   // the file.

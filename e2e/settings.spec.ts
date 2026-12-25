@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launch, settingsIn, type TestApp } from './app'
+import { connectSqlite, launch, makeDatabase, settingsIn, type TestApp } from './app'
 
 let t: TestApp
 test.beforeAll(async () => {
@@ -157,4 +157,25 @@ test('Help > Send Feedback… sends what was typed, and says what goes with it',
   const closed = feedback.waitForEvent('close')
   await feedback.getByRole('button', { name: 'Close' }).click()
   await closed
+})
+
+test('a Settings button is always in sight, on the connect screen and in a workspace', async () => {
+  const { app, page } = t
+  const opens = async (): Promise<void> => {
+    const opened = app.waitForEvent('window')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = await opened
+    await expect(settings.getByRole('tablist', { name: 'Sections' })).toBeVisible()
+    // The window says so too, where it has a title bar.
+    const titles = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((window) => window.getTitle())
+    )
+    expect(titles).toContain('Settings')
+    await settings.close()
+  }
+  const open = app.windows().find((w) => w.url().includes('#settings'))
+  await open?.close()
+  await opens()
+  await connectSqlite(page, makeDatabase(t.dir))
+  await opens()
 })

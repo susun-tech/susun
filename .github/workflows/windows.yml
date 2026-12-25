@@ -1,0 +1,150 @@
+# Opens Susun on Windows: the checks, the end-to-end tests, and the installer, whose app is installed,
+# tested, looked at (.github/windows/look.spec.ts; the pictures are the run's artifacts) and removed.
+# PostgreSQL is the machine's own, started for the tests that need one. SQL Server and MySQL aren't
+# there: their tests are skipped here, and run in release.yml.
+name: Windows
+
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  SQLITE_URL: https://www.sqlite.org/2026/sqlite-tools-win-x64-3550000.zip
+  # As sqlite.org's download page gives it.
+  SQLITE_SHA3: 44f171f4e6a60b71f07863c30047862cf0a0d0dc980e9db2c11bb14ed447d890
+  # The password every one of GitHub's Windows machines has.
+  SUSUN_TEST_POSTGRES: postgres://postgres:root@127.0.0.1:5432/postgres
+
+jobs:
+  checks:
+    name: Lint, types and unit tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      # Prettier wants the files' own line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: .github/windows/postgres.ps1
+        shell: pwsh
+      - run: pnpm exec prettier --check .
+        if: ${{ !cancelled() }}
+      - run: pnpm lint
+        if: ${{ !cancelled() }}
+      - run: pnpm typecheck
+        if: ${{ !cancelled() }}
+      - run: pnpm test
+        if: ${{ !cancelled() }}
+
+  e2e:
+    name: End-to-end tests (${{ matrix.shard }} of 4)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: .github/windows/sqlite.sh
+      - run: .github/windows/postgres.ps1
+        shell: pwsh
+      - run: .github/windows/screen.ps1
+        shell: pwsh
+
+      - run: pnpm exec electron-vite build
+      - run: pnpm exec playwright test --shard=${{ matrix.shard }}/4
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-${{ matrix.shard }}
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  installed:
+    name: The installed app
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: .github/windows/sqlite.sh
+      - run: .github/windows/postgres.ps1
+        shell: pwsh
+      - run: .github/windows/screen.ps1
+        shell: pwsh
+
+      - run: pnpm exec electron-vite build
+      - run: pnpm exec electron-builder --win --publish never
+
+      - run: .github/windows/install.ps1
+        shell: pwsh
+
+      - name: Look at it
+        run: pnpm exec playwright test -c .github/windows
+
+      # What differs in a packaged app, or depends on where it is: its server for AI apps, its files,
+      # its native modules, and starting again.
+      - name: Test it
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm exec playwright test -c playwright.packaged.config.ts
+          again agent change chat connect export.spec settings ssh tabs.spec workspace
+
+      - run: .github/windows/uninstall.ps1
+        if: ${{ !cancelled() }}
+        shell: pwsh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: look
+          path: |
+            look
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7

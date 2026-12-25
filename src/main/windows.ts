@@ -42,8 +42,11 @@ function common(): BrowserWindowConstructorOptions {
   }
 }
 
-// Loads the renderer: the dev server's URL in development, the built file otherwise.
+// Loads the renderer: the dev server's URL in development, the built file otherwise. A main window
+// is titled by its page; the others keep the title they were made with, which off macOS is the only
+// place that says what they are.
 function load(window: BrowserWindow, hash?: string): void {
+  if (hash) window.on('page-title-updated', (e) => e.preventDefault())
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     void window.loadURL(process.env['ELECTRON_RENDERER_URL'] + (hash ? `#${hash}` : ''))
   } else {
@@ -80,9 +83,10 @@ app.on('before-quit', () => {
 })
 
 // Opens a main window on the connect screen: centred, or, for New Window, offset from the window
-// it was opened from, as windows cascade on macOS.
+// it was opened from, as windows cascade on macOS (from where that would be if it weren't maximized,
+// whose size leaves no room for the offset).
 export function createMainWindow(from?: BrowserWindow | null): BrowserWindow {
-  const offset = from && !from.isDestroyed() ? from.getBounds() : null
+  const offset = from && !from.isDestroyed() ? from.getNormalBounds() : null
   const window = new BrowserWindow({
     width: offset?.width ?? 1280,
     height: offset?.height ?? 800,
@@ -102,6 +106,12 @@ export function createMainWindow(from?: BrowserWindow | null): BrowserWindow {
   window.on('closed', () => {
     mainWindows.delete(window)
     if (front === window) front = [...mainWindows].at(-1) ?? null
+    // Off macOS the app ends with its last main window. One of these left open would keep it going
+    // with no way back to a connection.
+    if (!mainWindows.size && process.platform !== 'darwin') {
+      settingsWindow?.close()
+      feedbackWindow?.close()
+    }
   })
   window.on('close', (e) => {
     // A page that crashed or is still loading can't answer.

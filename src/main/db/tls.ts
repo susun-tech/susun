@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
-import { homedir } from 'os'
 import { getCACertificates } from 'tls'
 import type { SslMode, TlsFiles } from '@shared/types'
+import { expandHome } from './home'
 
 export interface TlsOptions {
   rejectUnauthorized: boolean
@@ -19,9 +19,8 @@ const FILE_NAMES: Record<keyof TlsFiles, string> = {
 function readPem(files: TlsFiles | undefined, which: keyof TlsFiles): string | undefined {
   const path = files?.[which]?.trim()
   if (!path) return undefined
-  const full = path === '~' || path.startsWith('~/') ? homedir() + path.slice(1) : path
   try {
-    return readFileSync(full, 'utf8')
+    return readFileSync(expandHome(path), 'utf8')
   } catch (err) {
     throw new Error(`Couldn’t read the ${FILE_NAMES[which]} file: ${(err as Error).message}`)
   }

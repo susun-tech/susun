@@ -125,8 +125,8 @@ export function setAppMenu(): void {
       role: 'window',
       submenu: [
         { role: 'minimize' },
-        { role: 'zoom' },
-        ...(IS_MAC ? [separator, { role: 'front' } as const] : [])
+        // Only macOS has these two.
+        ...(IS_MAC ? [{ role: 'zoom' } as const, separator, { role: 'front' } as const] : [])
       ]
     },
     {

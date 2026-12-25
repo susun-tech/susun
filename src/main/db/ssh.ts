@@ -1,9 +1,9 @@
 import { createHash } from 'crypto'
 import { readFile } from 'fs/promises'
 import { Duplex } from 'stream'
-import { homedir } from 'os'
 import { Client, utils, type ClientChannel, type ConnectConfig } from 'ssh2'
 import type { SshConfig } from '@shared/types'
+import { expandHome } from './home'
 
 // SSH tunnels: a server connection reached through an SSH server, as a bank's databases usually
 // are. A tunnel is one SSH connection, over which each of the database clients' connections is a
@@ -49,10 +49,6 @@ export function fingerprint(key: Buffer): string {
 // How long an SSH server has to answer, and how often a quiet connection is checked.
 const READY_TIMEOUT_MS = 20_000
 const KEEPALIVE_MS = 15_000
-
-function expandHome(path: string): string {
-  return path === '~' || path.startsWith('~/') ? homedir() + path.slice(1) : path
-}
 
 // The ssh2 options for a config: its login, and a check of the server's key against the one
 // trusted before. A server seen for the first time, or with a changed key, is asked about.

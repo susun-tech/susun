@@ -9,12 +9,21 @@ import { setAppMenu } from './menu'
 import icon from '../../resources/icon.png?asset'
 import { startUpdates } from './updates'
 import { startUsage } from './usageReports'
-import { createMainWindow, hasMainWindow, windowBackground } from './windows'
+import { createMainWindow, frontMainWindow, hasMainWindow, windowBackground } from './windows'
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-void app.whenReady().then(() => {
+// macOS keeps an app to one copy by itself. Elsewhere, opening it again would start another on the
+// same data: that one goes at once instead, and the copy already open comes to the front.
+if (process.platform === 'darwin' || app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    const window = frontMainWindow()
+    if (!window) return
+    if (window.isMinimized()) window.restore()
+    window.focus()
+  })
+  void app.whenReady().then(start)
+} else app.quit()
+
+function start(): void {
   // Set app user model id for windows
   electronApp.setAppUserModelId('tech.susun.app')
 
@@ -25,8 +34,9 @@ void app.whenReady().then(() => {
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
+  // Without `zoom` it also takes Zoom Out's shortcut from the View menu.
   app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
+    optimizer.watchWindowShortcuts(window, { zoom: true })
   })
 
   registerIpc()
@@ -50,7 +60,7 @@ void app.whenReady().then(() => {
     // dock icon is clicked and there are no other windows open (the Settings window aside).
     if (!hasMainWindow()) createMainWindow()
   })
-})
+}
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits

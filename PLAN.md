@@ -1202,5 +1202,9 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     branch: it installs, opens, keeps passwords encrypted and uninstalls without leaving its files). The
     first two runs failed on three faults of the tests, none of the app's. Pictures of the window, light and
     dark, look right, and the keyboard shortcuts work.
+  - An update whose installer can't start closed Susun with nothing said (0.9.0 has this too). Fixed the
+    same day, and tried on the installed app there with a real update to a build numbered 99.0.0, served
+    by the test: with the download taken away Susun says so and stays, with one Windows won't run
+    (`spawn UNKNOWN`) it says so and opens again, and the next try updates it and opens it.
   - Not tried: Windows 10 or 11 themselves, a high-DPI screen, SQL Server or MySQL from Windows, an SSH
-    agent, an update from GitHub, the warning Windows shows for an unsigned installer.
+    agent, an update from GitHub itself, an installer another program holds locked, the warning Windows shows for an unsigned installer.

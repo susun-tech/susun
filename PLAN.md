@@ -586,9 +586,9 @@ stdin` format needs psql.
     notarized and stapled (7 minutes). The workflow imports the certificate into a keychain of its
     own (`CSC_KEYCHAIN`): electron-builder's own import (`CSC_LINK`) fails on the runner, giving
     the certificate's password where the keychain's is wanted. The tag `v0.1.0` then made a draft
-    release with the seven installers and `SHA256SUMS.txt`, whose sums match the files. Still to
-    do: publish it (the user, after the maintainer placeholder is replaced); nobody has run the
-    Windows or Linux installers.
+    release with the seven installers and `SHA256SUMS.txt`, whose sums match the files. Every
+    release since has been published this way. Still to do: nobody has run the Windows or Linux
+    installers.
   - Changed (22 Dec 2026, the user's choice): the Mac installers are built, signed and notarized on the
     user's Mac (`pnpm release:mac`, then `pnpm release:mac:upload` adds them to the draft), since GitHub
     can be slow to give a Mac. The workflow builds Windows and Linux only and no longer reads the five
@@ -678,7 +678,7 @@ stdin` format needs psql.
   - Not done: the app's side is tested against a stand-in for the site (unit tests and the e2e
     test), not against the real endpoint, which was still being built. Try a real send once it is
     deployed. The 0.1.0 draft on GitHub was built before this step.
-- [ ] **16. AI access** — the user's choice (9 Dec 2026): AI apps work in Susun over MCP, and later a
+- [x] **16. AI access** — the user's choice (9 Dec 2026): AI apps work in Susun over MCP, and later a
       chat sidebar in the app, with the user able to see what the AI does. One set of actions
       (`src/shared/agent.ts`) serves both. Wanted before 0.1.0.
   - [x] Part 1, read-only: the MCP server (off by default, this machine only, a token), the tools
@@ -988,7 +988,7 @@ stdin` format needs psql.
         (`src/main/usage.ts`, `usageReports.ts`). Turning it off forgets the id. Tested against a
         stand-in server (`e2e/usage.spec.ts`), never PostHog itself.
   - [x] The PostHog project's token is in `USAGE_TOKEN` (`src/main/usage.ts`); the project is on
-        EU Cloud. Not done: a release with it, and one real report seen arriving in PostHog.
+        EU Cloud, and released. Not done: one real report seen arriving in PostHog.
   - [ ] In the PostHog project: turn on “Discard client IP data”, so the address is used for the
         country and not kept. The README doesn't promise this until it is on.
   - Website (its own repo): visits (cookieless) and downloads by country, and a privacy note.

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Susun (called Trowel until 9 Nov 2026) is a desktop database GUI (SQL editor, table browser, JSON row viewer) built with Electron, React 19, TypeScript and Vite via electron-vite. It is a from-scratch rewrite inspired by Beekeeper Studio. The main-process side (database clients, saved connections, the `window.api` IPC), the app shell (connect screen, workspace layout, tabs in split panes), the query tab, the table tab, the Row panel (the selected row as JSON) and ER diagrams exist; packaging is what's left of the plan.
+Susun (called Trowel until 9 Nov 2026) is a desktop database client for PostgreSQL, MySQL, SQL Server and SQLite (SQL editor, table browser, JSON row viewer, ER diagrams, AI chat and access) built with Electron, React 19, TypeScript and Vite via electron-vite. It is a from-scratch rewrite inspired by Beekeeper Studio. It is released (since 0.1.0) for macOS, Windows and Linux; what is still open is in `PLAN.md`.
 
 Build progress, the remaining steps and open decisions are tracked in `PLAN.md`. Read it at the start of a session and tick its checkboxes as steps land. The repo is a git repository on `main`: commit each step as it lands.
 

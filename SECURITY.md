@@ -21,11 +21,14 @@ Fixes go into the latest release only.
   when no keychain is available.
 - A window's page can reach the rest of the app only through a fixed list of functions, and can
   load nothing from the internet.
-- Nothing is sent anywhere unless you start it: an update check you allowed, feedback you
-  pressed Send on, or a message in the AI chat.
+- Nothing is sent anywhere unless you allow it or start it: update checks and anonymous usage
+  reports, each only if you said yes when asked, feedback you pressed Send on, a message in the AI
+  chat, or what an AI app you connected reads.
 - AI access is off until you turn it on, listens on this computer only, needs a token, and runs
   its queries in a read-only session. On a server connection it stays off until you choose
   which account it uses.
+- An AI can ask to change data only on a saved connection where you turned that on. Susun shows you
+  the whole statement in a window of its own, and it runs only if you press Run there.
 
 ## Known limits
 

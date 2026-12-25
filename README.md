@@ -87,11 +87,11 @@ tabs, query history and settings.
 - The **Structure** view lists a table's columns, indexes and foreign keys, and changes them:
   rename, retype or add a column, change what it may hold or its default, change the primary key,
   add or drop an index or a foreign key, or rename the table. **Review SQL…** shows exactly what
-  will run before it runs, and offers to open it in a query tab instead. PostgreSQL and SQLite run
-  it in one transaction, so a failure changes nothing; on SQLite, a change its `ALTER TABLE` can't
-  make rebuilds the table, keeping its rows, indexes and triggers. **New table** (in the Tables
-  header) makes a table the same way, and **SQL: Create table** in a table's menu opens the SQL
-  that makes it.
+  will run before it runs, and offers to open it in a query tab instead. PostgreSQL, SQL Server and
+  SQLite run it in one transaction, so a failure changes nothing; on SQLite, a change its
+  `ALTER TABLE` can't make rebuilds the table, keeping its rows, indexes and triggers. **New
+  table** (in the Tables header) makes a table the same way, and **SQL: Create table** in a table's
+  menu opens the SQL that makes it.
 - Tables with row-level security on are marked **RLS** in the list (PostgreSQL and SQL Server), and
   their Structure view shows each policy: what it applies to, its rule and, on PostgreSQL, the roles
   it is for. To change one, use SQL. On PostgreSQL, **SQL: Create table** includes the policies; on
@@ -133,8 +133,9 @@ tabs, query history and settings.
   table or every table, or drop one, each shown as its SQL (with the password hidden) before it
   runs. SQLite has no server, so it shows its settings and size.
 - A table's right-click menu has **Maintenance**: Analyze, Vacuum and Reindex on PostgreSQL;
-  Analyze, Check, Optimize and Repair on MySQL; Analyze, Check integrity and Reindex on SQLite.
-  Each runs in a query tab, which shows what it reports.
+  Analyze, Check, Optimize and Repair on MySQL; Update statistics, Check and Rebuild indexes on SQL
+  Server; Analyze, Check integrity and Reindex on SQLite. Each runs in a query
+  tab, which shows what it reports.
 
 ### Export and import
 
@@ -248,7 +249,7 @@ See what a change to your tables would do before it happens, as a diagram.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/connect-dark.png">
-  <img src="docs/images/connect-light.png" alt="The connect screen, with saved PostgreSQL, MySQL and SQLite connections on the left and the selected connection's settings on the right">
+  <img src="docs/images/connect-light.png" alt="The connect screen, with saved SQLite, MySQL, PostgreSQL and SQL Server connections on the left and the selected connection's settings on the right: its address, accounts, AI access and SSL">
 </picture>
 
 - PostgreSQL, MySQL (and MariaDB), SQL Server and SQLite.
@@ -267,6 +268,8 @@ See what a change to your tables would do before it happens, as a diagram.
   connection shares one SSH connection. The SSH password and passphrase are saved encrypted, like
   the database password.
 - Saved connections keep their passwords encrypted with the system keychain.
+- Keep several accounts on one connection (**Add another account**) and switch between them from the
+  bar at the bottom of the sidebar, without closing your tabs, to see the database as each user does.
 - Switch to a recent connection from the bar at the bottom of the sidebar.
 - If the server drops the connection, Susun reconnects the next time you run something. It never
   sends a statement twice, and if the lost session held state, such as an open transaction, it
@@ -313,7 +316,7 @@ save your API key and pick a model. You pay the provider for what you use; Susun
 
 The model works through the same tools as an AI app does (below), under the same limits: its queries
 run read-only in a tab named **AI query** where you see them, it reads the SQL in your tabs but not
-their results, and on a PostgreSQL or MySQL connection it reads nothing until the connection's **AI
+their results, and on a connection to a server it reads nothing until the connection's **AI
 access uses** allows it. For a change to your data it puts the SQL in a tab for you to run, or asks
 you first where the connection allows that. What it reads goes to the provider you chose. Your API
 key is kept encrypted on your computer and goes only to that provider. A conversation isn't saved:
@@ -351,8 +354,8 @@ runs in a tab named **AI query**, and the sidebar's **AI activity** view lists e
   the AI's, in a transaction it rolls back, and draw the preview as **Preview** in a query tab
   does (see [Change previews](#change-previews)). Agree only to a script you would be willing to
   run: a rollback doesn't undo what a script does outside the database.
-- **You choose which account it uses.** On a PostgreSQL or MySQL connection, AI apps can read
-  nothing until you say how: the connection form's **AI access uses** is **Not allowed** until
+- **You choose which account it uses.** On a PostgreSQL, MySQL or SQL Server connection, AI apps
+  can read nothing until you say how: the connection form's **AI access uses** is **Not allowed** until
   you pick an account (and the connection must be saved, which is where the choice is kept).
   Best is an account that can only read what the AI should see: add it to the connection (**Add
   another account**) and choose it. The AI's queries, and its reads of tables, views and
@@ -364,7 +367,7 @@ runs in a tab named **AI query**, and the sidebar's **AI activity** view lists e
   database's, so no account can limit them, and you ran and wrote them as yourself. So an AI app
   reads them only when **AI access uses** is **The account you’re connected as** (or on SQLite):
   with an account of its own, it would see through them what that account can't. The **AI activity** view says which account
-  the AI is using, and copies SQL that makes a read-only one on PostgreSQL or MySQL for you to
+  the AI is using, and copies SQL that makes a read-only one on that database for you to
   read and run. You can also choose **The account you’re connected as**. Read-only still stops
   changes to the database's data and structure then, but it can't stop everything an account with
   wide rights may do: a superuser can call functions that read the server's files or end other
@@ -422,8 +425,8 @@ pnpm icons         # remake the app icons from the logo (needs rsvg-convert)
 ```
 
 Susun is built with Electron, React, TypeScript and Vite (electron-vite). The database drivers
-(`pg`, `mysql2`, `better-sqlite3`) run in the main process, and the page reaches them only through a
-small typed API. [`CLAUDE.md`](CLAUDE.md) describes the architecture in detail, and
+(`pg`, `mysql2`, `tedious`, `better-sqlite3`) run in the main process, and the page reaches
+them only through a small typed API. [`CLAUDE.md`](CLAUDE.md) describes the architecture in detail, and
 [`PLAN.md`](PLAN.md) tracks what's done and what's next.
 
 The screenshots use _kedai_ (Malay for "shop"), a made-up online shop selling kopi, kuih, batik and

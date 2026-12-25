@@ -1185,7 +1185,7 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
   - Found too, and not fixed: a table with a columnstore index gets a `create ... columnstore index`
     in SQL: Create table that SQL Server refuses (its columns are written as included ones).
 
-- [ ] **23. Susun tried on Windows** — the user's request (26 Dec 2026): open the app and test it on
+- [x] **23. Susun tried on Windows** — the user's request (26 Dec 2026): open the app and test it on
       GitHub's Windows machines, since nobody had. `.github/workflows/windows.yml`, on the branch `windows`.
   - Fixed on the way, found by reading: a second copy on the same data off macOS, Susun left running
     with only its Settings window open, small windows all titled “Susun”, Zoom Out's shortcut (blocked on
@@ -1194,4 +1194,10 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     letters when saved, a UTF-8 byte order mark broke the first statement, and an edit turned a file's
     CRLF line ends into LF.
   - A Settings button is always in sight (the user's request, the same day).
-  - Not yet run on Windows.
+  - Ran on GitHub's Windows Server 2025 (26 Dec 2026), and all of it passed on the third run: the checks,
+    160 end-to-end tests, and 74 of them again on the installed app (the 0.9.0 installer built from the
+    branch: it installs, opens, keeps passwords encrypted and uninstalls without leaving its files). The
+    first two runs failed on three faults of the tests, none of the app's. Pictures of the window, light and
+    dark, look right, and the keyboard shortcuts work.
+  - Not tried: Windows 10 or 11 themselves, a high-DPI screen, SQL Server or MySQL from Windows, an SSH
+    agent, an update from GitHub, the warning Windows shows for an unsigned installer.

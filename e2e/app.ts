@@ -106,10 +106,12 @@ async function dontSave(app: ElectronApplication): Promise<void> {
   })
 }
 
-// Runs SQL on a SQLite file with another program than the app, and returns what it printed. On
-// Windows sqlite3 ends its lines with a carriage return too.
+// Runs SQL on a SQLite file with another program than the app, and returns what it printed. It
+// waits its turn, as the app does, should the app be writing to the file just then. On Windows
+// sqlite3 ends its lines with a carriage return too.
 export function sqlite(file: string, sql: string): string {
-  return execFileSync(SQLITE3, [file, sql], { encoding: 'utf8' }).replaceAll('\r\n', '\n').trim()
+  const args = ['-cmd', '.timeout 5000', file, sql]
+  return execFileSync(SQLITE3, args, { encoding: 'utf8' }).replaceAll('\r\n', '\n').trim()
 }
 
 // A small SQLite database: authors, their books (with a foreign key) and a view. `more` is SQL to

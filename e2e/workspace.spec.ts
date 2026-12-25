@@ -151,7 +151,8 @@ test("a tab's menu splits, maximizes and closes", async () => {
 test('an ER diagram shows a table and those it links to, or all of them', async () => {
   await table('authors').click({ button: 'right' })
   await item('ER Diagram').click()
-  await expect(page.getByText('2 tables')).toBeVisible()
+  // Hidden where the pane is narrow, as it is inside a Windows window's borders.
+  await expect(page.getByText('2 tables')).toBeAttached()
   await expect(page.getByRole('radio', { name: 'Related', exact: true })).toBeChecked()
   await page.getByText('All tables', { exact: true }).click()
   await expect(page.getByRole('radio', { name: 'All tables', exact: true })).toBeChecked()

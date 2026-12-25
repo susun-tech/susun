@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { Client } from 'pg'
 import type { AgentStatus } from '@shared/agent'
 import type { Api } from '@shared/api'
-import { expectClosed, launch, type TestApp } from './app'
+import { expectClosed, launch, pressIn, type TestApp } from './app'
 
 // The AI's account, which needs a server with accounts: this runs only when SUSUN_TEST_POSTGRES
 // names one (as in src/main/db/readonly.conformance.test.ts), as a login that may create roles.
@@ -411,7 +411,7 @@ test('a change runs as the account AI access uses, which may not be able to make
   await expect(refused.question.getByRole('main')).toContainText(
     'as susun_e2e_ai (the account kept for AI access)'
   )
-  await refused.question.getByRole('button', { name: 'Run', exact: true }).click()
+  await pressIn(refused.question, 'Run')
   expect(await refused.answer).toMatch(/permission denied for table susun_e2e_seen/)
   await expect(refused.question.getByRole('alert')).toContainText('permission denied')
   expect(await rows('susun_e2e_seen')).toBe(0)
@@ -420,7 +420,7 @@ test('a change runs as the account AI access uses, which may not be able to make
   await asAdmin(['grant insert on susun_e2e_seen to susun_e2e_ai'])
   const allowed = await ask('insert into susun_e2e_seen values (1) returning id')
   await expectClosed(refused.question)
-  await allowed.question.getByRole('button', { name: 'Run', exact: true }).click()
+  await pressIn(allowed.question, 'Run')
   expect(await allowed.answer).toMatchObject({ rows: [[1]] })
   expect(await rows('susun_e2e_seen')).toBe(1)
   await asAdmin(['revoke insert on susun_e2e_seen from susun_e2e_ai', 'delete from susun_e2e_seen'])
@@ -449,7 +449,7 @@ test('a change runs as the account AI access uses, which may not be able to make
     },
     [ROLES, PASSWORD] as const
   )
-  await late.question.getByRole('button', { name: 'Run', exact: true }).click()
+  await pressIn(late.question, 'Run')
   expect(await late.answer).toMatch(/Asking for changes isn’t turned on/)
   expect(await rows('susun_e2e_seen')).toBe(0)
 })

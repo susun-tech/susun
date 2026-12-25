@@ -3,7 +3,15 @@ import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
 import type { Api } from '@shared/api'
 import type { Settings } from '@shared/types'
-import { connectSqlite, launch, makeDatabase, settingsIn, sqlite, type TestApp } from './app'
+import {
+  connectSqlite,
+  launch,
+  makeDatabase,
+  pressIn,
+  settingsIn,
+  sqlite,
+  type TestApp
+} from './app'
 
 // The chat panel, against stand-ins for the providers on this machine: one server that speaks
 // both OpenAI's chat completions and Anthropic's messages, as streams. No real key or provider.
@@ -385,7 +393,7 @@ test('the chat’s model can ask for a change, which runs only if the user says 
   expect(books()).toBe('3')
 
   const second = await ask()
-  await second.getByRole('button', { name: 'Don’t Run' }).click()
+  await pressIn(second, 'Don’t Run')
   await expect(panel.getByRole('log')).toContainText('It failed: The user didn’t allow it')
   await expect(panel.getByRole('list', { name: 'What it did' }).last()).toHaveText(
     'Asked to make a change: You didn’t allow it'
@@ -393,7 +401,7 @@ test('the chat’s model can ask for a change, which runs only if the user says 
   expect(books()).toBe('3')
 
   const third = await ask()
-  await third.getByRole('button', { name: 'Run', exact: true }).click()
+  await pressIn(third, 'Run')
   await expect.poll(books).toBe('0')
   // What the model is told of it.
   const told = (): string => openAiResult(requests.at(-1)?.body as Sent) ?? ''

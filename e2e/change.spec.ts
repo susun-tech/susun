@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { AgentStatus } from '@shared/agent'
 import type { Api } from '@shared/api'
-import { expectClosed, launch, makeDatabase, sqlite, type TestApp } from './app'
+import { expectClosed, launch, makeDatabase, pressIn, sqlite, type TestApp } from './app'
 
 // A change an AI app asks to make (run_change): it runs only when the user presses Run in the
 // window that asks. On SQLite; src/main/db/runChange.conformance.test.ts runs changes on the
@@ -60,9 +60,6 @@ async function ask(
   await question.getByRole('button', { name: 'Don’t Run' }).waitFor()
   return { question, answer }
 }
-
-const press = (question: Page, name: string): Promise<void> =>
-  question.getByRole('button', { name, exact: true }).click()
 
 async function connect(): Promise<void> {
   await page.getByText(NAME, { exact: true }).click()
@@ -131,7 +128,7 @@ test('a change runs once the user presses Run, and what they see is what runs', 
   await expect(question.getByRole('button', { name: 'Don’t Run' })).toBeFocused()
   expect(inFile('select title from books where id = 2')).toBe('Kindred')
 
-  await press(question, 'Run')
+  await pressIn(question, 'Run')
   expect(await answer).toMatchObject({ rowsChanged: 1 })
   await expectClosed(question)
   expect(inFile('select title from books where id = 2')).toBe('Kindred (1979)')
@@ -165,7 +162,7 @@ test('the AI app’s answer begins at once, while the user is still being asked'
   expect(response.headers.get('content-type')).toBe('text/event-stream')
   const question = await opened
   expect(inFile('select title from books where id = 2')).toBe('Kindred (1979)')
-  await press(question, 'Run')
+  await pressIn(question, 'Run')
   const events = await response.text()
   expect(events).toMatch(/^event: message\ndata: \{.*"id":"streamed".*\}\n\n$/)
   expect(events).toContain('rowsChanged')
@@ -174,7 +171,7 @@ test('the AI app’s answer begins at once, while the user is still being asked'
 
 test('a no, in any of its ways, runs nothing', async () => {
   const no: [string, (question: Page) => Promise<unknown>][] = [
-    ['Don’t Run', (question) => press(question, 'Don’t Run')],
+    ['Don’t Run', (question) => pressIn(question, 'Don’t Run')],
     ['Escape', (question) => question.keyboard.press('Escape')],
     // What the title bar's close button does.
     [
@@ -258,10 +255,10 @@ test('a long statement can be run only once its end has been in view', async () 
 
 test('a change that fails is explained to the user, and to the AI without row values', async () => {
   const { question, answer } = await ask("insert into authors (id, name) values (1, 'x')")
-  await press(question, 'Run')
+  await pressIn(question, 'Run')
   expect(await answer).toMatch(/UNIQUE constraint failed/)
   await expect(question.getByRole('alert')).toContainText('UNIQUE constraint failed')
-  await press(question, 'Close')
+  await pressIn(question, 'Close')
   await expectClosed(question)
 })
 
@@ -272,12 +269,12 @@ test('unsaved changes in a table it names are mentioned', async () => {
   await page.keyboard.press('Enter')
   const { question, answer } = await ask('alter table books add column pages integer')
   await expect(question.getByRole('main')).toContainText('You have unsaved changes in books.')
-  await press(question, 'Don’t Run')
+  await pressIn(question, 'Don’t Run')
   await answer
   // Not for a table it doesn't name.
   const other = await ask('delete from authors where id = 99')
   await expect(other.question.getByRole('main')).not.toContainText('unsaved')
-  await press(other.question, 'Don’t Run')
+  await pressIn(other.question, 'Don’t Run')
   await other.answer
   await page.getByRole('button', { name: 'Discard', exact: true }).click()
 })
@@ -304,7 +301,7 @@ test('the AI activity view lists what was asked for and what came of it', async 
 
 test('Stop Asking refuses every later one until the next connection', async () => {
   const { question, answer } = await ask('delete from books')
-  await press(question, 'Stop Asking')
+  await pressIn(question, 'Stop Asking')
   expect(await answer).toMatch(/doesn’t want to be asked/)
   await expectClosed(question)
   expect(await tool('run_change', { sql: 'delete from books' })).toMatch(/doesn’t want to be asked/)
@@ -315,7 +312,7 @@ test('Stop Asking refuses every later one until the next connection', async () =
   await page.getByRole('menuitem', { name: /^Disconnect/ }).click()
   await connect()
   const again = await ask('delete from books where id = 3')
-  await press(again.question, 'Run')
+  await pressIn(again.question, 'Run')
   expect(await again.answer).toMatchObject({ rowsChanged: 1 })
   expect(inFile('select count(*) from books')).toBe('2')
 })

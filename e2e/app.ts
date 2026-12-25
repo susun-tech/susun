@@ -148,6 +148,19 @@ export async function expectClosed(window: Page, message?: string): Promise<void
   await expect.poll(() => window.isClosed(), { message }).toBe(true)
 }
 
+// Presses a button that may close its window. The window can be gone before the click is reported
+// done, which Playwright then calls a failure: it was pressed all the same, and what came of it is
+// for the test to check.
+export async function pressIn(window: Page, name: string): Promise<void> {
+  await window
+    .getByRole('button', { name, exact: true })
+    .click()
+    .catch((err: Error) => {
+      const pressed = err.message.includes('performing click action')
+      if (!pressed || !err.message.includes('has been closed')) throw err
+    })
+}
+
 // The app's settings, read through the page's window.api.
 export function settingsIn(page: Page): Promise<Settings> {
   return page.evaluate(() => (window as unknown as { api: Api }).api.settings.get())

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Api } from '@shared/api'
 import { chooseMenu, connectSqlite, launch, makeDatabase, settingsIn, type TestApp } from './app'
@@ -619,4 +621,70 @@ test('an install that fails once the windows have closed opens one again, and sa
   } finally {
     await t.close()
   }
+})
+
+test.describe('an install that fails as the app quits', () => {
+  // Makes the update ready with `install` in place of the library's, presses Update now, and gives
+  // what was said once the app has gone.
+  async function failAfter(
+    t: TestApp,
+    install: (electron: typeof Electron.CrossProcessExports) => void
+  ): Promise<string> {
+    const { app, page } = t
+    const said = join(t.dir, 'said.txt')
+    await app.evaluate(({ app, dialog }, said) => {
+      const { appendFileSync } = process.getBuiltinModule('fs')
+      dialog.showErrorBox = (title, content) => appendFileSync(said, `${title}: ${content}\n`)
+      app.relaunch = () => appendFileSync(said, 'opens again\n')
+    }, said)
+    await page.getByRole('button', { name: 'Yes' }).click()
+    await emit(t, 'update-available', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Download' }).click()
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await app.evaluate(install)
+    await page.getByRole('button', { name: 'Update ready' }).click()
+    const closed = app.waitForEvent('close')
+    await page.getByRole('button', { name: 'Update now' }).click()
+    await closed
+    return readFileSync(said, 'utf8')
+  }
+  const told = (why: string): string =>
+    `Susun couldn’t update to 9.9.9: ${why}\n\nSusun will open again.\nopens again\n`
+  let t: TestApp
+  test.beforeEach(async () => {
+    t = await launchUpdatable()
+  })
+  test.afterEach(async () => {
+    await t.close()
+  })
+
+  test('says why, and Susun opens again', async () => {
+    test.skip(process.platform === 'darwin', 'macOS quits the app once it is sure of the update')
+    // The library learns of it after it has let go, and quits the app all the same.
+    const said = await failAfter(t, ({ app }) => {
+      const { updater } = globalThis as Globals
+      updater.quitAndInstall = () => {
+        queueMicrotask(() => updater.emit('error', new Error('spawn EPERM')))
+        setImmediate(() => app.quit())
+      }
+    })
+    expect(said).toBe(told('spawn EPERM'))
+  })
+
+  test('does so with the library itself, which would have Windows open the file', async () => {
+    test.skip(process.platform !== 'win32', 'only Windows starts an installer so')
+    const said = await failAfter(t, () => {
+      const { updater } = globalThis as Globals
+      Object.assign(updater, {
+        downloadedUpdateHelper: {
+          file: 'C:\\gone\\setup.exe',
+          packageFile: null,
+          downloadedFileInfo: { isAdminRightsRequired: false }
+        }
+      })
+      // The library's own, in place of launchUpdatable's.
+      Reflect.deleteProperty(updater, 'quitAndInstall')
+    })
+    expect(said).toBe(told('spawn C:\\gone\\setup.exe ENOENT'))
+  })
 })

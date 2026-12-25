@@ -24,6 +24,9 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
   Pageant, not Windows' own OpenSSH agent, and probably can't start its helper from inside the installed
   app's archive; a path pasted from Explorer's Copy as path keeps its quotes and isn't found; and the
   menu bar is hidden until Alt, so Send Feedback and Support Susun are hard to find.
+- On Windows, from what Untai's tests found, not tried in Susun (26 Dec 2026): Windows shutting down ends
+  the app without letting it ask, so unsaved changes to a table's rows or structure are lost (query tabs
+  are kept a second after each change); and Ctrl+= doesn't zoom in, only Ctrl and +.
 - In macOS full screen the traffic lights hide, but the 80 px left for them in the top band stays empty.
 
 ## Decided

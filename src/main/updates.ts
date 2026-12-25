@@ -4,6 +4,7 @@
 // Updates…. A new version is offered, and downloads when the user chooses to, or by itself if they
 // have asked for that (`downloadUpdates`). It installs when the app quits, or only when they choose
 // Update now (`installUpdates` off); the app never restarts unasked.
+import { closeSync, openSync, readSync } from 'fs'
 import {
   app,
   autoUpdater as systemUpdater,
@@ -27,6 +28,10 @@ const MAC = process.platform === 'darwin'
 let updates: Updates | null = null
 // The app is quitting to install the update, at the user's word.
 let installing = false
+// The library has been told to install it, and is about to quit the app itself.
+let handedOver = false
+// Where the library put the update it downloaded.
+let downloaded: string | null = null
 
 function send(state: UpdateState): void {
   const channel: keyof AppEvents = 'app:updateChanged'
@@ -49,6 +54,20 @@ export function updateState(): UpdateState {
   )
 }
 
+// Has the library report an installer that Windows won't start. It would otherwise try again, by its
+// error's code: as an administrator, which Susun's installer never needs to be, or by leaving Windows
+// to open the file. It learns nothing of how either goes, and quits the app meanwhile. An error with
+// no code it reports.
+function reportFailedStarts(): void {
+  type Spawn = (cmd: string, ...rest: unknown[]) => Promise<boolean>
+  const library = autoUpdater as unknown as { spawnLog: Spawn }
+  const spawnLog = library.spawnLog.bind(autoUpdater)
+  library.spawnLog = (...command) =>
+    spawnLog(...command).catch((err: Error) => {
+      throw new Error(err.message)
+    })
+}
+
 // Starts the updater, and its checks if the user has turned them on: now and every six hours.
 export function startUpdates(): void {
   if (!SUPPORTED) return
@@ -59,6 +78,7 @@ export function startUpdates(): void {
   // Elsewhere the library installs as the app quits, but only if this was on when the update was
   // downloaded, so it is left on until then ('will-quit').
   autoUpdater.autoInstallOnAppQuit = !MAC
+  if (process.platform === 'win32') reportFailedStarts()
   const started = createUpdates({
     updater: {
       checkForUpdates: () => autoUpdater.checkForUpdates(),
@@ -81,6 +101,7 @@ export function startUpdates(): void {
     onChange: send
   })
   updates = started
+  autoUpdater.on('update-downloaded', ({ downloadedFile }) => (downloaded = downloadedFile))
   // The library listens too, and first, so it knows by now that the system has the update.
   if (MAC) systemUpdater.on('update-downloaded', () => started.handedOver())
 
@@ -159,7 +180,31 @@ export function cancelInstall(): void {
   installing = false
 }
 
+// Why the file can't be opened, or null if it can.
+function unreadable(file: string): string | null {
+  try {
+    const opened = openSync(file, 'r')
+    try {
+      readSync(opened, Buffer.alloc(1))
+    } finally {
+      closeSync(opened)
+    }
+    return null
+  } catch (err) {
+    return (err as Error).message
+  }
+}
+
 app.on('will-quit', (event) => {
+  if (handedOver) {
+    // The library's own quit. On Windows it comes whether or not the installer could be started, and
+    // the library then takes no second try until the app has started again.
+    const { status, version, error } = updateState()
+    if (status !== 'error') return
+    dialog.showErrorBox(`Susun couldn’t update to ${version}`, `${error}\n\nSusun will open again.`)
+    app.relaunch()
+    return
+  }
   if (!installing) {
     if (updates && !MAC) autoUpdater.autoInstallOnAppQuit = updates.state().installsOnQuit
     return
@@ -167,10 +212,25 @@ app.on('will-quit', (event) => {
   installing = false
   // The library quits the app itself once the installer is under way, and starts the new version.
   event.preventDefault()
-  autoUpdater.quitAndInstall()
+  // An antivirus may have taken or locked the file since. Found out now, the app needn't start again.
+  // (macOS has a copy of its own by now.)
+  const why = !MAC && downloaded ? unreadable(downloaded) : null
+  if (why) {
+    autoUpdater.emit(
+      'error',
+      new Error(
+        `The downloaded installer can’t be opened. An antivirus may have removed or locked it.\n\n${why}`
+      )
+    )
+  } else {
+    // On macOS it quits the app only once the system says so, which may yet fail.
+    handedOver = !MAC
+    autoUpdater.quitAndInstall()
+  }
   // It has already failed, and the app stays: a deb's password prompt was dismissed, say.
   const state = updateState()
   if (state.status !== 'error') return
+  handedOver = false
   reopenAfterQuit()
   sayInstallFailed(state)
 })

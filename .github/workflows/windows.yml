@@ -125,7 +125,7 @@ jobs:
         shell: pwsh
 
       - name: Look at it
-        run: pnpm exec playwright test -c .github/windows
+        run: pnpm exec playwright test -c .github/windows look
 
       # What differs in a packaged app, or depends on where it is: its server for AI apps, its files,
       # its native modules, and starting again.
@@ -134,6 +134,14 @@ jobs:
         run: >-
           pnpm exec playwright test -c playwright.packaged.config.ts
           again agent change chat connect export.spec settings ssh tabs.spec workspace
+
+      # Last, since it leaves the newer version installed.
+      - name: Update it
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec electron-builder --win --publish never \
+            -c.extraMetadata.version=99.0.0 -c.directories.output=dist/newer
+          pnpm exec playwright test -c .github/windows update --output test-results/update
 
       - run: .github/windows/uninstall.ps1
         if: ${{ !cancelled() }}

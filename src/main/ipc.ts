@@ -186,8 +186,8 @@ const unsaved = new WeakMap<WebContents, Unsaved>()
 export function wouldLoseWork(contents: WebContents): boolean {
   const { tables, queries } = unsaved.get(contents) ?? { tables: false, queries: false }
   // What a page that crashed had unsaved is gone already.
-  if (contents.isCrashed() || !getSettings().askToSaveQueries) return false
-  if (tables || !queries) return tables
+  if (contents.isCrashed()) return false
+  if (tables || !queries || !getSettings().askToSaveQueries) return tables
   const open = [...openConnections.values()].find((o) => o.owner === contents)
   return !(open?.tabsKept && mayKeepTabs(open))
 }
@@ -959,8 +959,7 @@ type AppHandlersApi = Omit<
 >
 
 const appHandlers: Handlers<AppHandlersApi> = {
-  async confirmSave(event, titles, reason) {
-    if (!getSettings().askToSaveQueries) return 'discard'
+  async confirmSave(event, titles, reason, sqlOnly) {
     const one = titles.length === 1
     const what = one ? `“${titles[0]}”` : `${titles.length} tabs`
     const when =
@@ -987,11 +986,11 @@ const appHandlers: Handlers<AppHandlersApi> = {
       buttons: choices.map((c) => labels[c]),
       defaultId: 0,
       cancelId: choices.indexOf('cancel'),
-      checkboxLabel: 'Don’t ask again',
+      ...(sqlOnly && { checkboxLabel: 'Don’t ask again' }),
       noLink: true
     })
     const choice = choices[response] ?? 'cancel'
-    if (checkboxChecked && choice !== 'cancel') setSettings({ askToSaveQueries: false })
+    if (sqlOnly && checkboxChecked && choice !== 'cancel') setSettings({ askToSaveQueries: false })
     return choice
   },
   openSettings: async (_event, section) =>

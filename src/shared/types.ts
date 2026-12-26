@@ -203,7 +203,7 @@ export function isSettingsSection(value: unknown): value is SettingsSection {
 export interface Settings {
   // Before a query tab with unsaved SQL closes, ask whether to save it: closed on its own, or, where
   // its SQL isn't kept (`keepTabs`), by disconnecting, closing the window or quitting. The prompt's
-  // "Don't ask again" turns this off.
+  // "Don't ask again" turns this off. Changes to a table are asked about either way.
   askToSaveQueries: boolean
   // Keep each connection's open tabs, with their unsaved SQL (src/main/kept.ts), so that they come
   // back when it is next connected to. Turning it off forgets those kept.

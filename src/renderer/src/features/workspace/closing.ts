@@ -1,4 +1,4 @@
-import type { CloseReason, Unsaved } from '@shared/api'
+import type { CloseReason, SaveChoice, Unsaved } from '@shared/api'
 import { isDirty, saveTab } from '@renderer/features/query/files'
 import { endSession } from '@renderer/features/query/run'
 import { hasEdits, saveEdits } from '@renderer/features/table/edits'
@@ -52,15 +52,30 @@ async function oneAtATime(ask: () => Promise<boolean>): Promise<boolean> {
   }
 }
 
-// Closes a tab and its session, first asking whether to save a query tab's unsaved SQL (unless the
-// user turned that off in Settings). Resolves to whether it closed: not if the user cancelled, or
-// chose Save and then cancelled the Save dialog.
+// Which of the tabs to ask about before they close: those with unsaved changes, but not a query
+// tab's SQL if the user turned that off in Settings. Changes to a table are always asked about.
+async function toAskAbout(tabs: Tab[]): Promise<Tab[]> {
+  const unsaved = tabs.filter(isUnsaved)
+  if (!unsaved.some((t) => t.type === 'query')) return unsaved
+  const { askToSaveQueries } = await window.api.settings.get()
+  return askToSaveQueries ? unsaved : unsaved.filter((t) => t.type !== 'query')
+}
+
+const confirmSave = (tabs: Tab[], reason: CloseReason): Promise<SaveChoice> =>
+  window.api.app.confirmSave(
+    tabs.map((t) => t.title),
+    reason,
+    tabs.every((t) => t.type === 'query')
+  )
+
+// Closes a tab and its session, first asking whether to save what is unsaved in it. Resolves to
+// whether it closed: not if the user cancelled, or chose Save and then cancelled the Save dialog.
 export function closeTab(connectionId: string, tabId: string): Promise<boolean> {
   return oneAtATime(async () => {
     const tab = useTabs.getState().tabs.find((t) => t.id === tabId)
     if (!tab) return false
-    if (isUnsaved(tab)) {
-      const choice = await window.api.app.confirmSave([tab.title], 'close-tab')
+    if ((await toAskAbout([tab])).length > 0) {
+      const choice = await confirmSave([tab], 'close-tab')
       if (choice === 'cancel') return false
       if (choice === 'save' && !(await saveChanges(tab))) return false
     }
@@ -73,12 +88,9 @@ export function closeTab(connectionId: string, tabId: string): Promise<boolean> 
 // Asks once about all the tabs with unsaved changes, and saves them if the user chooses Save All,
 // showing each one as its Save dialog opens. Resolves to whether the tabs may close.
 async function settle(tabs: Tab[], reason: CloseReason): Promise<boolean> {
-  const dirty = tabs.filter(isUnsaved)
+  const dirty = await toAskAbout(tabs)
   if (dirty.length === 0) return true
-  const choice = await window.api.app.confirmSave(
-    dirty.map((t) => t.title),
-    reason
-  )
+  const choice = await confirmSave(dirty, reason)
   if (choice !== 'save') return choice === 'discard'
   for (const tab of dirty) {
     useTabs.getState().activate(tab.id)

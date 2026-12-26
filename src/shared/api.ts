@@ -407,9 +407,9 @@ export interface AppEvents {
 
 export interface AppApi {
   // Asks whether to save the tabs with these titles before they close, in a native dialog
-  // with Save, Don't Save and Cancel, and a "Don't ask again" checkbox that turns the setting off.
-  // Resolves to 'discard' without asking if the setting is off.
-  confirmSave(titles: string[], reason: CloseReason): Promise<SaveChoice>
+  // with Save, Don't Save and Cancel. With `sqlOnly` (they are all query tabs) it has a "Don't ask
+  // again" checkbox, which turns the setting off; changes to a table are always asked about.
+  confirmSave(titles: string[], reason: CloseReason, sqlOnly: boolean): Promise<SaveChoice>
   // Tells the app what the window has unsaved, whenever that changes: Windows shutting down wants to
   // know at once whether it may (src/main/windows.ts).
   setUnsaved(unsaved: Unsaved): Promise<void>

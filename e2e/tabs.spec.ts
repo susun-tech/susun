@@ -30,14 +30,16 @@ test.afterEach(async () => {
 })
 
 // From now on, message boxes are answered with the button `answer` names (else the first), and
-// kept for `asked`.
+// kept for `asked`, with whether each could be told not to ask again for `couldStop`.
 async function watchDialogs(answer = 'Don’t Save'): Promise<void> {
   await t.app.evaluate(({ dialog }, answer) => {
-    const global = globalThis as unknown as { asked: string[] }
+    const global = globalThis as unknown as { asked: string[]; couldStop: boolean[] }
     global.asked = []
+    global.couldStop = []
     dialog.showMessageBox = ((...args: unknown[]) => {
-      const { message, buttons = [] } = args.at(-1) as { message: string; buttons?: string[] }
+      const { message, buttons = [], checkboxLabel } = args.at(-1) as Electron.MessageBoxOptions
       global.asked.push(message)
+      global.couldStop.push(checkboxLabel === 'Don’t ask again')
       return Promise.resolve({
         response: Math.max(0, buttons.indexOf(answer)),
         checkboxChecked: false
@@ -47,6 +49,8 @@ async function watchDialogs(answer = 'Don’t Save'): Promise<void> {
 }
 const asked = (): Promise<string[]> =>
   t.app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)
+const couldStop = (): Promise<boolean[]> =>
+  t.app.evaluate(() => (globalThis as unknown as { couldStop: boolean[] }).couldStop)
 
 // Starts the app again on the same data and connects to the same database, once this copy is gone.
 async function startAgain(): Promise<void> {
@@ -174,6 +178,42 @@ test('changed rows aren’t kept, so leaving still asks about them', async () =>
   await expect(tab('Query 1')).toBeVisible()
   await expect(page.getByRole('gridcell', { name: 'Kindred' })).toBeVisible()
   await expect(page.getByText('1 row changed')).toHaveCount(0)
+})
+
+test('turning off the question about SQL doesn’t turn it off for changed rows', async () => {
+  const setToNull = async (): Promise<void> => {
+    await page.getByRole('treeitem', { name: /^books/ }).dblclick()
+    await page.getByRole('gridcell', { name: 'Kindred' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Set to NULL' }).click()
+    await expect(page.getByText('1 row changed')).toBeVisible()
+  }
+  const close = async (name: string | RegExp): Promise<void> => {
+    await tab(name).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Close', exact: false }).first().click()
+  }
+  await watchDialogs('Cancel')
+  await api(page, { keepTabs: false })
+  await newQuery('select 1')
+  await close('Query 1')
+  await expect.poll(asked).toEqual(['Do you want to save the changes to “Query 1”?'])
+  await setToNull()
+  await close(/books/)
+  await expect.poll(asked).toHaveLength(2)
+  // Only the question about SQL can be turned off.
+  expect(await couldStop()).toEqual([true, false])
+
+  await api(page, { askToSaveQueries: false })
+  await watchDialogs('Cancel')
+  await close(/books/)
+  await expect.poll(asked).toEqual(['Do you want to save the changes to “books”?'])
+  await expect(page.getByText('1 row changed')).toBeVisible()
+  // Leaving asks about the rows alone, and saves them alone; the SQL goes without a question.
+  await watchDialogs('Save')
+  await disconnect()
+  expect(await asked()).toEqual([
+    'Do you want to save the changes to “books” before disconnecting?'
+  ])
+  expect(sqlite(database, 'select count(*) from books where title is null')).toBe('1')
 })
 
 test('with the setting off, leaving asks about SQL and nothing comes back', async () => {
@@ -354,6 +394,13 @@ test.describe('Windows shutting down', () => {
     await expect
       .poll(asked)
       .toEqual(['Do you want to save the changes to “Query 1” before quitting?'])
+
+    // Changed rows hold it up whatever that setting says.
+    await api(page, { askToSaveQueries: false })
+    await rename('Kindred', 'Fledgling')
+    await watchDialogs('Cancel')
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect.poll(asked).toEqual([QUESTION])
   })
 
   test('is held up by another window’s changes', async () => {

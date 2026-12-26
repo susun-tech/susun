@@ -126,7 +126,7 @@ const api: Api = {
     stopChange: () => invoke('agent:stopChange')
   },
   app: {
-    confirmSave: (titles, reason) => invoke('app:confirmSave', titles, reason),
+    confirmSave: (titles, reason, sqlOnly) => invoke('app:confirmSave', titles, reason, sqlOnly),
     setUnsaved: (unsaved) => invoke('app:setUnsaved', unsaved),
     closeWindow: () => invoke('app:closeWindow'),
     cancelClose: () => invoke('app:cancelClose'),

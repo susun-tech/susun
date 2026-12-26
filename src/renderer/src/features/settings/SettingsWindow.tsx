@@ -141,8 +141,8 @@ export function SettingsWindow(): React.JSX.Element {
                     Ask to save a query tab’s SQL before closing it
                     <span className="mt-0.5 block text-[12px] text-muted">
                       {settings?.keepTabs === false
-                        ? 'Also when disconnecting, closing the window or quitting. When this is off, SQL that isn’t saved to a file is discarded without asking.'
-                        : 'Disconnecting, closing the window or quitting doesn’t ask, since the tabs come back. When this is off, closing a tab discards SQL that isn’t saved to a file.'}
+                        ? 'Also when disconnecting, closing the window or quitting. When this is off, SQL that isn’t saved to a file is discarded without asking. Changes to a table are always asked about.'
+                        : 'Disconnecting, closing the window or quitting doesn’t ask, since the tabs come back. When this is off, closing a tab discards SQL that isn’t saved to a file. Changes to a table are always asked about.'}
                     </span>
                   </span>
                   <Switch

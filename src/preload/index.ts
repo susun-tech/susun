@@ -127,6 +127,7 @@ const api: Api = {
   },
   app: {
     confirmSave: (titles, reason) => invoke('app:confirmSave', titles, reason),
+    setUnsaved: (unsaved) => invoke('app:setUnsaved', unsaved),
     closeWindow: () => invoke('app:closeWindow'),
     cancelClose: () => invoke('app:cancelClose'),
     onCommand: (listener) => listen('app:command', listener),

@@ -82,6 +82,36 @@ app.on('before-quit', () => {
   askedToQuit = null
 })
 
+let wouldLoseWork: (contents: WebContents) => boolean = () => false
+
+// `check` says whether a window has work that would be lost if the app ended now.
+export function setUnsavedCheck(check: typeof wouldLoseWork): void {
+  wouldLoseWork = check
+}
+
+// The quit under way began with Windows shutting down.
+let sessionEnding = false
+
+// Whether Windows may be about to shut down, though the user may have called that off since. Nothing
+// that mustn't be cut short may start as the app goes.
+export function isSessionEnding(): boolean {
+  return sessionEnding
+}
+
+// Windows shutting down, restarting or signing out asks each window whether it may, wants the answer
+// at once, and then ends the app with no quit event. If work would be lost it is told no, and the app
+// quits the usual way, asking about that work. Windows meanwhile says which apps hold it up, where the
+// user can go back to answer or shut down anyway, and goes on by itself once those apps have gone.
+function askBeforeSessionEnds(window: BrowserWindow): void {
+  window.on('query-session-end', (event) => {
+    if (![...mainWindows].some((w) => !w.isDestroyed() && wouldLoseWork(w.webContents))) return
+    event.preventDefault()
+    sessionEnding = true
+    // Once Windows has its answer. A quit already asking goes on as it is.
+    if (!askedToQuit) setImmediate(() => app.quit())
+  })
+}
+
 // Opens a main window on the connect screen: centred, or, for New Window, offset from the window
 // it was opened from, as windows cascade on macOS (from where that would be if it weren't maximized,
 // whose size leaves no room for the offset).
@@ -102,6 +132,7 @@ export function createMainWindow(from?: BrowserWindow | null): BrowserWindow {
   window.on('focus', () => {
     front = window
   })
+  askBeforeSessionEnds(window)
   window.on('ready-to-show', () => window.show())
   window.on('closed', () => {
     mainWindows.delete(window)
@@ -160,6 +191,7 @@ export function allowClose(contents: WebContents): void {
 
 // The page's user cancelled closing its window: a quit waiting on it stops.
 export function cancelClose(contents: WebContents): void {
+  sessionEnding = false
   quitAfterClose.delete(contents)
   if (askedToQuit === contents) {
     askedToQuit = null
@@ -170,6 +202,7 @@ export function cancelClose(contents: WebContents): void {
 // A quit that had closed every window didn't happen after all (the update it was for failed to
 // install): opens one again, whose close is only its own.
 export function reopenAfterQuit(): void {
+  sessionEnding = false
   quitting = false
   askedToQuit = null
   createMainWindow()

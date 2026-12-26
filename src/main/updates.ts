@@ -17,7 +17,7 @@ import type { AppEvents } from '@shared/api'
 import type { UpdateState } from '@shared/types'
 import { getSettings, onSettingsChanged } from './settings'
 import { createUpdates, type Updates } from './updater'
-import { reopenAfterQuit } from './windows'
+import { isSessionEnding, reopenAfterQuit } from './windows'
 
 // SUSUN_UPDATES=1 turns the updater on in an unpackaged app, for the end-to-end tests (which stand
 // in for the library's checks) and for trying it against a `dev-app-update.yml`.
@@ -203,6 +203,11 @@ app.on('will-quit', (event) => {
     if (status !== 'error') return
     dialog.showErrorBox(`Susun couldn’t update to ${version}`, `${error}\n\nSusun will open again.`)
     app.relaunch()
+    return
+  }
+  if (isSessionEnding()) {
+    // Windows could cut the installer short. The update is offered again the next time.
+    autoUpdater.autoInstallOnAppQuit = false
     return
   }
   if (!installing) {

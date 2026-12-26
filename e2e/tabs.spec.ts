@@ -2,7 +2,15 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Api } from '@shared/api'
-import { chooseMenu, connectSqlite, launch, makeDatabase, type TestApp } from './app'
+import {
+  chooseMenu,
+  connectSqlite,
+  launch,
+  makeDatabase,
+  mayShutDown,
+  sqlite,
+  type TestApp
+} from './app'
 
 // The tabs left open on a connection come back when it is next connected to. Each test starts with
 // a copy of the app connected to a fresh database, on data of its own.
@@ -284,4 +292,80 @@ test('tabs left on a connection before it was saved come back once it is', async
   await expect(page.getByText(/^Saved “/)).toBeVisible()
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(editor()).toHaveText('select 1 as early')
+})
+
+test.describe('Windows shutting down', () => {
+  const cell = (name: string, on = page): Locator => on.getByRole('gridcell', { name, exact: true })
+
+  // Changes a book's title in its table's tab, and leaves it unsaved.
+  async function rename(from: string, to: string, on = page): Promise<void> {
+    await on.getByRole('treeitem', { name: /^books/ }).dblclick()
+    await cell(from, on).dblclick()
+    await on.keyboard.press('ControlOrMeta+a')
+    await on.keyboard.type(to)
+    await on.keyboard.press('Enter')
+    await expect(on.getByText('1 row changed')).toBeVisible()
+  }
+  const titles = (): string => sqlite(database, 'select title from books order by id')
+  const QUESTION = 'Do you want to save the changes to “books” before quitting?'
+
+  test('waits for the user to answer about changed rows, which Save then saves', async () => {
+    await rename('Kindred', 'Fledgling')
+    await watchDialogs('Cancel')
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect.poll(asked).toEqual([QUESTION])
+    // Cancel keeps the window and the change, and the next shutdown is asked about too.
+    await expect(page.getByText('1 row changed')).toBeVisible()
+    expect(titles()).toContain('Kindred')
+
+    await watchDialogs('Save')
+    const gone = t.app.waitForEvent('close')
+    expect(await mayShutDown(t.app)).toBe(false)
+    await gone
+    expect(titles()).toContain('Fledgling')
+    await startAgain()
+  })
+
+  test('isn’t held up by SQL that comes back, or once the changes are saved', async () => {
+    expect(await mayShutDown(t.app)).toBe(true)
+    await newQuery('select 1 as kept')
+    const susunDb = join(t.dir, 'user-data', 'susun.db')
+    await expect
+      .poll(() => sqlite(susunDb, 'select tabs from kept_tabs'))
+      .toContain('select 1 as kept')
+    expect(await mayShutDown(t.app)).toBe(true)
+
+    await rename('Kindred', 'Fledgling')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    // Saved, and read again.
+    await expect(cell('Fledgling')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    expect(await mayShutDown(t.app)).toBe(true)
+    expect(await asked()).toEqual([])
+  })
+
+  test('is held up by SQL that wouldn’t come back, unless the user asked not to be asked', async () => {
+    await api(page, { keepTabs: false, askToSaveQueries: false })
+    await newQuery('select 1 as lost')
+    expect(await mayShutDown(t.app)).toBe(true)
+    await api(page, { askToSaveQueries: true })
+    await watchDialogs('Cancel')
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect
+      .poll(asked)
+      .toEqual(['Do you want to save the changes to “Query 1” before quitting?'])
+  })
+
+  test('is held up by another window’s changes', async () => {
+    const opened = t.app.waitForEvent('window')
+    await chooseMenu(t.app, 'New Window')
+    const second = await opened
+    await connectSqlite(second, database)
+    await rename('Kindred', 'Fledgling', second)
+    await watchDialogs('Cancel')
+    // Windows asks the first window, which has nothing to lose.
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect.poll(asked).toEqual([QUESTION])
+    await expect(second.getByText('1 row changed')).toBeVisible()
+  })
 })

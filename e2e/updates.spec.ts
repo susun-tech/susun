@@ -1,8 +1,16 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Api } from '@shared/api'
-import { chooseMenu, connectSqlite, launch, makeDatabase, settingsIn, type TestApp } from './app'
+import {
+  chooseMenu,
+  connectSqlite,
+  launch,
+  makeDatabase,
+  mayShutDown,
+  settingsIn,
+  type TestApp
+} from './app'
 
 // The updater's UI, in an app that may update itself (SUSUN_UPDATES; the tests run it unpackaged).
 // Nothing reaches the network: the update library's check is replaced, and the tests send its
@@ -687,4 +695,53 @@ test.describe('an install that fails as the app quits', () => {
     })
     expect(said).toBe(told('spawn C:\\gone\\setup.exe ENOENT'))
   })
+})
+
+test('an update isn’t installed as Windows shuts down, even one the user asked for', async () => {
+  const t = await launchUpdatable()
+  const { app, page } = t
+  await page.evaluate(() =>
+    (window as unknown as { api: Api }).api.settings.set({ checkForUpdates: true, keepTabs: false })
+  )
+  await connectSqlite(page, makeDatabase(t.dir))
+  await page
+    .getByRole('button', { name: /^New query/ })
+    .first()
+    .click()
+  await page.locator('.cm-content[contenteditable=true]:visible').click()
+  await page.keyboard.type('select 1')
+
+  // The question about the query stays up until the test answers it.
+  await app.evaluate(({ app, dialog }) => {
+    const globals = globalThis as Globals & { answer?: () => void }
+    dialog.showMessageBox = ((...args: unknown[]) => {
+      const { buttons = [] } = args.at(-1) as { buttons?: string[] }
+      return new Promise((resolve) => {
+        globals.answer = () =>
+          resolve({ response: buttons.indexOf('Don’t Save'), checkboxChecked: false })
+      })
+    }) as unknown as typeof dialog.showMessageBox
+    app.on('quit', () => {
+      console.log(`installs:${globals.installs},${globals.updater.autoInstallOnAppQuit}`)
+    })
+  })
+  let quit = ''
+  app.process().stdout?.on('data', (chunk: Buffer) => {
+    quit += /installs:.*/.exec(chunk.toString())?.[0] ?? ''
+  })
+  await emit(t, 'update-available', { version: '9.9.9' })
+  await page.getByRole('button', { name: 'Update available' }).click()
+  await page.getByRole('button', { name: 'Download' }).click()
+  await emit(t, 'update-downloaded', { version: '9.9.9' })
+  await page.getByRole('button', { name: 'Update ready' }).click()
+  await page.getByRole('button', { name: 'Update now' }).click()
+  const isAsking = (): Promise<boolean> => app.evaluate(() => 'answer' in globalThis)
+  await expect.poll(isAsking).toBe(true)
+
+  expect(await mayShutDown(app)).toBe(false)
+  const gone = app.waitForEvent('close')
+  await app.evaluate(() => (globalThis as { answer?: () => void }).answer?.())
+  await gone
+  await expect.poll(() => quit).toBe('installs:0,false')
+  rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })

@@ -2,14 +2,20 @@ import { app, nativeTheme, BrowserWindow } from 'electron'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { startAgent } from './agent/server'
 import { setHostKeyCheck } from './db/ssh'
-import { registerIpc } from './ipc'
+import { registerIpc, wouldLoseWork } from './ipc'
 import { followKeepTabs } from './kept'
 import { askToTrustHost, sshHostKeys } from './sshHosts'
 import { setAppMenu } from './menu'
 import icon from '../../resources/icon.png?asset'
 import { startUpdates } from './updates'
 import { startUsage } from './usageReports'
-import { createMainWindow, frontMainWindow, hasMainWindow, windowBackground } from './windows'
+import {
+  createMainWindow,
+  frontMainWindow,
+  hasMainWindow,
+  setUnsavedCheck,
+  windowBackground
+} from './windows'
 
 // macOS keeps an app to one copy by itself. Elsewhere, opening it again would start another on the
 // same data: that one goes at once instead, and the copy already open comes to the front.
@@ -40,6 +46,7 @@ function start(): void {
   })
 
   registerIpc()
+  setUnsavedCheck(wouldLoseWork)
   followKeepTabs()
   setHostKeyCheck(sshHostKeys, askToTrustHost)
   setAppMenu()

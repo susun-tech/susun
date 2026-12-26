@@ -358,6 +358,12 @@ export interface AgentApi {
 export type CloseReason = 'close-tab' | 'disconnect' | 'switch' | 'close-window'
 
 // The answer to the save prompt. When the user has turned the prompt off, it is 'discard'.
+// What a window has unsaved: changes to a table's rows or structure, and SQL in query tabs.
+export interface Unsaved {
+  tables: boolean
+  queries: boolean
+}
+
 export type SaveChoice = 'save' | 'discard' | 'cancel'
 
 // What the app menu (or the main process) asks the focused window's page to do.
@@ -404,6 +410,9 @@ export interface AppApi {
   // with Save, Don't Save and Cancel, and a "Don't ask again" checkbox that turns the setting off.
   // Resolves to 'discard' without asking if the setting is off.
   confirmSave(titles: string[], reason: CloseReason): Promise<SaveChoice>
+  // Tells the app what the window has unsaved, whenever that changes: Windows shutting down wants to
+  // know at once whether it may (src/main/windows.ts).
+  setUnsaved(unsaved: Unsaved): Promise<void>
   // Closes this window without asking again, and carries on quitting if quitting is what closed it.
   closeWindow(): Promise<void>
   // The user cancelled closing this window: stops a quit that was waiting on it.

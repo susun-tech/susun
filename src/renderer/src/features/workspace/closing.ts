@@ -1,4 +1,4 @@
-import type { CloseReason } from '@shared/api'
+import type { CloseReason, Unsaved } from '@shared/api'
 import { isDirty, saveTab } from '@renderer/features/query/files'
 import { endSession } from '@renderer/features/query/run'
 import { hasEdits, saveEdits } from '@renderer/features/table/edits'
@@ -11,6 +11,19 @@ import { useTabs, type Tab } from '@renderer/store/tabs'
 export function isUnsaved(tab: Tab): boolean {
   if (tab.type === 'diagram' || tab.type === 'server') return false
   return tab.type === 'query' ? isDirty(tab) : hasEdits(tab) || tab.design !== undefined
+}
+
+// Tells the app what the window has unsaved, as that changes.
+export function followUnsaved(): void {
+  let told: Unsaved = { tables: false, queries: false }
+  useTabs.subscribe(({ tabs }) => {
+    const dirty = tabs.filter(isUnsaved)
+    const queries = dirty.some((t) => t.type === 'query')
+    const tables = dirty.some((t) => t.type !== 'query')
+    if (tables === told.tables && queries === told.queries) return
+    told = { tables, queries }
+    void window.api.app.setUnsaved(told)
+  })
 }
 
 // Saves it: the SQL to its file, or the rows to the table. Resolves to whether it did. A change

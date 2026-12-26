@@ -12,6 +12,7 @@ import { listenForExports } from './features/export/exports'
 import { listenForImports } from './features/import/imports'
 import { FeedbackWindow } from './features/feedback/FeedbackWindow'
 import { SettingsWindow } from './features/settings/SettingsWindow'
+import { followUnsaved } from './features/workspace/closing'
 import { FRAMELESS } from './platform'
 import { followTabs } from './store/kept'
 import { useSession } from './store/session'
@@ -37,6 +38,7 @@ if (!page) {
   listenForExports()
   listenForImports()
   followTabs(() => useSession.getState().session)
+  followUnsaved()
 }
 followUpdates()
 

@@ -188,3 +188,36 @@ export async function chooseMenu(app: ElectronApplication, label: string): Promi
     click({}, BrowserWindow.getAllWindows()[0])
   }, label)
 }
+
+const WM_QUERYENDSESSION = 0x11
+
+// Asks the app's oldest window whether Windows may shut down, and says what it answered: on Windows
+// with the message Windows itself sends, elsewhere with the event Electron makes of that.
+export async function mayShutDown(app: ElectronApplication): Promise<boolean> {
+  if (process.platform !== 'win32') {
+    return app.evaluate(({ BrowserWindow }) => {
+      let may = true
+      const event = { reasons: ['shutdown'], preventDefault: () => (may = false) }
+      const oldest = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id)[0]
+      ;(oldest as NodeJS.EventEmitter).emit('query-session-end', event)
+      return may
+    })
+  }
+  const handle = await app.evaluate(({ BrowserWindow }) => {
+    const oldest = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id)[0]
+    return oldest.getNativeWindowHandle().readBigUInt64LE().toString()
+  })
+  const script = `$ProgressPreference = 'SilentlyContinue'
+Add-Type -Namespace Susun -Name Messages -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(
+  IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr answer);
+'@
+$answer = [IntPtr]::Zero
+$sent = [Susun.Messages]::SendMessageTimeoutW([IntPtr]${handle}, ${WM_QUERYENDSESSION}, [IntPtr]::Zero, [IntPtr]::Zero, 0, 10000, [ref]$answer)
+if ($sent -eq [IntPtr]::Zero) { 'no answer' } else { "answered $answer" }`
+  const encoded = Buffer.from(script, 'utf16le').toString('base64')
+  const args = ['-NoProfile', '-EncodedCommand', encoded]
+  const said = execFileSync('powershell', args, { encoding: 'utf8' }).trim()
+  if (said !== 'answered 0' && said !== 'answered 1') throw new Error(`Susun gave ${said}`)
+  return said === 'answered 1'
+}

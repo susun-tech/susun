@@ -33,6 +33,7 @@ import type {
   SettingsApi,
   SqlFile,
   TabsApi,
+  Unsaved,
   UpdatesApi
 } from '@shared/api'
 import {
@@ -135,6 +136,8 @@ interface OpenConnection {
   key: string
   // Its window's set of kept tabs, once it has one (kept.ts).
   keptId?: string
+  // They are kept as they last were.
+  tabsKept?: boolean
   client: ReconnectingClient
   owner: WebContents
   sessions: Set<string>
@@ -170,6 +173,23 @@ async function savedAiAccess(open: OpenConnection): Promise<{
 const openConnections = new Map<string, OpenConnection>()
 const openSessions = new Map<string, OpenSession>()
 const watchedOwners = new WeakSet<WebContents>()
+
+// Whether the connection's tabs may be kept: not once it is deleted, from another window's connect
+// screen, since nothing would connect to it again.
+function mayKeepTabs(open: OpenConnection): boolean {
+  return getSettings().keepTabs && !(open.savedId && !isSaved(open.savedId))
+}
+
+const unsaved = new WeakMap<WebContents, Unsaved>()
+
+// Whether a window would lose work that the user is to be asked about, if the app ended now.
+export function wouldLoseWork(contents: WebContents): boolean {
+  const { tables, queries } = unsaved.get(contents) ?? { tables: false, queries: false }
+  if (!getSettings().askToSaveQueries) return false
+  if (tables || !queries) return tables
+  const open = [...openConnections.values()].find((o) => o.owner === contents)
+  return !(open?.tabsKept && mayKeepTabs(open))
+}
 
 // An in-memory SQLite database exists only in one connection.
 function isInMemory(config: ConnectionConfig): boolean {
@@ -748,9 +768,9 @@ const tabs: Handlers<TabsApi> = {
   },
   async keep(event, connectionId, layout) {
     const open = openConnections.get(connectionId)
-    if (!open || !getSettings().keepTabs) return false
-    // Deleted since, from another window's connect screen: nothing would connect to it again.
-    if (open.savedId && !isSaved(open.savedId)) return false
+    if (!open) return false
+    open.tabsKept = false
+    if (!mayKeepTabs(open)) return false
     // Taking the tabs back lets a window write to their files, so only those it may already.
     const picked = pickedFiles.get(event.sender)
     if (layout && !keptFiles(layout).every((path) => picked?.has(path))) {
@@ -758,6 +778,7 @@ const tabs: Handlers<TabsApi> = {
     }
     open.keptId ??= randomUUID()
     keepTabs(open.key, open.keptId, layout)
+    open.tabsKept = true
     return true
   }
 }
@@ -973,6 +994,9 @@ const appHandlers: Handlers<AppHandlersApi> = {
   },
   openSettings: async (_event, section) =>
     openSettingsWindow(isSettingsSection(section) ? section : undefined),
+  setUnsaved: async (event, { tables, queries }) => {
+    unsaved.set(event.sender, { tables, queries })
+  },
   closeWindow: async (event) => allowClose(event.sender),
   cancelClose: async (event) => {
     cancelClose(event.sender)

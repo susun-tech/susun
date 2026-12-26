@@ -1191,7 +1191,8 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     in SQL: Create table that SQL Server refuses (its columns are written as included ones).
 
 - [x] **23. Susun tried on Windows** — the user's request (26 Dec 2026): open the app and test it on
-      GitHub's Windows machines, since nobody had. `.github/workflows/windows.yml`, on the branch `windows`.
+      GitHub's Windows machines, since nobody had. `.github/workflows/windows.yml`, on the branch
+      `windows` at first, and on every push to `main` since.
   - Fixed on the way, found by reading: a second copy on the same data off macOS, Susun left running
     with only its Settings window open, small windows all titled “Susun”, Zoom Out's shortcut (blocked on
     every system), New Window from a maximized one, `~\` in a key's or certificate's path.

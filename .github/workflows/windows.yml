@@ -1,19 +1,21 @@
 # Opens Susun on Windows: the checks, the end-to-end tests, and the installer, whose app is installed,
 # tested, looked at (.github/windows/look.spec.ts; the pictures are the run's artifacts) and removed.
 # PostgreSQL is the machine's own, started for the tests that need one. SQL Server and MySQL aren't
-# there: their tests are skipped here, and run in release.yml.
+# there: their tests are skipped here, and run in release.yml. It checks every push to main, and the
+# branch `windows`, where a change can be tried on Windows before it goes there.
 name: Windows
 
 on:
   push:
-    branches: [windows]
+    branches: [main, windows]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to `windows` replaces the run before it; each commit on main keeps its own.
 concurrency:
-  group: windows-${{ github.ref }}
+  group: windows-${{ github.ref_name == 'main' && github.sha || github.ref_name }}
   cancel-in-progress: true
 
 defaults:
@@ -27,9 +29,11 @@ env:
   # The password every one of GitHub's Windows machines has.
   SUSUN_TEST_POSTGRES: postgres://postgres:root@127.0.0.1:5432/postgres
 
+# In a copy of this repo it runs only by hand: these machines may cost its owner money.
 jobs:
   checks:
     name: Lint, types and unit tests
+    if: github.repository == 'susun-tech/susun' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -59,6 +63,7 @@ jobs:
 
   e2e:
     name: End-to-end tests (${{ matrix.shard }} of 4)
+    if: github.repository == 'susun-tech/susun' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
@@ -97,6 +102,7 @@ jobs:
 
   installed:
     name: The installed app
+    if: github.repository == 'susun-tech/susun' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:

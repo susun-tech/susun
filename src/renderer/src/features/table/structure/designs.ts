@@ -108,6 +108,11 @@ export function newTable(type: DbType, schema?: string): EditedTable {
   }
 }
 
+// Whether the design is still what New table opens with, so there is nothing in it to lose.
+export function isBlank(type: DbType, design: EditedTable): boolean {
+  return JSON.stringify(design) === JSON.stringify(newTable(type, design.table.schema))
+}
+
 // A name not taken yet: `base`, else `base_2`, `base_3`, ...
 export function freeName(base: string, taken: string[]): string {
   const used = new Set(taken.map((n) => n.toLowerCase()))

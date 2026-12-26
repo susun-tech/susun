@@ -2,28 +2,53 @@ import type { CloseReason, SaveChoice, Unsaved } from '@shared/api'
 import { isDirty, saveTab } from '@renderer/features/query/files'
 import { endSession } from '@renderer/features/query/run'
 import { hasEdits, saveEdits } from '@renderer/features/table/edits'
+import { isBlank } from '@renderer/features/table/structure/designs'
 import { keepTabs } from '@renderer/store/kept'
 import { useSession } from '@renderer/store/session'
 import { useTabs, type Tab } from '@renderer/store/tabs'
 
 // Whether closing the tab would lose something: a query tab's unsaved SQL, or a table tab's
-// changed rows or structure. A diagram has nothing to lose.
+// changed rows or structure. A diagram has nothing to lose, nor has a new table not begun.
 export function isUnsaved(tab: Tab): boolean {
   if (tab.type === 'diagram' || tab.type === 'server') return false
-  return tab.type === 'query' ? isDirty(tab) : hasEdits(tab) || tab.design !== undefined
+  if (tab.type === 'query') return isDirty(tab)
+  if (hasEdits(tab)) return true
+  if (!tab.design) return false
+  const type = useSession.getState().session?.type
+  return !(tab.creating && type && isBlank(type, tab.design))
 }
 
-// Tells the app what the window has unsaved, as that changes.
+// The field a table's cell is being typed in, if it is this element.
+const cellField = (element: EventTarget | null): HTMLElement | null =>
+  element instanceof HTMLElement && element.closest('.ag-cell-editor') ? element : null
+
+// Ends the typing in a table's cell, which makes what was typed one of the tab's changes. Clicking
+// elsewhere does that too, but a shortcut or the window closing leaves the field as it is.
+function finishCell(): void {
+  cellField(document.activeElement)?.blur()
+}
+
+// Tells the app what the window has unsaved, as that changes. A value still being typed in a cell
+// counts, though it may turn out to be the one the cell had.
 export function followUnsaved(): void {
   let told: Unsaved = { tables: false, queries: false }
-  useTabs.subscribe(({ tabs }) => {
-    const dirty = tabs.filter(isUnsaved)
+  let typing = false
+  const tell = (): void => {
+    const dirty = useTabs.getState().tabs.filter(isUnsaved)
     const queries = dirty.some((t) => t.type === 'query')
-    const tables = dirty.some((t) => t.type !== 'query')
+    const tables = typing || dirty.some((t) => t.type !== 'query')
     if (tables === told.tables && queries === told.queries) return
     told = { tables, queries }
     void window.api.app.setUnsaved(told)
-  })
+  }
+  useTabs.subscribe(tell)
+  const type = (now: boolean) => (e: Event) => {
+    if (typing === now || !cellField(e.target)) return
+    typing = now
+    tell()
+  }
+  document.addEventListener('input', type(true))
+  document.addEventListener('focusout', type(false))
 }
 
 // Saves it: the SQL to its file, or the rows to the table. Resolves to whether it did. A change
@@ -72,6 +97,7 @@ const confirmSave = (tabs: Tab[], reason: CloseReason): Promise<SaveChoice> =>
 // whether it closed: not if the user cancelled, or chose Save and then cancelled the Save dialog.
 export function closeTab(connectionId: string, tabId: string): Promise<boolean> {
   return oneAtATime(async () => {
+    finishCell()
     const tab = useTabs.getState().tabs.find((t) => t.id === tabId)
     if (!tab) return false
     if ((await toAskAbout([tab])).length > 0) {
@@ -104,6 +130,7 @@ async function settle(tabs: Tab[], reason: CloseReason): Promise<boolean> {
 // user cancelled, or chose Save and then cancelled a Save dialog.
 export function closeTabs(connectionId: string, tabIds: string[]): Promise<boolean> {
   return oneAtATime(async () => {
+    finishCell()
     const tabs = useTabs.getState().tabs.filter((t) => tabIds.includes(t.id))
     if (!(await settle(tabs, 'close-tab'))) return false
     for (const tab of tabs) {
@@ -140,6 +167,7 @@ export function settleWindow(): Promise<boolean> {
 // don't, since the table may have changed by then. Resolves to whether the tabs may close.
 export function settleUnsaved(reason: Exclude<CloseReason, 'close-tab'>): Promise<boolean> {
   return oneAtATime(async () => {
+    finishCell()
     const { session } = useSession.getState()
     const kept = session !== null && (await keepTabs(session))
     const { tabs } = useTabs.getState()
@@ -148,4 +176,17 @@ export function settleUnsaved(reason: Exclude<CloseReason, 'close-tab'>): Promis
     if (kept) await keepTabs(session)
     return true
   })
+}
+
+// `settleUnsaved` for leaving the connection for one that took a while to connect. The user may
+// have a prompt up by then, which it waits for rather than taking it as a Cancel, or have left the
+// connection, when there is nothing to ask and it resolves to false.
+export async function settleSwitch(connectionId: string): Promise<boolean> {
+  const here = (): boolean => useSession.getState().session?.connectionId === connectionId
+  while (asking) {
+    await asking.catch(() => false)
+    // What the answer was for, such as disconnecting, happens first.
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+  return here() && (await settleUnsaved('switch')) && here()
 }

@@ -357,13 +357,13 @@ export interface AgentApi {
 // Why tabs with unsaved changes are about to close.
 export type CloseReason = 'close-tab' | 'disconnect' | 'switch' | 'close-window'
 
-// The answer to the save prompt. When the user has turned the prompt off, it is 'discard'.
 // What a window has unsaved: changes to a table's rows or structure, and SQL in query tabs.
 export interface Unsaved {
   tables: boolean
   queries: boolean
 }
 
+// The answer to the save prompt.
 export type SaveChoice = 'save' | 'discard' | 'cancel'
 
 // What the app menu (or the main process) asks the focused window's page to do.

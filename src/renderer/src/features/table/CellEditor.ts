@@ -46,6 +46,9 @@ export class CellEditor implements ICellEditorComp<unknown, string> {
   afterGuiAttached(): void {
     if (!this.params.cellStartedEdit) return
     this.input.focus()
+    // The key that replaces the value was typed before the field was there, so say so here
+    // (`followUnsaved` listens).
+    if (this.opened === null) this.input.dispatchEvent(new Event('input', { bubbles: true }))
     // F2 and a typed key leave the caret at the end; anything else selects the value.
     if (this.opened === null || this.params.eventKey === 'F2') {
       this.input.setSelectionRange(this.input.value.length, this.input.value.length)

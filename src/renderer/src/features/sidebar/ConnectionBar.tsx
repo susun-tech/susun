@@ -72,6 +72,11 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
     void switchAccount(account).finally(() => setSwitchingTo(null))
   }
 
+  const onSwitchConnection = (target: SavedConnection): void => {
+    setSwitchingTo(target.name)
+    void switchConnection(target).finally(() => setSwitchingTo(null))
+  }
+
   const loadOthers = (): void => {
     window.api.connections.list().then(
       (saved) => {
@@ -184,7 +189,8 @@ export function ConnectionBar({ session }: { session: Session }): React.JSX.Elem
               {others?.map((c) => (
                 <MenuItem
                   key={c.id}
-                  onSelect={() => void switchConnection(c, () => setSwitchingTo(c.name))}
+                  disabled={switchingTo !== null}
+                  onSelect={() => onSwitchConnection(c)}
                 >
                   <DbMark type={c.config.type} className="mx-1" />
                   <span className="truncate">{c.name}</span>

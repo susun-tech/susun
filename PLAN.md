@@ -20,6 +20,8 @@ Architecture and conventions are in `CLAUDE.md`; this file is the order of work.
 - Disconnecting or quitting while a query runs, or with a transaction open, stops it with no prompt (since
   step 21 there's none about unsaved SQL either, which used to come up first; Disconnect's old
   confirmation asked about running queries too).
+- Found by reading the code (26 Dec 2026), not fixed: a window closed while it is connecting leaves that
+  connection open until Susun quits (`connect` in `ipc.ts` doesn't look whether its window is still there).
 - On Windows, found by reading the code (26 Dec 2026), not fixed: the SSH login “SSH agent” only knows
   Pageant, not Windows' own OpenSSH agent, and probably can't start its helper from inside the installed
   app's archive; a path pasted from Explorer's Copy as path keeps its quotes and isn't found; and the
@@ -406,9 +408,9 @@ stdin` format needs psql.
       clears the history after a second click.
     - The connection bar: the name and type; its menu opens upward with Disconnect, Edit connection, and
       Switch connection, a submenu of the other saved connections, most recently used first, and All
-      connections…. Switching asks about unsaved SQL ("before switching connections"), connects to the
-      other one first, so there's no blank moment, and on failure opens the connect screen on its form with
-      the error. Edit connection disconnects and opens the form (with the saved connection selected).
+      connections…. Switching connects to the other one first, so there's no blank moment, then (since
+      26 Dec 2026, as the tabs can be changed meanwhile) asks about unsaved SQL ("before switching
+      connections"), and on failure opens the connect screen on its form with the error. Edit connection disconnects and opens the form (with the saved connection selected).
     - Main process: migration 3 (`connections.last_used`, `query_files`, `query_history`), `library.ts`,
       `api.history`, and `api.files.list/readSql/forget`; `api.db.connect` takes the saved connection's id.
     - The top bar keeps only the row panel button.

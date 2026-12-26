@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Api } from '@shared/api'
@@ -216,6 +217,173 @@ test('turning off the question about SQL doesn’t turn it off for changed rows'
   expect(sqlite(database, 'select count(*) from books where title is null')).toBe('1')
 })
 
+// Types a book's new title in its table's tab, and leaves the field open.
+async function typeTitle(from: string, to: string): Promise<void> {
+  await page.getByRole('treeitem', { name: /^books/ }).dblclick()
+  await page.getByRole('gridcell', { name: from, exact: true }).dblclick()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type(to)
+}
+
+test('a value still being typed in a cell is asked about too', async () => {
+  await watchDialogs('Cancel')
+  await typeTitle('Kindred', 'Fledgling')
+  // As the shortcuts do, which leave the field as it is.
+  await chooseMenu(t.app, 'Close Tab')
+  await expect.poll(asked).toEqual(['Do you want to save the changes to “books”?'])
+  await expect(page.getByText('1 row changed')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await typeTitle('Kindred', 'Fledgling')
+  await watchDialogs('Save')
+  const gone = t.app.waitForEvent('close')
+  await t.app.evaluate(({ app }) => app.quit()).catch(() => {})
+  await gone
+  expect(sqlite(database, 'select title from books order by id')).toContain('Fledgling')
+})
+
+test('a new table is asked about once there is something in it', async () => {
+  const newTable = (): Promise<void> => page.getByRole('button', { name: 'New table' }).click()
+  await watchDialogs('Cancel')
+  await newTable()
+  await chooseMenu(t.app, 'Close Tab')
+  await expect(tab('New table')).toHaveCount(0)
+  expect(await asked()).toEqual([])
+
+  await newTable()
+  await page.getByLabel('Table name').fill('tags')
+  await chooseMenu(t.app, 'Close Tab')
+  await expect.poll(asked).toEqual(['Do you want to save the changes to “New table”?'])
+  await expect(tab('New table')).toBeVisible()
+})
+
+test.describe('switching connections', () => {
+  const QUESTION = 'Do you want to save the changes to “books” before switching connections?'
+  // A server that takes the connection and says nothing, until it hangs up.
+  let sockets: Socket[]
+  let server: Server
+  const hangUp = (): void => sockets.forEach((socket) => socket.destroy())
+  const bar = (): Locator => page.getByRole('button', { name: /^Connection: / })
+
+  test.beforeEach(async () => {
+    const other = join(t.dir, 'other.db')
+    sqlite(other, 'create table notes (id integer primary key)')
+    sockets = []
+    server = createServer((socket) => {
+      socket.on('error', () => {})
+      sockets.push(socket)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    await page.evaluate(
+      async ({ port, file }) => {
+        const { connections } = (window as unknown as { api: Api }).api
+        await connections.save({
+          name: 'Slow',
+          config: {
+            type: 'postgres',
+            host: '127.0.0.1',
+            port,
+            user: '',
+            password: '',
+            database: 'x',
+            ssl: 'off'
+          },
+          accounts: [{ user: 'me', password: '' }],
+          account: 0
+        })
+        await connections.save({
+          name: 'Other',
+          config: { type: 'sqlite', file },
+          accounts: [],
+          account: 0
+        })
+      },
+      { port: (server.address() as AddressInfo).port, file: other }
+    )
+  })
+  test.afterEach(() => {
+    hangUp()
+    server.close()
+  })
+
+  async function switchTo(name: string): Promise<void> {
+    await bar().click()
+    await page.getByRole('menuitem', { name: 'Switch connection' }).hover()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  async function startSwitchToSlow(): Promise<void> {
+    await switchTo('Slow')
+    await expect(bar()).toContainText('Connecting to Slow…')
+    await expect.poll(() => sockets.length).toBeGreaterThan(0)
+  }
+
+  test('asks about what was changed while it was connecting', async () => {
+    await watchDialogs('Cancel')
+    await startSwitchToSlow()
+    await typeTitle('Kindred', 'Fledgling')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('1 row changed')).toBeVisible()
+    expect(await asked()).toEqual([])
+    hangUp()
+    // Cancel stays, and says why there was nothing to switch to.
+    await expect.poll(asked).toEqual([QUESTION, 'Couldn’t connect to Slow'])
+    await expect(page.getByText('1 row changed')).toBeVisible()
+    await expect(bar()).not.toContainText('Connecting')
+
+    await watchDialogs('Cancel')
+    await switchTo('Other')
+    await expect.poll(asked).toEqual([QUESTION])
+    await expect(page.getByText('1 row changed')).toBeVisible()
+    await expect(bar()).not.toContainText('Connecting')
+
+    await watchDialogs('Don’t Save')
+    await switchTo('Other')
+    await expect(page.getByRole('button', { name: /^Connection: Other/ })).toBeVisible()
+    expect(await asked()).toEqual([QUESTION])
+    await expect(page.getByText('1 row changed')).toHaveCount(0)
+  })
+
+  test('waits for a question that is up when it has connected', async () => {
+    await startSwitchToSlow()
+    await typeTitle('Kindred', 'Fledgling')
+    // The first question waits for `answer`; the rest are answered Cancel.
+    await t.app.evaluate(({ dialog }) => {
+      const global = globalThis as unknown as { asked: string[]; answer: () => void }
+      global.asked = []
+      dialog.showMessageBox = ((...args: unknown[]) => {
+        const { message, buttons = [] } = args.at(-1) as Electron.MessageBoxOptions
+        const cancel = { response: Math.max(0, buttons.indexOf('Cancel')), checkboxChecked: false }
+        global.asked.push(message)
+        if (global.asked.length > 1) return Promise.resolve(cancel)
+        return new Promise((resolve) => (global.answer = () => resolve(cancel)))
+      }) as unknown as typeof dialog.showMessageBox
+    })
+    await chooseMenu(t.app, 'Close Tab')
+    const first = 'Do you want to save the changes to “books”?'
+    await expect.poll(asked).toEqual([first])
+    hangUp()
+    // Long enough for the switch to have asked, had it not waited.
+    await page.waitForTimeout(500)
+    expect(await asked()).toEqual([first])
+    await expect(bar()).toContainText('Connecting to Slow…')
+    await t.app.evaluate(() => (globalThis as unknown as { answer: () => void }).answer())
+    await expect.poll(asked).toEqual([first, QUESTION, 'Couldn’t connect to Slow'])
+    await expect(page.getByText('1 row changed')).toBeVisible()
+  })
+
+  test('comes to nothing once the user has left the connection', async () => {
+    await startSwitchToSlow()
+    await disconnect()
+    await connectSqlite(page, database)
+    await watchDialogs('Cancel')
+    await newQuery('select 1 as here')
+    hangUp()
+    await page.waitForTimeout(500)
+    await expect(editor()).toHaveText('select 1 as here')
+    expect(await asked()).toEqual([])
+  })
+})
+
 test('with the setting off, leaving asks about SQL and nothing comes back', async () => {
   await newQuery('select 1 as secret')
   await disconnect()
@@ -398,6 +566,28 @@ test.describe('Windows shutting down', () => {
     // Changed rows hold it up whatever that setting says.
     await api(page, { askToSaveQueries: false })
     await rename('Kindred', 'Fledgling')
+    await watchDialogs('Cancel')
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect.poll(asked).toEqual([QUESTION])
+  })
+
+  test('is held up by a value still being typed, but not once Escape has undone it', async () => {
+    await typeTitle('Kindred', 'Fledgling')
+    await page.keyboard.press('Escape')
+    await expect(cell('Kindred')).toBeVisible()
+    expect(await mayShutDown(t.app)).toBe(true)
+
+    await typeTitle('Kindred', 'Fledgling')
+    await watchDialogs('Cancel')
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect.poll(asked).toEqual([QUESTION])
+    await expect(page.getByText('1 row changed')).toBeVisible()
+
+    // One key, which opens the field and replaces what was there.
+    await page.getByRole('button', { name: 'Discard' }).click()
+    await cell('Kindred').click()
+    await page.keyboard.press('7')
+    await expect(page.getByRole('textbox', { name: 'Input Editor' })).toHaveValue('7')
     await watchDialogs('Cancel')
     expect(await mayShutDown(t.app)).toBe(false)
     await expect.poll(asked).toEqual([QUESTION])

@@ -2,7 +2,7 @@ import type { SavedAccount, SavedConnection } from '@shared/types'
 import { describe } from '@renderer/features/connect/draft'
 import { dropRuns } from '@renderer/features/query/run'
 import { useSession } from '@renderer/store/session'
-import { settleUnsaved } from './closing'
+import { settleSwitch, settleUnsaved } from './closing'
 
 // The connection bar's actions. Those that leave the connection first ask about query tabs with
 // unsaved SQL, since every tab closes.
@@ -74,21 +74,27 @@ export async function showAllConnections(): Promise<void> {
 }
 
 // Connects to the saved connection, and only then leaves this one, so there's no blank moment on
-// the connect screen. If connecting fails, this one closes anyway (its tabs have been dealt with)
-// and the connect screen opens on the other one's form with the error. `onConnecting` runs once
-// the user has let the tabs go, as connecting may take a while.
-export async function switchConnection(
-  target: SavedConnection,
-  onConnecting: () => void
-): Promise<void> {
+// the connect screen. This one can still be worked in while that goes on, so its tabs are asked
+// about after it, and a Cancel stays here. If connecting fails, this one closes anyway and the
+// connect screen opens on the other one's form with the error. If the user has left this one by
+// then, nothing more happens.
+export async function switchConnection(target: SavedConnection): Promise<void> {
   const current = useSession.getState().session
-  if (!current || !(await settleUnsaved('switch'))) return
-  onConnecting()
+  if (!current) return
   let connectionId: string
   try {
     connectionId = await window.api.db.connect(target.config, target.id, target.accountId)
   } catch (err) {
-    await useSession.getState().close({ connection: target, error: (err as Error).message })
+    const error = (err as Error).message
+    if (await settleSwitch(current.connectionId)) {
+      await useSession.getState().close({ connection: target, error })
+    } else if (useSession.getState().session?.connectionId === current.connectionId) {
+      await window.api.dialog.showError(`Couldn’t connect to ${target.name}`, error)
+    }
+    return
+  }
+  if (!(await settleSwitch(current.connectionId))) {
+    await window.api.db.disconnect(connectionId)
     return
   }
   await useSession.getState().open({

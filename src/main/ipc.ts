@@ -98,7 +98,7 @@ import {
   listHistory,
   rememberFile
 } from './library'
-import { getSettings, setSettings } from './settings'
+import { getSettings, setSettings, onSettingsChanged } from './settings'
 import { readSqlFile, writeSqlFile } from './sqlFile'
 import { usageAvailable } from './usageReports'
 import {
@@ -185,7 +185,8 @@ const unsaved = new WeakMap<WebContents, Unsaved>()
 // Whether a window would lose work that the user is to be asked about, if the app ended now.
 export function wouldLoseWork(contents: WebContents): boolean {
   const { tables, queries } = unsaved.get(contents) ?? { tables: false, queries: false }
-  if (!getSettings().askToSaveQueries) return false
+  // What a page that crashed had unsaved is gone already.
+  if (contents.isCrashed() || !getSettings().askToSaveQueries) return false
   if (tables || !queries) return tables
   const open = [...openConnections.values()].find((o) => o.owner === contents)
   return !(open?.tabsKept && mayKeepTabs(open))
@@ -306,6 +307,7 @@ function watchOwner(owner: WebContents): void {
   if (watchedOwners.has(owner)) return
   watchedOwners.add(owner)
   const closeAll = (): void => {
+    unsaved.delete(owner)
     for (const [id, open] of openConnections) {
       if (open.owner !== owner) continue
       close(id).catch((err) => console.error('disconnect failed:', err.message))
@@ -1257,4 +1259,11 @@ export function registerIpc(): void {
   handle<AgentApi>('agent', agent)
   handle<ChatApi>('chat', chat)
   handle<AppHandlersApi>('app', appHandlers)
+
+  // Turning the setting off forgets the tabs kept (followKeepTabs), and turning it on again doesn't
+  // bring them back.
+  onSettingsChanged((settings) => {
+    if (settings.keepTabs) return
+    for (const open of openConnections.values()) open.tabsKept = false
+  })
 }

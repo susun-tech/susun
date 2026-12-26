@@ -368,4 +368,58 @@ test.describe('Windows shutting down', () => {
     await expect.poll(asked).toEqual([QUESTION])
     await expect(second.getByText('1 row changed')).toBeVisible()
   })
+
+  test('keeps SQL again whose copy was forgotten, then goes on by itself', async () => {
+    await newQuery('select 1 as again')
+    const susunDb = join(t.dir, 'user-data', 'susun.db')
+    const kept = (): string => sqlite(susunDb, 'select tabs from kept_tabs')
+    await expect.poll(kept).toContain('select 1 as again')
+    await api(page, { keepTabs: false })
+    await api(page, { keepTabs: true })
+    expect(kept()).toBe('')
+
+    const gone = t.app.waitForEvent('close')
+    expect(await mayShutDown(t.app)).toBe(false)
+    await gone
+    await startAgain()
+    await expect(editor()).toHaveText('select 1 as again')
+  })
+
+  test('still asks after the page that was being asked crashed', async () => {
+    const opened = t.app.waitForEvent('window')
+    await chooseMenu(t.app, 'New Window')
+    const second = await opened
+    await connectSqlite(second, database)
+    await rename('Kindred', 'Fledgling')
+    await rename('Kindred', 'Parable', second)
+
+    // The first question is never answered, as its page crashes; the next is, with Cancel.
+    await t.app.evaluate(({ dialog }) => {
+      const global = globalThis as unknown as { windows: number[] }
+      global.windows = []
+      dialog.showMessageBox = ((window: { id: number }, options: { buttons: string[] }) => {
+        global.windows.push(window.id)
+        return global.windows.length === 1
+          ? new Promise(() => undefined)
+          : Promise.resolve({ response: options.buttons.indexOf('Cancel'), checkboxChecked: false })
+      }) as unknown as typeof dialog.showMessageBox
+    })
+    const windows = (): Promise<number[]> =>
+      t.app.evaluate(() => (globalThis as unknown as { windows: number[] }).windows)
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect.poll(windows).toHaveLength(1)
+    await t.app.evaluate(
+      async ({ BrowserWindow }, id) => {
+        const contents = BrowserWindow.fromId(id)!.webContents
+        const crashed = new Promise((resolve) => contents.once('render-process-gone', resolve))
+        contents.forcefullyCrashRenderer()
+        await crashed
+      },
+      (await windows())[0]
+    )
+
+    expect(await mayShutDown(t.app)).toBe(false)
+    await expect.poll(windows).toHaveLength(2)
+    expect(new Set(await windows()).size).toBe(2)
+  })
 })

@@ -156,6 +156,10 @@ export function createMainWindow(from?: BrowserWindow | null): BrowserWindow {
     } else quitAfterClose.delete(contents)
     sendCommand(contents, 'close-window')
   })
+  // A page that crashed won't answer: a quit waiting on it stops.
+  contents.on('render-process-gone', () => {
+    if (askedToQuit === contents) cancelClose(contents)
+  })
   contents.setWindowOpenHandler((details) => {
     void shell.openExternal(details.url)
     return { action: 'deny' }

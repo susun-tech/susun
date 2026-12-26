@@ -29,16 +29,41 @@ brew install --cask susun-tech/tap/susun
 
 Or download an installer from the [latest release](https://github.com/susun-tech/susun/releases/latest):
 
-| System  | Download                                                                     |
-| ------- | ---------------------------------------------------------------------------- |
-| macOS   | the `.dmg`: `arm64` for Apple silicon, `x64` for Intel                       |
-| Windows | the `-setup.exe`, which isn't signed yet, so Windows may warn before it runs |
-| Linux   | the `.AppImage`, or the `.deb` for Debian and Ubuntu (both for x64)          |
+| System  | Download                                                                      |
+| ------- | ----------------------------------------------------------------------------- |
+| macOS   | the `.dmg`: `arm64` for Apple silicon, `x64` for Intel                        |
+| Windows | the `-setup.exe`, for Windows 10 or later on x64 ([how to install](#windows)) |
+| Linux   | the `.AppImage`, or the `.deb` for Debian and Ubuntu (both for x64)           |
 
 The Mac app is signed and notarized by Apple. However you install it, Susun can
 [update itself](#updates), and `brew upgrade` updates a copy Homebrew installed too. To remove that
 copy, run `brew uninstall --cask susun`. Adding `--zap` also deletes your saved connections, open
 tabs, query history and settings.
+
+### Windows
+
+Run the `-setup.exe`. It asks nothing: it installs Susun for your own account, adds it to the Start
+menu and the desktop, and opens it. After that, Susun can [update itself](#updates).
+
+The installer isn't signed yet, so Windows may stop it first:
+
+- **“Windows protected your PC”** means Windows doesn't know the installer, not that it found something
+  wrong with it. If you downloaded it from the
+  [releases page](https://github.com/susun-tech/susun/releases/latest), choose **More info**, then
+  **Run anyway**. On a work computer your organization may have turned that off.
+- **Smart App Control**, on some Windows 11 computers, may block it, and Windows has no way to allow a
+  single app. If it does, Susun can't be installed there until it's signed.
+
+To make sure the download is the file we published, compare its checksum with the one in the release's
+`SHA256SUMS.txt` (capital letters don't matter). In PowerShell, in the folder you downloaded it to:
+
+```powershell
+Get-FileHash susun-*-setup.exe
+```
+
+To remove Susun, open **Settings > Apps > Installed apps** (**Apps & features** on Windows 10) and
+uninstall it there. That keeps your saved connections, open tabs, query history and settings, in case
+you install it again. To delete those too, delete the folder `%APPDATA%\susun`.
 
 ## Features
 

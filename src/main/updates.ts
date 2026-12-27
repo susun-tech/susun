@@ -13,11 +13,10 @@ import {
   type MessageBoxOptions
 } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { AppEvents } from '@shared/api'
 import type { UpdateState } from '@shared/types'
 import { getSettings, onSettingsChanged } from './settings'
 import { createUpdates, type Updates } from './updater'
-import { isSessionEnding, reopenAfterQuit } from './windows'
+import { isSessionEnding, reopenAfterQuit, sendToAll } from './windows'
 
 // SUSUN_UPDATES=1 turns the updater on in an unpackaged app, for the end-to-end tests (which stand
 // in for the library's checks) and for trying it against a `dev-app-update.yml`.
@@ -32,11 +31,6 @@ let installing = false
 let handedOver = false
 // Where the library put the update it downloaded.
 let downloaded: string | null = null
-
-function send(state: UpdateState): void {
-  const channel: keyof AppEvents = 'app:updateChanged'
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, state)
-}
 
 export function updateState(): UpdateState {
   return (
@@ -98,7 +92,7 @@ export function startUpdates(): void {
       app.quit()
     },
     onInstallFailed: sayInstallFailed,
-    onChange: send
+    onChange: (state) => sendToAll('app:updateChanged', state)
   })
   updates = started
   autoUpdater.on('update-downloaded', ({ downloadedFile }) => (downloaded = downloadedFile))

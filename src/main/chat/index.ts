@@ -2,7 +2,7 @@
 // turn back, its text also arriving piece by piece as it is written (`app:chatDelta`). The page
 // carries out the tools the turn asks for and sends the conversation again. The provider and
 // model are settings; the key never leaves this process.
-import { app, BrowserWindow, net, type WebContents } from 'electron'
+import { app, net, type WebContents } from 'electron'
 import { AGENT_TOOLS } from '@shared/agent'
 import type { AppEvents } from '@shared/api'
 import {
@@ -15,6 +15,7 @@ import {
   type ChatTurn
 } from '@shared/chat'
 import { getSettings } from '../settings'
+import { sendToAll } from '../windows'
 import { anthropicModels, askAnthropic } from './anthropic'
 import { chatKey, chatKeys, setChatKey } from './keys'
 import { askOpenAi, openAiModels } from './openai'
@@ -118,7 +119,6 @@ export { chatKeys }
 export async function saveChatKey(provider: ChatProvider, key: string | null): Promise<ChatKeys> {
   await setChatKey(provider, key)
   const keys = await chatKeys()
-  const channel: keyof AppEvents = 'app:chatKeysChanged'
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, keys)
+  sendToAll('app:chatKeysChanged', keys)
   return keys
 }

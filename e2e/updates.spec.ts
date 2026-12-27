@@ -518,6 +518,78 @@ test.describe('installing when the app quits', () => {
   })
 })
 
+// As a window closes its page goes first, while Electron still lists the window: a message to it then
+// throws, which once kept a failure from being told.
+test.describe('a failure just as a window closes', () => {
+  let t: TestApp
+  test.beforeEach(async () => {
+    t = await launchUpdatable()
+    await t.app.evaluate(({ dialog }) => {
+      const g = globalThis as typeof globalThis & { shown: string[] }
+      g.shown = []
+      dialog.showMessageBox = ((...args: unknown[]) => {
+        const { message, detail } = args.at(-1) as { message: string; detail: string }
+        g.shown.push(`${message}: ${detail}`)
+        return Promise.resolve({ response: 0, checkboxChecked: false })
+      }) as typeof dialog.showMessageBox
+      ;(globalThis as Globals).systemAnswers = false
+    })
+    const opened = t.app.waitForEvent('window')
+    await chooseMenuItem(t, 'Settings…')
+    await (await opened).getByRole('tab', { name: 'Updates' }).waitFor()
+  })
+  test.afterEach(async () => {
+    await t.close()
+  })
+
+  // Closes the Settings window, and has the library fail once its page has gone. Resolves to whether
+  // the window was still listed then, and what the failure threw.
+  const failAsItCloses = (why: string): Promise<{ listed: boolean; threw: string | null }> =>
+    t.app.evaluate(({ BrowserWindow }, why) => {
+      const settings = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes('#settings')
+      )!
+      return new Promise((resolve) => {
+        settings.webContents.once('destroyed', () => {
+          const listed = BrowserWindow.getAllWindows().includes(settings)
+          let threw: string | null = null
+          try {
+            ;(globalThis as Globals).updater.emit('error', new Error(why))
+          } catch (err) {
+            threw = String(err)
+          }
+          resolve({ listed, threw })
+        })
+        settings.close()
+      })
+    }, why)
+
+  test('ends the check, and tells the window that stays', async () => {
+    const { page } = t
+    const checked = page.evaluate(async () => {
+      const { updates } = (window as unknown as { api: Api }).api
+      return (await updates.check()).status
+    })
+    await expect.poll(() => checks(t)).toBe(1)
+    expect(await failAsItCloses('offline')).toEqual({ listed: true, threw: null })
+    expect(await checked).toBe('error')
+  })
+
+  test('says why macOS refused the update', async () => {
+    test.skip(process.platform !== 'darwin', 'only macOS is given the update')
+    const { app, page } = t
+    await emit(t, 'update-downloaded', { version: '9.9.9' })
+    await page.getByRole('button', { name: 'Update ready' }).click()
+    await page.getByRole('button', { name: 'Update now' }).click()
+    await expect(page.getByText('Preparing update…')).toBeVisible()
+    expect(await failAsItCloses('read-only volume')).toEqual({ listed: true, threw: null })
+    await expect(page.getByText('Preparing update…')).toHaveCount(0)
+    expect(
+      await app.evaluate(() => (globalThis as typeof globalThis & { shown: string[] }).shown)
+    ).toEqual(['Susun couldn’t update to 9.9.9: read-only volume'])
+  })
+})
+
 test.describe('Update now and unsaved work', () => {
   test.skip(process.platform !== 'darwin', 'only macOS makes Update now wait')
   type Asked = typeof globalThis & { asked: string[]; answer: (label: string) => void }

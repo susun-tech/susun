@@ -1,9 +1,8 @@
 // The app's settings, one row per key in susun.db's settings table (store.ts), with
 // DEFAULT_SETTINGS for any not stored. A change is sent to every window.
-import { BrowserWindow } from 'electron'
-import type { AppEvents } from '@shared/api'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
 import { store } from './store'
+import { sendToAll } from './windows'
 
 type Key = keyof Settings
 
@@ -64,8 +63,7 @@ export function setSettings(changes: Partial<Settings>): Settings {
     upsert.run(key, JSON.stringify(value))
   }
   const settings = getSettings()
-  const channel: keyof AppEvents = 'app:settingsChanged'
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, settings)
+  sendToAll('app:settingsChanged', settings)
   for (const listener of listeners) listener(settings)
   return settings
 }

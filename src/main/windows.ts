@@ -54,6 +54,14 @@ function load(window: BrowserWindow, hash?: string): void {
   }
 }
 
+// Sends a message to every window's page. A window that is closing is listed for a moment after its
+// page has gone, when a message to it would throw.
+export function sendToAll<C extends keyof AppEvents>(channel: C, message: AppEvents[C]): void {
+  for (const { webContents } of BrowserWindow.getAllWindows()) {
+    if (!webContents.isDestroyed()) webContents.send(channel, message)
+  }
+}
+
 export function sendCommand(contents: WebContents, command: AppCommand): void {
   const channel: keyof AppEvents = 'app:command'
   contents.send(channel, command)

@@ -3,13 +3,13 @@
 // it out where the user can see it and answers (`api.agent.reply`). The protocol is in mcp.ts.
 import { randomBytes, randomUUID } from 'crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
-import { app, BrowserWindow, safeStorage, type WebContents } from 'electron'
+import { app, safeStorage, type WebContents } from 'electron'
 import { AGENT_TOOLS, type AgentCall, type AgentResult, type AgentStatus } from '@shared/agent'
 import type { AppEvents } from '@shared/api'
 import type { Settings } from '@shared/types'
 import { getSettings, onSettingsChanged } from '../settings'
 import { store } from '../store'
-import { frontMainWindow } from '../windows'
+import { frontMainWindow, sendToAll } from '../windows'
 import { createMcp, MAX_BODY_BYTES, type HttpResponse } from './mcp'
 
 // Fixed, so an AI app's configuration keeps working between launches. A build that isn't
@@ -43,9 +43,7 @@ export function agentStatus(): AgentStatus {
 }
 
 function changed(): void {
-  const channel: keyof AppEvents = 'app:agentChanged'
-  const status = agentStatus()
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, status)
+  sendToAll('app:agentChanged', agentStatus())
 }
 
 // The token, kept encrypted like a saved password. Made the first time it is needed.

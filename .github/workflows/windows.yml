@@ -1,5 +1,6 @@
 # Opens Susun on Windows: the checks, the end-to-end tests, and the installer, whose app is installed,
-# tested, looked at (.github/windows/look.spec.ts; the pictures are the run's artifacts) and removed.
+# tested, updated and removed. Run by hand with `pictures`, it is also looked at
+# (.github/windows/look.spec.ts; the pictures are the run's artifacts).
 # PostgreSQL is the machine's own, started for the tests that need one. SQL Server and MySQL aren't
 # there: their tests are skipped here, and run in release.yml. It checks every push to main, and the
 # branch `windows`, where a change can be tried on Windows before it goes there.
@@ -9,6 +10,11 @@ on:
   push:
     branches: [main, windows]
   workflow_dispatch:
+    inputs:
+      pictures:
+        description: Take pictures of the installed app
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -130,7 +136,9 @@ jobs:
       - run: .github/windows/install.ps1
         shell: pwsh
 
+      # Only when asked for: it checks nothing, so it mustn't fail a push's run.
       - name: Look at it
+        if: ${{ inputs.pictures }}
         run: pnpm exec playwright test -c .github/windows look
 
       # What differs in a packaged app, or depends on where it is: its server for AI apps, its files,

@@ -148,6 +148,36 @@ test('Save applies all three kinds together', async () => {
   await expect(row('red')).toContainText('5')
 })
 
+test('Review SQL shows what Save will run, and saves from there', async () => {
+  const review = page.getByRole('dialog', { name: 'Changes to “tags”' })
+  await cell('teal').dblclick()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type("o'teal?")
+  await page.keyboard.press('Enter')
+  await button('Review SQL…').click()
+  await expect(review.getByLabel('SQL to run')).toHaveText(
+    `begin;\n\nupdate "tags" set "name" = 'o''teal?' where "id" = 3;\n\ncommit;\n`
+  )
+  // Cancel runs nothing and keeps the change.
+  await review.getByRole('button', { name: 'Cancel' }).click()
+  await expect(review).toHaveCount(0)
+  await expect(page.getByText('1 row changed')).toBeVisible()
+
+  await button('Review SQL…').click()
+  await review.getByRole('button', { name: 'Save' }).click()
+  await expect(review).toHaveCount(0)
+  await expect(button('Save')).toHaveCount(0)
+  await expect(row("o'teal?")).toContainText('3')
+
+  // Put back, for the tests after.
+  await cell("o'teal?").dblclick()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('teal')
+  await page.keyboard.press('Enter')
+  await button('Save').click()
+  await expect(button('Save')).toHaveCount(0)
+})
+
 test('a refused row saves nothing and says which', async () => {
   const errors = await catchErrors()
   await cell('teal').click()

@@ -1213,3 +1213,11 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     (`spawn UNKNOWN`) it says so and opens again, and the next try updates it and opens it.
   - Not tried: Windows 10 or 11 themselves, a high-DPI screen, SQL Server or MySQL from Windows, an SSH
     agent, an update from GitHub itself, an installer another program holds locked, the warning Windows shows for an unsigned installer.
+
+- [x] **24. Review SQL for row changes** — the user's request (30 Dec 2026), after asking whether other
+      clients show the SQL before they save. A button beside a table tab's Discard and Save shows what
+      Save will run, with the values written in; Save is there too, and still takes one click without it.
+  - It has no Open in a query tab, as the Structure view's has: the changes stay in the table tab, so
+    running them there and then pressing Save would add each new row twice.
+  - The script does what Save does on PostgreSQL 18 and MariaDB 13.1 (tried 30 Dec 2026), and SQLite's is
+    checked in the app. Not tried: MySQL itself and SQL Server.

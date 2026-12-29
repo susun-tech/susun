@@ -158,7 +158,7 @@ function sqlString(type: DbType, value: string): string {
 
 // A value as a literal the database reads back as the same value. Numbers too big for a JS
 // number, dates and decimals arrive as strings and stay quoted, which every database converts.
-function sqlLiteral(type: DbType, value: unknown): string {
+export function sqlLiteral(type: DbType, value: unknown): string {
   if (value === null || value === undefined) return 'NULL'
   if (typeof value === 'number') {
     return Number.isFinite(value) ? String(value) : sqlString(type, String(value))

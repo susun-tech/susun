@@ -9,6 +9,7 @@ import type {
   SortChangedEvent
 } from 'ag-grid-community'
 import { AgGridReact } from 'ag-grid-react'
+import { saveScript } from '@shared/saveScript'
 import { countSql, selectPageSql, type Order } from '@shared/sql'
 import type { ColumnInfo, DbType } from '@shared/types'
 import {
@@ -44,6 +45,7 @@ import {
   discardEdits,
   editable,
   editsSummary,
+  editStatements,
   removeAdded,
   rowKey,
   saveEdits,
@@ -52,6 +54,7 @@ import {
   setDeleted
 } from './edits'
 import { FilterBar } from './FilterBar'
+import { SqlDialog } from './SqlDialog'
 
 // Rows a page shows. One more is asked for, to tell whether there's a next page.
 const PAGE_SIZE = 100
@@ -104,8 +107,8 @@ function unsetText(column: ColumnInfo | undefined): string {
 // A table with a primary key can be edited: double-click a cell, or press Enter or start typing. Its
 // rows can be deleted, which marks them, and any table can be given new rows, which come after
 // the page's. Changes stay in the tab (by row key, so through paging, sorting and filtering) until
-// Save, which applies them in one transaction, or Discard. A right-click on a cell can copy it,
-// set it to NULL, undo its change, or delete its row.
+// Save, which applies them in one transaction, or Discard; Review SQL shows what Save will run. A
+// right-click on a cell can copy it, set it to NULL, undo its change, or delete its row.
 export function TableData({
   tab,
   connectionId,
@@ -131,6 +134,7 @@ export function TableData({
   const justAdded = useRef<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuCell, setMenuCell] = useState<MenuCell | null>(null)
+  const [reviewing, setReviewing] = useState(false)
 
   const keyColumns = useMemo(
     () => columns?.filter((c) => c.primaryKey).map((c) => c.name) ?? null,
@@ -453,7 +457,7 @@ export function TableData({
       </div>
       {/* In a narrow pane the unsaved changes go on a line of their own. */}
       <div className="@container shrink-0 border-t border-line bg-sunken text-[12px] text-muted select-none">
-        <div className="flex min-h-9 flex-wrap items-center gap-x-2 pr-1 pl-3 whitespace-nowrap @min-[640px]:flex-nowrap">
+        <div className="flex min-h-9 flex-wrap items-center gap-x-2 pr-1 pl-3 whitespace-nowrap @min-[760px]:flex-nowrap">
           <span role="status" className="tabular-nums">
             {loading
               ? 'Loading…'
@@ -484,13 +488,16 @@ export function TableData({
           )}
           {unsaved && (
             <span
-              className={`flex min-w-0 items-center gap-2 text-ink @max-[640px]:order-last @max-[640px]:w-full @max-[640px]:pb-1.5 @min-[640px]:ml-2 ${FADE_IN}`}
+              className={`flex min-w-0 items-center gap-2 text-ink @max-[760px]:order-last @max-[760px]:w-full @max-[760px]:pb-1.5 @min-[760px]:ml-2 ${FADE_IN}`}
             >
               <span className="min-w-0 truncate" title={unsaved}>
                 {saving ? 'Saving…' : unsaved}
               </span>
               <Button disabled={saving} onClick={() => discardEdits(tab.id)} className="h-6">
                 Discard
+              </Button>
+              <Button disabled={saving} onClick={() => setReviewing(true)} className="h-6">
+                Review SQL…
               </Button>
               <Button
                 variant="primary"
@@ -547,6 +554,27 @@ export function TableData({
           </div>
         </div>
       </div>
+      <SqlDialog
+        title={`Changes to “${tab.title}”`}
+        description="Save runs this in one transaction: if a statement fails, nothing is saved."
+        script={
+          reviewing && unsaved && !saving ? saveScript(type, editStatements(type, tab)) : null
+        }
+        onClose={() => setReviewing(false)}
+      >
+        <Button className="ml-auto" onClick={() => setReviewing(false)}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          onClick={() => {
+            setReviewing(false)
+            void saveEdits(tab.id)
+          }}
+        >
+          Save
+        </Button>
+      </SqlDialog>
     </div>
   )
 }

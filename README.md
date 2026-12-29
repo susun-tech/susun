@@ -109,6 +109,7 @@ you install it again. To delete those too, delete the folder `%APPDATA%\susun`.
 - Tables with a primary key can be edited in place, and their rows deleted; any table can be given
   new rows (**+**, at the bottom right), whose cells left alone get the column's default. Changes
   stay marked until you **Save**, which applies them all in one transaction, or **Discard**.
+  **Review SQL…** shows the statements first, if you want to check them.
 - The **Structure** view lists a table's columns, indexes and foreign keys, and changes them:
   rename, retype or add a column, change what it may hold or its default, change the primary key,
   add or drop an index or a foreign key, or rename the table. **Review SQL…** shows exactly what

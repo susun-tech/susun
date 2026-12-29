@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { saveScript } from '@shared/saveScript'
+import { splitStatements } from '@shared/split'
 import { deleteRowSql, insertRowSql, updateRowSql, type RowChange } from '@shared/sql'
 import type { ConnectionConfig, DbType } from '@shared/types'
 import { applyChanges } from './applyChanges'
@@ -125,6 +127,34 @@ for (const server of SERVERS) {
         [5, 'd', null, null],
         [6, 'none', 5, null]
       ])
+    })
+
+    it('does the same as the script Review SQL shows', async () => {
+      const changes = [
+        deleted(1),
+        changed(2, 'code', `o'b\\"?$1`),
+        changed(3, 'amount', '7.25'),
+        added({ code: 'a', day: '2026-12-22' }),
+        added({ code: 'é–漢', amount: null }),
+        added({})
+      ]
+      for (const { sql } of splitStatements(saveScript(type, changes), type))
+        await client.query(sql)
+      const byScript = await saved()
+      expect(byScript.map((r) => r[1])).toContain(`o'b\\"?$1`)
+      await client.query(`delete from ${TABLE.name}`)
+      await client.query(
+        `insert into ${TABLE.name} (code, amount) values ('a', 1), ('b', 2), ('c', 3)`
+      )
+      const { rows } = await client.query(`select min(id) from ${TABLE.name}`)
+      const from = Number(rows[0][0]) - 1
+      await applyChanges(client, type, [
+        deleted(from + 1),
+        changed(from + 2, 'code', `o'b\\"?$1`),
+        changed(from + 3, 'amount', '7.25'),
+        ...changes.slice(3)
+      ])
+      expect((await saved()).map(([id, ...row]) => [Number(id) - from, ...row])).toEqual(byScript)
     })
 
     it('saves nothing when a new row is refused, and names it', async () => {

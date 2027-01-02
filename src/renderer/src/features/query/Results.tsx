@@ -1,4 +1,5 @@
 import { Fragment, useRef } from 'react'
+import { outcome } from '@shared/rowsDone'
 import { ROW_LIMIT, type QueryResult } from '@shared/types'
 import { ResultGrid } from '@renderer/components/ResultGrid'
 import { moveFocus } from '@renderer/components/roving'
@@ -17,18 +18,6 @@ function duration(ms: number): string {
   if (ms < 1) return '<1 ms'
   if (ms < 1000) return `${Math.round(ms)} ms`
   return `${(ms / 1000).toFixed(2)} s`
-}
-
-// What a statement did, e.g. "500 rows", "Stopped after 10,000 rows", "First 10,000 of 52,300
-// rows" or "3 rows changed".
-function outcome(result: QueryResult): string {
-  if (result.columns.length === 0) return `${count(result.rowCount ?? 0, 'row')} changed`
-  if (!result.truncated) return count(result.rows.length, 'row')
-  const kept = result.rows.length.toLocaleString()
-  if (result.stopped) return `Stopped after ${kept} rows`
-  return result.rowCount === null
-    ? `First ${kept} rows`
-    : `First ${kept} of ${count(result.rowCount, 'row')}`
 }
 
 // A tooltip for a result that was cut short.
@@ -93,10 +82,11 @@ export function RunStatus({ run }: { run?: QueryRun }): React.JSX.Element | null
     0
   )
   const first = run.statements[0]
-  const single = run.total === 1 && 'result' in first ? first.result : undefined
+  const single = run.total === 1 && 'result' in first ? first : undefined
   return (
-    <span className="text-muted" title={single && truncatedHint(single)}>
-      {single ? outcome(single) : count(done, 'statement')} in {duration(totalMs)}
+    <span className="text-muted" title={single && truncatedHint(single.result)}>
+      {single ? outcome(single.result, single.done) : count(done, 'statement')} in{' '}
+      {duration(totalMs)}
     </span>
   )
 }
@@ -234,7 +224,8 @@ function ScriptResults({
             className="ml-auto self-center truncate px-2 text-[12px] text-muted"
             title={truncatedHint(shown.result)}
           >
-            Line {shown.line}: {outcome(shown.result)} in {duration(shown.result.durationMs)}
+            Line {shown.line}: {outcome(shown.result, shown.done)} in{' '}
+            {duration(shown.result.durationMs)}
           </span>
         )}
       </div>
@@ -346,10 +337,10 @@ function StatementList({
                         onClick={() => onView(index)}
                         className={LINK}
                       >
-                        {outcome(s.result)}
+                        {outcome(s.result, s.done)}
                       </button>
                     ) : (
-                      outcome(s.result)
+                      outcome(s.result, s.done)
                     )}
                   </td>
                   <td className="py-1 pr-3 text-right whitespace-nowrap text-muted tabular-nums">

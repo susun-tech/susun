@@ -161,6 +161,42 @@ test('an ER diagram shows a table and those it links to, or all of them', async 
   await expect(tooltip(page)).toHaveText(/Lay the tables out again/)
 })
 
+test('the line over a result says what the statement did to its rows', async () => {
+  await page
+    .getByRole('button', { name: /^New query/ })
+    .first()
+    .click()
+  const editor = page.locator('.cm-content').last()
+  const run = async (sql: string): Promise<void> => {
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.insertText(sql)
+    await page.getByRole('button', { name: /^Run/ }).click()
+  }
+  await run("insert into books (id, title) values (90, 'Dawn')")
+  await expect(page.getByText(/^1 row added in /)).toBeVisible()
+  await run("update books set title = 'Wild Seed' where id = 90 returning title")
+  await expect(page.getByText(/^1 row updated in /)).toBeVisible()
+  await expect(page.getByRole('gridcell', { name: 'Wild Seed' })).toBeVisible()
+  await run('delete from books where id = 90 returning id, title')
+  await expect(page.getByText(/^1 row deleted in /)).toBeVisible()
+  await expect(page.getByRole('gridcell', { name: 'Wild Seed' })).toBeVisible()
+  await run('select title from books where id = 2')
+  await expect(page.getByText(/^1 row in /)).toBeVisible()
+
+  // A script says it of each statement, and the history of a run.
+  await run('delete from books where id = 91 returning id; select 1')
+  await page.getByRole('tab', { name: 'Statements' }).click()
+  await expect(page.getByRole('button', { name: '0 rows deleted' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Recent queries' }).click()
+  const recent = page.getByRole('listbox', { name: 'Recent queries' })
+  for (const summary of ['1 row added', '1 row updated', '1 row deleted']) {
+    await expect(recent.getByText(summary)).toBeVisible()
+  }
+  await page.getByRole('tab', { name: 'Tables' }).click()
+})
+
 test('the connection menu shows its submenus and disconnects', async () => {
   const bar = page.getByRole('button', { name: /^Connection: / })
   await bar.click()

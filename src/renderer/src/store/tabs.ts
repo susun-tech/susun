@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { SqlFile } from '@shared/api'
 import type { EditedTable } from '@shared/ddl'
 import { freeQueryTitle } from '@shared/keptTabs'
+import type { RowsDone } from '@shared/rowsDone'
 import type { SchemaPreview } from '@shared/schemaDiff'
 import type { ServerView } from '@shared/server'
 import type { Statement } from '@shared/split'
@@ -22,9 +23,10 @@ import {
 } from './panes'
 
 // One statement of a run, with where it is in the editor and how it went. `cancelled` marks the
-// error of a statement stopped by Cancel.
+// error of a statement stopped by Cancel. `done` is what it did to its rows, where that is known:
+// kept here so the SQL, which may be long, is read for it once.
 export type StatementRun = Statement &
-  ({ result: QueryResult } | { error: string; cancelled?: boolean })
+  ({ result: QueryResult; done?: RowsDone } | { error: string; cancelled?: boolean })
 
 // The latest run of a query tab. It lives here rather than in the tab's component, which unmounts
 // when another tab is activated in its pane, or the tab moves to another pane. `id` is new for each run.

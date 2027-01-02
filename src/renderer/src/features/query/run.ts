@@ -1,5 +1,6 @@
+import { outcome, rowsDone } from '@shared/rowsDone'
 import type { Statement } from '@shared/split'
-import type { NewHistoryEntry } from '@shared/types'
+import type { DbType, NewHistoryEntry } from '@shared/types'
 import { useLibrary } from '@renderer/store/library'
 import { useSession } from '@renderer/store/session'
 import {
@@ -76,9 +77,9 @@ function historyEntry(
   if (state === 'cancelled') summary = 'Cancelled'
   else if (last && 'error' in last) summary = last.error.split('\n')[0]
   else if (statements.length > 1) summary = count(ran.length, 'statement')
-  else if (last && last.result.columns.length > 0) {
+  else if (last && last.result.columns.length > 0 && !last.done) {
     summary = count(last.result.rowCount ?? last.result.rows.length, 'row')
-  } else summary = `${count(last?.result.rowCount ?? 0, 'row')} changed`
+  } else summary = last ? outcome(last.result, last.done) : count(0, 'statement')
   const status = state === 'cancelled' ? 'cancelled' : state === 'failed' ? 'failed' : 'done'
   return { sql: text, status, summary, durationMs }
 }
@@ -118,6 +119,7 @@ async function runStatements(
   statements: Statement[]
 ): Promise<void> {
   const tabId = tab.id
+  const type: DbType | undefined = useSession.getState().session?.type
   const ran: StatementRun[] = []
   let connecting = !tab.sessionId
   let finalState: QueryRun['state'] = 'running'
@@ -159,7 +161,8 @@ async function runStatements(
       if (!isOpen(tabId)) return
       if (cancelled.has(id)) return record('cancelled')
       try {
-        ran.push({ ...statement, result: await window.api.db.query(sessionId, statement.sql) })
+        const result = await window.api.db.query(sessionId, statement.sql)
+        ran.push({ ...statement, result, done: type && rowsDone(statement.sql, type, result) })
       } catch (err) {
         const stopped = cancelled.has(id)
         ran.push({

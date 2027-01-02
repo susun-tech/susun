@@ -1221,3 +1221,9 @@ journal_mode = memory` left a cancelled preview's changes in the file. A stateme
     running them there and then pressing Save would add each new row twice.
   - The script does what Save does on PostgreSQL 18 and MariaDB 13.1 (tried 30 Dec 2026), and SQLite's is
     checked in the app. Not tried: MySQL itself and SQL Server.
+
+- [x] **25. A result says what its statement did** — the user's report (2 Jan 2027): a DELETE ...
+      RETURNING showed the deleted row under “1 row in 15 ms”, as if it had only been read. The line now
+      says “1 row deleted” (added, updated), and so does the history.
+  - On SQL Server only a lone statement with OUTPUT says so; the rest still say “changed”.
+  - A change an AI asks for (`run_change`) still says “1 row changed”, or “returned”.
